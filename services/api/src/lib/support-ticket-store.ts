@@ -15,6 +15,7 @@ import { describeError, log } from './log'
 import { whatsappConfigured } from './whatsapp'
 import { readSupportSettings } from './support-call-store'
 import { last10 } from './support-chat'
+import { FORM_JOIN_DAYS, formText, type FormAnswers } from './support-request'
 import { istWhen } from './support-calls'
 import {
   briefDue,
@@ -53,9 +54,13 @@ export async function followBooking(
   companyId: string | null,
   status: 'booked' | 'rescheduled' | 'cancelled',
   phone: string | null = null,
+  email: string | null = null,
 ) {
-  // A studio already talking to us on WhatsApp (0304): the call joins that ticket.
-  if (status !== 'cancelled') await joinChatTicket(sql, bookingId, companyId, phone)
+  // A studio already talking to us on WhatsApp (0304), or who sent the support
+  // form first (0318): the call joins that ticket.
+  if (status !== 'cancelled') {
+    if (!(await joinChatTicket(sql, bookingId, companyId, phone))) await joinFormTicket(sql, bookingId, companyId, phone, email)
+  }
   await sql`
     insert into support_tickets (booking_id, company_id, status)
     values (${bookingId}, ${companyId}, ${status === 'cancelled' ? 'cancelled' : 'booked'})
@@ -84,6 +89,36 @@ async function joinChatTicket(sql: TransactionSql, bookingId: string, companyId:
         where source = 'chat' and booking_id is null and status in ('open', 'waiting_us', 'waiting_them')
           and ((${companyId}::uuid is not null and company_id = ${companyId}) or (${ten} <> '' and right(phone, 10) = ${ten}))
         order by updated_at desc limit 1)
+       and not exists (select 1 from support_tickets where booking_id = ${bookingId})
+    returning id`
+  return rows.length > 0
+}
+
+/**
+ * A booking from the Google Calendar page joins the form its person sent
+ * (the last week, not yet joined): by studio, number or email. The ticket then
+ * follows the call like any other, and its brief reads what they wrote.
+ */
+async function joinFormTicket(
+  sql: TransactionSql,
+  bookingId: string,
+  companyId: string | null,
+  phone: string | null,
+  email: string | null,
+): Promise<boolean> {
+  const ten = phone ? last10(phone) : ''
+  const mail = (email ?? '').trim().toLowerCase()
+  if (!companyId && ten.length < 10 && !mail) return false
+  const rows = await sql`
+    update support_tickets set booking_id = ${bookingId}, status = 'booked', updated_at = now()
+     where id = (
+       select id from support_tickets
+        where source = 'form' and booking_id is null and status in ('open', 'waiting_us', 'waiting_them')
+          and created_at > now() - make_interval(days => ${FORM_JOIN_DAYS})
+          and ((${companyId}::uuid is not null and company_id = ${companyId})
+               or (${ten} <> '' and right(phone, 10) = ${ten})
+               or (${mail} <> '' and lower(email) = ${mail}))
+        order by created_at desc limit 1)
        and not exists (select 1 from support_tickets where booking_id = ${bookingId})
     returning id`
   return rows.length > 0
@@ -237,6 +272,18 @@ interface DueRow {
   notes: string | null
   page: string | null
   studio_name: string | null
+  /** 0318: what they wrote on the support form, when the call came from it. */
+  topic: FormAnswers['topic'] | null
+  urgency: FormAnswers['urgency'] | null
+  form_page: string | null
+  problem: string | null
+  language: FormAnswers['language'] | null
+}
+
+/** The form's answers as text, when the ticket came from the support form. */
+function formNotes(r: Pick<DueRow, 'topic' | 'urgency' | 'form_page' | 'problem' | 'language'>): string | null {
+  if (!r.topic || !r.urgency || !r.problem) return null
+  return formText({ topic: r.topic, urgency: r.urgency, problem: r.problem, page: r.form_page, language: r.language ?? 'en' })
 }
 
 export async function postToGroup(env: Env, bookingId: string | null, body: string, dedupeKey: string): Promise<boolean> {
@@ -254,7 +301,8 @@ export async function postToGroup(env: Env, bookingId: string | null, body: stri
 /** Write one ticket's brief, keep it on the ticket and post it in the group. */
 export async function briefTicket(env: Env, r: DueRow, now = Date.now()): Promise<string> {
   const facts = await withService(env, (sql) => studioFacts(sql, r.company_id, r.ticket_id, now))
-  const plain = factsText(facts, { name: r.name, email: r.email, notes: r.notes, page: r.page })
+  const notes = [formNotes(r), r.notes].filter(Boolean).join('\n') || null
+  const plain = factsText(facts, { name: r.name, email: r.email, notes, page: r.form_page ?? r.page })
   const brief = (await askAi(env, 'brief', briefMessages(plain, r.name), 220)) ?? plain
   await withService(env, (sql) => sql`update support_tickets set brief = ${brief}, brief_at = now(), updated_at = now() where id = ${r.ticket_id}`)
   const startsAt = new Date(r.starts_at).toISOString()
@@ -279,7 +327,8 @@ export async function runTicketAssistant(env: Env, now = Date.now()): Promise<{ 
       on conflict (booking_id) do nothing`
     const rows = await sql<(DueRow & { brief_at: Date | null; nudged_at: Date | null })[]>`
       select t.id as ticket_id, b.id as booking_id, coalesce(t.company_id, b.company_id) as company_id, b.starts_at, b.ends_at,
-             b.name, b.email, b.notes, b.page, b.studio_name, t.brief_at, t.nudged_at
+             b.name, b.email, b.notes, b.page, b.studio_name, t.brief_at, t.nudged_at,
+             t.topic, t.urgency, t.page as form_page, t.problem, t.language
         from support_tickets t join support_call_bookings b on b.id = t.booking_id
        where (t.status = 'booked' or (t.source = 'chat' and t.status in ('open', 'waiting_us', 'waiting_them'))) and b.status <> 'cancelled'
          and b.starts_at between now() - interval '1 day' and now() + interval '2 hours'
@@ -328,7 +377,7 @@ export async function ticketsSummary(sql: TransactionSql, now = Date.now()): Pro
 
 const TICKET_COLUMNS = `
   t.id, t.status, t.kind, coalesce(b.starts_at, t.created_at)::text as starts_at, b.ends_at::text as ends_at,
-  coalesce(b.name, t.contact_name, '+' || t.phone, 'Unknown') as name, b.email,
+  coalesce(b.name, t.contact_name, '+' || t.phone, 'Unknown') as name, coalesce(b.email, t.email) as email,
   coalesce(c.display_name, c.name, b.studio_name) as studio_name, coalesce(t.company_id, b.company_id) as company_id,
   b.meeting_url, b.notes as booking_notes, t.brief, t.transcript, t.summary, t.next_action, t.due_on::text as due_on,
   t.solved_at::text as solved_at, t.updated_at::text as updated_at,
@@ -336,6 +385,8 @@ const TICKET_COLUMNS = `
   t.issue_opened_at::text as issue_opened_at, p.name as plan_name,
   t.source, t.escalate_why, t.last_in_at::text as last_in_at, (t.booking_id is not null) as has_call,
   t.missed_at::text as missed_at, coalesce(b.whatsapp_ok, false) as whatsapp_ok,
+  t.topic, t.urgency, t.page as form_page, t.problem, t.language, (t.screenshot_file_id is not null) as has_screenshot,
+  case when t.source = 'form' then t.created_at::text end as asked_at,
   (select o.status from support_call_outbox o where o.booking_id = t.booking_id and o.dedupe_key like 'booker:missed:%'
     order by o.created_at desc limit 1) as missed_reminder,
   (select o.last_error from support_call_outbox o where o.booking_id = t.booking_id and o.dedupe_key like 'booker:missed:%'
@@ -413,6 +464,7 @@ export async function applyNote(env: Env, id: string, words: string, now = Date.
   const transcript = [t.transcript, words.trim()].filter(Boolean).join('\n\n— later —\n')
   const context = [
     `${t.name}${t.studio_name ? ` · ${t.studio_name}` : ''}, ${istWhen(t.starts_at, t.ends_at)}`,
+    formNotes({ topic: t.topic, urgency: t.urgency, form_page: t.form_page, problem: t.problem, language: t.language }),
     t.booking_notes ? `They wrote when booking: ${t.booking_notes}` : null,
     t.brief ? `Brief before the call: ${t.brief}` : null,
   ]

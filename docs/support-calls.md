@@ -138,6 +138,17 @@ Templates (Utility, English), if and when:
 - `support_call_cancelled`: "Hi {{1}}, your Studio AutoPilot support call on {{2}} has been cancelled. You can book another from Support call in the app."
 - `support_call_team`: "Support call {{1}}: {{2}} from {{3}} on {{4}}. Join: {{5}}"
 
+## The form before the booking (0318)
+
+Signed-in studios no longer go straight to Google Calendar: Book a support call
+first asks what it is about, the problem, where, how urgent, their WhatsApp
+number, the call's language and an optional screenshot. Sending it opens a
+ticket ("Hasn't booked yet"), then shows the booking page. When the booking
+comes in from the calendar it joins that ticket (same studio, number or email,
+within 7 days), so the brief 75 minutes before is written from their words.
+"Something is broken" or "Blocking my work" is posted in the support group at
+once. Nothing to set up.
+
 ## Tickets and the assistant (0300)
 
 Every booking opens a ticket, and an assistant keeps it so the one person who

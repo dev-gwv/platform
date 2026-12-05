@@ -198,6 +198,30 @@ export const SUPPORT_TICKET_KIND_LABEL: Record<SupportTicketKind, string> = {
   other: 'Other',
 }
 
+/** 0318: what a Book a support call form is about, and how soon it is needed. */
+export const SUPPORT_REQUEST_TOPICS = ['setup', 'leads', 'projects', 'shoots', 'money', 'photos', 'plan', 'broken', 'other'] as const
+export const supportRequestTopic = z.enum(SUPPORT_REQUEST_TOPICS)
+export type SupportRequestTopic = z.infer<typeof supportRequestTopic>
+export const SUPPORT_REQUEST_TOPIC_LABEL: Record<SupportRequestTopic, string> = {
+  setup: 'Setting up',
+  leads: 'Leads',
+  projects: 'Projects & quotations',
+  shoots: 'Shoots & team',
+  money: 'Money & invoices',
+  photos: 'Photo sharing',
+  plan: 'Plan & billing',
+  broken: 'Something is broken',
+  other: 'Other',
+}
+export const SUPPORT_REQUEST_URGENCIES = ['later', 'today', 'blocking'] as const
+export const supportRequestUrgency = z.enum(SUPPORT_REQUEST_URGENCIES)
+export type SupportRequestUrgency = z.infer<typeof supportRequestUrgency>
+export const SUPPORT_REQUEST_URGENCY_LABEL: Record<SupportRequestUrgency, string> = {
+  later: 'Can wait',
+  today: 'Today',
+  blocking: 'Blocking my work',
+}
+
 /** Something the studio was to do that its own data shows once done (0301). */
 export const SUPPORT_TICKET_WATCHES = ['project', 'invoice', 'team', 'lead', 'shoot', 'client', 'gallery', 'plan'] as const
 export const supportTicketWatch = z.enum(SUPPORT_TICKET_WATCHES)
@@ -247,7 +271,7 @@ export const supportTicket = z.object({
   /** The official API is connected and switched on, so a follow-up can go from our number. */
   official_ready: z.boolean(),
   /** 0304: 'chat' when the studio wrote on WhatsApp; a booked call joins it. */
-  source: z.enum(['call', 'chat']).default('call'),
+  source: z.enum(['call', 'chat', 'form']).default('call'),
   /** A booked call is on this ticket (always, for a call ticket). */
   has_call: z.boolean().default(true),
   /** Why the assistant handed it to the owner ('Asked for a person', 'Money'). */
@@ -262,8 +286,28 @@ export const supportTicket = z.object({
   whatsapp_ok: z.boolean().default(false),
   /** The words for the owner's own WhatsApp when our number cannot send. */
   missed_text: z.string().nullable().default(null),
+  /** 0318: what they said on the Book a support call form. */
+  topic: supportRequestTopic.nullable().default(null),
+  urgency: supportRequestUrgency.nullable().default(null),
+  form_page: z.string().nullable().default(null),
+  problem: z.string().nullable().default(null),
+  language: z.enum(['en', 'hi']).nullable().default(null),
+  has_screenshot: z.boolean().default(false),
+  asked_at: z.string().nullable().default(null),
 })
 export type SupportTicket = z.infer<typeof supportTicket>
+
+/** 0318: what the Book a support call form sends. The studio, person and plan are the session's. */
+export const supportRequest = z.object({
+  topic: supportRequestTopic,
+  problem: z.string().trim().min(5, 'Tell us the problem in a few words.').max(2000),
+  page: z.string().trim().max(300).nullable().default(null),
+  urgency: supportRequestUrgency,
+  phone: z.string().trim().max(20).nullable().default(null),
+  language: z.enum(['en', 'hi']).default('en'),
+  screenshot_file_id: z.string().uuid().nullable().default(null),
+})
+export type SupportRequest = z.infer<typeof supportRequest>
 
 /** One WhatsApp message on a chat ticket (0304). */
 export const supportTicketMessage = z.object({

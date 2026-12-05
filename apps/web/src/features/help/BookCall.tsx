@@ -1,10 +1,14 @@
-import { useEffect, useState, type ComponentProps } from 'react'
+import { lazy, Suspense, useEffect, useState, type ComponentProps } from 'react'
 import { Headphones } from 'lucide-react'
 import { useAssistantState } from '@/features/assistant/api'
 import { Button } from '@/shared/ui/button'
 import { cn } from '@/shared/ui/cn'
 import { Dialog, DialogContent } from '@/shared/ui/dialog'
+import { useAuth } from '@/shared/auth/AuthProvider'
 import { useHelp } from './api'
+
+// Opened on a click, so it loads then (speed rules: a dialog the shell opens is lazy).
+const SupportCallForm = lazy(() => import('./SupportCallForm').then((m) => ({ default: m.SupportCallForm })))
 
 type ButtonProps = ComponentProps<typeof Button>
 
@@ -46,12 +50,27 @@ export const SUPPORT_CALL_CLASS =
 const CHOOSE_EVENT = 'support-call:choose'
 
 /**
- * Open the chooser from somewhere that is not a button of ours (a toast's
- * action): the top bar's Support call listens for it. One link opens directly.
+ * Open the support form from somewhere that is not a button of ours (a
+ * toast's action): the top bar's Support call listens for it and is on every
+ * signed-in page.
  */
 export function openSupportCall(links: CallLink[]): void {
-  if (links.length > 1) window.dispatchEvent(new Event(CHOOSE_EVENT))
-  else if (links[0]) window.open(links[0].url, '_blank', 'noopener')
+  if (links[0]) window.dispatchEvent(new Event(CHOOSE_EVENT))
+}
+
+/**
+ * What a press does (0318): signed in, the support form first, which ends on
+ * the booking pages; signed out (the public /start page), the booking page
+ * itself, or the chooser when two people take calls.
+ */
+function CallDialog({ links, open, onClose, signedIn }: { links: CallLink[]; open: boolean; onClose: () => void; signedIn: boolean }) {
+  if (!signedIn) return <CallChooser links={links} open={open} onClose={onClose} />
+  if (!open) return null
+  return (
+    <Suspense fallback={null}>
+      <SupportCallForm links={links} open={open} onClose={onClose} />
+    </Suspense>
+  )
 }
 
 /**
@@ -79,9 +98,10 @@ function CallChooser({ links, open, onClose }: { links: CallLink[]; open: boolea
 }
 
 /**
- * Book a support call: the one way to reach a person (owner, 19 Oct). With one
- * booking page it opens it in a new tab; with two it asks whom first. Drawn
- * nowhere only when no link is set.
+ * Book a support call: the one way to reach a person (owner, 19 Oct). Signed
+ * in, it asks about the problem first, then shows the booking page (0318).
+ * Signed out, one booking page opens in a new tab; with two it asks whom
+ * first. Drawn nowhere only when no link is set.
  */
 export function BookCallButton({
   label = 'Book a support call',
@@ -93,9 +113,10 @@ export function BookCallButton({
   size?: ButtonProps['size']
 }) {
   const links = useCallLinks()
+  const signedIn = !!useAuth().session
   const [choosing, setChoosing] = useState(false)
   if (!links[0]) return null
-  if (links.length === 1) {
+  if (links.length === 1 && !signedIn) {
     return (
       <Button asChild size={size} className={cn(SUPPORT_CALL_CLASS, className)}>
         <a href={links[0].url} target="_blank" rel="noreferrer noopener">
@@ -109,7 +130,7 @@ export function BookCallButton({
       <Button type="button" size={size} className={cn(SUPPORT_CALL_CLASS, className)} onClick={() => setChoosing(true)}>
         <Headphones /> {label}
       </Button>
-      <CallChooser links={links} open={choosing} onClose={() => setChoosing(false)} />
+      <CallDialog links={links} open={choosing} onClose={() => setChoosing(false)} signedIn={signedIn} />
     </>
   )
 }
@@ -118,10 +139,11 @@ export function BookCallButton({
  * Support call in the top bar, on every page. The label shows from 1360px like
  * the shortcut pills; below that it rides compact as the headphones alone. Not
  * on a phone, where the bar is already full: the round help button has it.
- * It also holds the chooser that openSupportCall() asks for.
+ * It also holds the form that openSupportCall() asks for.
  */
 export function HeaderBookCall() {
   const links = useCallLinks()
+  const signedIn = !!useAuth().session
   const [choosing, setChoosing] = useState(false)
   useEffect(() => {
     const open = () => setChoosing(true)
@@ -143,7 +165,7 @@ export function HeaderBookCall() {
   )
   return (
     <>
-      {links.length === 1 ? (
+      {links.length === 1 && !signedIn ? (
         <a href={links[0].url} target="_blank" rel="noreferrer noopener" aria-label="Book a support call" title="Book a support call" className={look}>
           {inside}
         </a>
@@ -152,7 +174,7 @@ export function HeaderBookCall() {
           {inside}
         </button>
       )}
-      <CallChooser links={links} open={choosing} onClose={() => setChoosing(false)} />
+      <CallDialog links={links} open={choosing} onClose={() => setChoosing(false)} signedIn={signedIn} />
     </>
   )
 }

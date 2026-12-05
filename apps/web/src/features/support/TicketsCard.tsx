@@ -49,9 +49,12 @@ function TicketRow({ t }: { t: SupportTicket }) {
   const past = Date.parse(t.starts_at) <= Date.now()
   const needsNote = t.status === 'booked' && past
   const due = t.status !== 'solved' ? dueWords(t.due_on) : null
+  const waiting = t.source === 'form' && !t.has_call && t.status !== 'solved' && t.status !== 'cancelled'
   const line = chat && t.status === 'waiting_us' && t.escalate_why
     ? `Needs you: ${t.escalate_why}`
-    : needsNote ? 'Call done? Add a voice note.' : (t.next_action ?? t.summary ?? (t.status === 'booked' ? (t.brief ? 'Brief ready' : 'Brief comes an hour before') : ''))
+    : waiting
+      ? `Hasn't booked yet: ${t.problem ?? ''}`
+      : needsNote ? 'Call done? Add a voice note.' : (t.next_action ?? t.summary ?? (t.status === 'booked' ? (t.brief ? 'Brief ready' : 'Brief comes an hour before') : ''))
   return (
     <li>
       <Link
@@ -66,7 +69,7 @@ function TicketRow({ t }: { t: SupportTicket }) {
             {chat && <MessageCircle className="size-3.5 text-success" aria-label="WhatsApp" />}
             <span className="text-xs text-muted-foreground">{callWhen(chat ? (t.last_in_at ?? t.starts_at) : t.starts_at)}</span>
           </div>
-          {line && <p className={cn('truncate text-sm', needsNote || line.startsWith('Needs you') ? 'font-medium text-warning' : 'text-muted-foreground')}>{line}</p>}
+          {line && <p className={cn('truncate text-sm', needsNote || line.startsWith('Needs you') || waiting ? 'font-medium text-warning' : 'text-muted-foreground')}>{line}</p>}
         </div>
         {due && <span className={cn('shrink-0 text-xs', due.includes('late') ? 'font-semibold text-destructive' : 'text-muted-foreground')}>{due}</span>}
         {t.kind && <StatusBadge tone="neutral" className="hidden shrink-0 sm:inline-flex">{SUPPORT_TICKET_KIND_LABEL[t.kind]}</StatusBadge>}

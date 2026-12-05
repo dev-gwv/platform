@@ -25,7 +25,7 @@ import { financialsRouter } from './modules/financials/router'
 import { crmRouter } from './modules/crm/router'
 import { webhooksRouter, metaRouter } from './modules/webhooks/router'
 import { framelineWebhookRouter } from './modules/webhooks/frameline'
-import { platformSupportCallsRouter } from './modules/support-calls/router'
+import { platformSupportCallsRouter, supportRequestRouter } from './modules/support-calls/router'
 import { galleriesRouter } from './modules/galleries/router'
 import { designsRouter, publicDesignsRouter } from './modules/designs/router'
 import { hrRouter } from './modules/hr/router'
@@ -285,6 +285,7 @@ app.route('/platform', platformFeaturesRouter)
 app.route('/assistant', assistantRouter)
 app.route('/platform', platformHelpRouter)
 app.route('/platform', platformSupportCallsRouter)
+app.route('/support', supportRequestRouter)
 app.route('/platform', platformAssistantRouter)
 app.route('/platform', platformStudioReferralsRouter)
 app.route('/studio-referrals', studioReferralsRouter)

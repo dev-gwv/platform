@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import {
   saveSupportCalendarRequest,
   supportChatReplyRequest,
+  supportRequest,
   supportTicketFollowupRequest,
   supportTicketMissedRequest,
   supportTicketNoteRequest,
@@ -27,6 +28,8 @@ import { uuidParam } from '../../lib/params'
 import { applyNote, briefTicket, getTicket, listTickets, transcribe, updateTicket } from '../../lib/support-ticket-store'
 import { draftFollowup, markIssueOpened, sendFollowup } from '../../lib/support-ticket-followups'
 import { chatMessages, ownerReply } from '../../lib/support-chat-store'
+import { saveSupportRequest } from '../../lib/support-request-store'
+import { serve } from '../files/router'
 
 /** A ticket with the words for the owner's own WhatsApp, when its call was missed. */
 async function withMissedText(env: AppEnv['Bindings'], id: string) {
@@ -351,11 +354,30 @@ export const platformSupportCallsRouter = new Hono<AppEnv>()
         notes: t.booking_notes,
         page: b!.page,
         studio_name: t.studio_name,
+        topic: t.topic,
+        urgency: t.urgency,
+        form_page: t.form_page,
+        problem: t.problem,
+        language: t.language,
       })
     })
     if (brief === null) fail(400, 'We could not write the brief.')
     drainSoon(c.env)
     return c.json(await getTicket(c.env, id))
+  })
+
+  // 0318: the screenshot sent with the support form (the studio's private file, read as the service).
+  .get('/support-calls/tickets/:id/screenshot', async (c) => {
+    const id = uuidParam(c)
+    const row = await attempt(c, 'platform.support_ticket_screenshot', () =>
+      withService(c.env, async (sql) => {
+        const [f] = await sql<{ name: string; mime: string; bytes: Buffer }[]>`
+          select f.name, f.mime, f.bytes from support_tickets t join files f on f.id = t.screenshot_file_id where t.id = ${id}`
+        return f ?? null
+      }),
+    )
+    if (!row) fail(404, 'This ticket has no screenshot.')
+    return serve(row)
   })
 
   .post('/support-calls/test', async (c) => {
@@ -373,3 +395,22 @@ export const platformSupportCallsRouter = new Hono<AppEnv>()
     drainSoon(c.env)
     return c.json({ ok: true })
   })
+
+/**
+ * 0318: the Book a support call form, for everyone signed in. It opens a
+ * ticket before the call is booked; the person, studio and plan come from the
+ * session, never from the form.
+ */
+export const supportRequestRouter = new Hono<AppEnv>().use('*', requireAuth).post('/request', async (c) => {
+  const parsed = supportRequest.safeParse(await c.req.json().catch(() => ({})))
+  if (!parsed.success) fail(422, parsed.error.issues[0]?.message ?? 'Please check the form.')
+  const auth = c.get('auth')
+  const res = await attempt(c, 'support.request', () =>
+    saveSupportRequest(c.env, { userId: auth.userId, companyId: auth.companyId, displayName: auth.displayName, email: auth.email }, parsed.data),
+  )
+  if (!res) fail(503, 'We could not send that just now. Try again in a moment.')
+  if (!res.ok) fail(res.status, res.error)
+  await audit(c, { action: 'support.request', entityType: 'support_ticket', entityId: res.id, after: { topic: parsed.data.topic, urgency: parsed.data.urgency } })
+  if (res.posted) drainSoon(c.env)
+  return c.json({ id: res.id })
+})

@@ -195,7 +195,7 @@ export async function saveSupportCallNotice(env: Env, notice: SupportCallNotice,
       returning id`
     const bookingId = row!.id
     // Every booking has its ticket (0300): opened, moved or closed with it.
-    await followBooking(sql, bookingId, company?.id ?? null, b.status, b.phone)
+    await followBooking(sql, bookingId, company?.id ?? null, b.status, b.phone, b.email)
 
     // A moved or cancelled call's reminder for the old time must not go out.
     if (notice.event !== 'booking.created') {

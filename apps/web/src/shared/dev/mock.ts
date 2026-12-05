@@ -396,6 +396,8 @@ function baseMock(path: string, method: string, body?: unknown): unknown {
         { day_offset: 14, channel: 'whatsapp', send_hour: 11, body: 'Hi {{first_name}}, just checking in one last time. If now is not the right time, no worries at all. We are here whenever you need us. – {{studio}}', subject: null },
       ],
     }
+  // 0318: the Book a support call form opens a ticket.
+  if (method === 'POST' && path === '/support/request') return { id: '00000000-0000-4000-8000-000000000318' }
   if (method === 'POST' && path === '/auth/forgot-password') return { ok: true }
   if (method === 'POST' && (path === '/auth/logout' || path === '/auth/logout-all'))
     return { ok: true }

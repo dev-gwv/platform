@@ -36,6 +36,7 @@ import {
   useUpdateTicket,
 } from '@/features/support/tickets'
 import { ChatCard } from '@/features/support/ChatCard'
+import { FormCard } from '@/features/support/FormCard'
 
 /**
  * One support ticket (0300). The group's brief and "how did it go?" posts link
@@ -73,7 +74,7 @@ function Loaded({ t }: { t: SupportTicket }) {
       </Link>
       <PageHeader
         title={`${t.name}${t.studio_name ? ` · ${t.studio_name}` : ''}`}
-        description={[chat ? 'WhatsApp' : null, t.contact_phone ? `+${t.contact_phone}` : null, t.has_call ? callWhen(t.starts_at) : null, t.email].filter(Boolean).join(' · ')}
+        description={[chat ? 'WhatsApp' : t.source === 'form' && !t.has_call ? 'Support form' : null, t.contact_phone ? `+${t.contact_phone}` : null, t.has_call ? callWhen(t.starts_at) : null, t.email].filter(Boolean).join(' · ')}
         actions={
           <div className="flex items-center gap-2">
             <StatusBadge tone={STATUS_TONE[t.status]}>{SUPPORT_TICKET_STATUS_LABEL[t.status]}</StatusBadge>
@@ -91,6 +92,9 @@ function Loaded({ t }: { t: SupportTicket }) {
       <div className="flex flex-col gap-4">
         {/* A WhatsApp ticket: the conversation and your reply come first. */}
         {chat && <ChatCard t={t} />}
+
+        {/* 0318: what they said on the support form; until they book, how to reach them. */}
+        {t.source === 'form' && !t.has_call && <FormCard t={t} />}
 
         {/* After the call, the one thing to do comes first. */}
         {past && t.status !== 'cancelled' && <NoteCard t={t} />}
@@ -157,6 +161,8 @@ function Loaded({ t }: { t: SupportTicket }) {
         {t.kind === 'bug' && t.issue_url && <IssueCard t={t} />}
 
         {t.has_call && <BriefCard t={t} />}
+
+        {t.source === 'form' && t.has_call && <FormCard t={t} />}
 
         {t.booking_notes && (
           <Card>
