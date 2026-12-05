@@ -416,8 +416,13 @@ export const platformRouter = new Hono<AppEnv>()
       'platform.assign_plan',
       () =>
         withUser(c.env, c.get('auth').userId, async (sql) => {
+          // What to charge, read before the plan changes (0319: the sales sheet shows it).
+          const [q] = await sql<{ kind: string; amount: number; full: number }[]>`
+            select q.kind, q.amount::float8 as amount, round(p.price * 1.18, 2)::float8 as full
+              from plans p, plan_quote(${id}, p.id) q where p.key = ${parsed.data.plan_key}`
           const r = await sql<{ until: string }[]>`select platform_assign_plan(${id}, ${parsed.data.plan_key}, ${parsed.data.start_today})::text as until`
-          return r[0]?.until ?? null
+          const charge = q ? (parsed.data.start_today && q.kind === 'upgrade' ? q.amount : q.full) : null
+          return r[0]?.until ? { until: r[0].until, charge, kind: q?.kind ?? null } : null
         }),
       { onCode: (code) => (code === '22023' ? fail(422, 'That plan is not in the catalogue.') : undefined) },
     )
@@ -426,9 +431,14 @@ export const platformRouter = new Hono<AppEnv>()
     await attempt(c, 'platform.offer_used', () =>
       withUser(c.env, c.get('auth').userId, (sql) => sql`select platform_offer_used(${id}, ${parsed.data.plan_key})`),
     )
-    await audit(c, { action: 'platform.plan_assign', entityType: 'company', entityId: id, after: { plan_key: parsed.data.plan_key, start_today: parsed.data.start_today, until: row } })
+    await audit(c, {
+      action: 'platform.plan_assign',
+      entityType: 'company',
+      entityId: id,
+      after: { plan_key: parsed.data.plan_key, start_today: parsed.data.start_today, until: row.until, charge: row.charge, kind: row.kind },
+    })
     void pushCover(c.env, id)
-    return c.json({ ok: true, until: row })
+    return c.json({ ok: true, until: row.until })
   })
 
   // More Google Drive gallery photos for a studio, sold by the team on WhatsApp (0307). Negative takes some back.

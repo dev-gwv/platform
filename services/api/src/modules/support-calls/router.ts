@@ -3,6 +3,8 @@ import {
   saveSupportCalendarRequest,
   supportChatReplyRequest,
   supportRequest,
+  sheetBackfillRequest,
+  sheetSyncSettings,
   supportTicketFollowupRequest,
   supportTicketMissedRequest,
   supportTicketNoteRequest,
@@ -30,6 +32,7 @@ import { draftFollowup, markIssueOpened, sendFollowup } from '../../lib/support-
 import { chatMessages, ownerReply } from '../../lib/support-chat-store'
 import { saveSupportRequest } from '../../lib/support-request-store'
 import { serve } from '../files/router'
+import { backfillSheet, drainSheet, drainSheetSoon, saveSheetSettings, sheetStatus, testSheet } from '../../lib/sheet-sync-store'
 
 /** A ticket with the words for the owner's own WhatsApp, when its call was missed. */
 async function withMissedText(env: AppEnv['Bindings'], id: string) {
@@ -378,6 +381,41 @@ export const platformSupportCallsRouter = new Hono<AppEnv>()
     )
     if (!row) fail(404, 'This ticket has no screenshot.')
     return serve(row)
+  })
+
+  // 0319: the owner's Google Sheet of sales, access and support calls (Apps Script).
+  .get('/support-calls/sheet', async (c) => {
+    const s = await attempt(c, 'platform.sheet', () => sheetStatus(c.env))
+    if (!s) fail(400, 'We could not read the sheet settings.')
+    return c.json(s)
+  })
+
+  .put('/support-calls/sheet', async (c) => {
+    const parsed = sheetSyncSettings.safeParse(await c.req.json().catch(() => ({})))
+    if (!parsed.success) fail(422, parsed.error.issues[0]?.message ?? 'Please check the sheet settings.')
+    if (parsed.data.on && !parsed.data.url) fail(422, 'Paste the Web app link before switching it on.')
+    const done = await attempt(c, 'platform.sheet_save', () => saveSheetSettings(c.env, parsed.data).then(() => true))
+    if (!done) fail(400, 'We could not save the sheet settings.')
+    await audit(c, { action: 'platform.sheet_settings', entityType: 'platform_settings', after: { on: parsed.data.on, track_emails: parsed.data.track_emails.length } })
+    if (parsed.data.on) drainSheetSoon(c.env)
+    return c.json(await sheetStatus(c.env))
+  })
+
+  .post('/support-calls/sheet/test', async (c) => {
+    const res = await attempt(c, 'platform.sheet_test', () => testSheet(c.env))
+    if (!res) fail(400, 'We could not try the sheet.')
+    if (!res.ok) fail(422, res.error ?? 'The sheet refused the test.')
+    return c.json(await sheetStatus(c.env))
+  })
+
+  .post('/support-calls/sheet/backfill', async (c) => {
+    const parsed = sheetBackfillRequest.safeParse(await c.req.json().catch(() => ({})))
+    if (!parsed.success) fail(422, 'Pick how many days to fill in.')
+    const n = await attempt(c, 'platform.sheet_backfill', () => backfillSheet(c.env, parsed.data.days))
+    if (!n) fail(400, 'We could not fill in the sheet.')
+    // The first batches go now; the rest ride the five-minute tick.
+    await attempt(c, 'platform.sheet_drain', () => drainSheet(c.env))
+    return c.json({ ...n, status: await sheetStatus(c.env) })
   })
 
   .post('/support-calls/test', async (c) => {

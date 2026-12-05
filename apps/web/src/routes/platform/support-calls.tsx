@@ -26,6 +26,7 @@ import { cn } from '@/shared/ui/cn'
 import { callApi } from '@/shared/api/client'
 import { useAuth } from '@/shared/auth/AuthProvider'
 import { TicketsCard } from '@/features/support/TicketsCard'
+import { SheetCard } from '@/features/support/SheetCard'
 
 /**
  * Platform -> Support calls (0280): who booked a support call and the WhatsApp
@@ -88,6 +89,7 @@ function Loaded({ data }: { data: SupportWhatsappOverview }) {
       <div className="flex flex-col gap-4">
         <TicketsCard />
         <CalendarsCard calendars={data.calendars} />
+        <SheetCard />
         <ReadyCard ready={data.ready} />
         <BotCard data={data} s={s} patch={patch} onTest={() => test.mutate('group')} testing={test.isPending} />
         <OfficialCard s={s} patch={patch} ready={data.ready.official_api} onTest={() => test.mutate('team')} testing={test.isPending} />
