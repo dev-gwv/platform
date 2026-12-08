@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono'
-import { platformDiamondClaim, platformDiamondDecision, diamondClaimStatus, platformStudioList, platformUsage, platformPlanAction, platformCreateStudioRequest, platformUsageQuery, legacyImportRequest, legacyStudioList, featureRequest, featureRequestStatus, updateFeatureRequest, platformPlanList, flowStopList, platformPlanCounts, platformPlanOnSaleRequest, platformAssignPlanRequest, platformPlanQuote, platformGalleryPhotosRequest, platformGalleryPhotosResult, paymentRecovery, paymentCreditResult, diamondSheetStatus, diamondSheetRequest, diamondMiss, diamondLookup, z } from '@ipc/contracts'
+import { platformDiamondClaim, platformDiamondDecision, diamondClaimStatus, platformStudioList, platformUsage, platformPlanAction, platformCreateStudioRequest, platformUsageQuery, legacyImportRequest, legacyStudioList, featureRequest, featureRequestStatus, updateFeatureRequest, platformPlanList, flowStopList, platformPlanCounts, platformPlanOnSaleRequest, platformAssignPlanRequest, platformPlanQuote, platformGalleryPhotosRequest, platformGalleryPhotosResult, paymentRecovery, paymentCreditResult, diamondSheetStatus, diamondSheetRequest, diamondMiss, diamondLookup, payOnlineStatus, z } from '@ipc/contracts'
 import { serve } from '../files/router'
 import type { AppEnv } from '../../context'
 import { requireAuth } from '../../middleware/auth'
@@ -13,7 +13,8 @@ import { platformMessagingRouter } from './messaging'
 import { platformEmailRouter } from './email'
 import { platformOffersRouter } from './offers'
 import { platformLoginsRouter } from './logins'
-import { fetchOrderPayments } from '../../lib/razorpay'
+import { fetchOrderPayments, payOnline } from '../../lib/razorpay'
+import { razorpayConfigured } from '../../lib/env'
 import { publishedCsvUrl, sheetRef, syncDiamondSheet } from '../../lib/diamond-sheet'
 import { pushCover } from '../../lib/gallery-cover'
 
@@ -353,6 +354,26 @@ export const platformRouter = new Hono<AppEnv>()
   })
 
   /** Paying studios and studios on a free trial, for Platform → Plans. */
+  // 0320: taking plan payments in the app (Razorpay). The keys live in the server's .env, never here.
+  .get('/plans/pay-online', async (c) => {
+    const on = await attempt(c, 'platform.pay_online', () =>
+      withService(c.env, async (sql) => (await sql<{ on: boolean }[]>`select plan_pay_online() as on`)[0]?.on ?? false),
+    )
+    return c.json(payOnlineStatus.parse(payOnline(c.env, on ?? false, c.req.url)))
+  })
+
+  .put('/plans/pay-online', async (c) => {
+    const parsed = z.object({ on: z.boolean() }).safeParse(await c.req.json().catch(() => ({})))
+    if (!parsed.success) fail(422, 'Say on or off.')
+    if (parsed.data.on && !razorpayConfigured(c.env)) fail(409, 'Add the Razorpay keys to the server first.')
+    const done = await attempt(c, 'platform.pay_online_set', () =>
+      withUser(c.env, c.get('auth').userId, (sql) => sql`select platform_set_plan_pay_online(${parsed.data.on})`).then(() => true),
+    )
+    if (!done) fail(400, 'We could not change that.')
+    await audit(c, { action: 'platform.pay_online', entityType: 'platform_settings', after: { on: parsed.data.on } })
+    return c.json(payOnlineStatus.parse(payOnline(c.env, parsed.data.on, c.req.url)))
+  })
+
   .get('/plans/counts', async (c) => {
     const rows = await attempt(c, 'platform.plan_counts', () =>
       withUser(c.env, c.get('auth').userId, (sql) => sql`select * from platform_plan_counts()`),

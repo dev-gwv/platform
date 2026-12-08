@@ -198,8 +198,8 @@ export const subscriptionRouter = new Hono<AppEnv>()
           select status, reason, created_at::text as created_at from diamond_claims
            where company_id = ${auth.companyId} and decided_by is distinct from 'superseded'
            order by created_at desc limit 1`
-        const link = await sql<{ l: string | null }[]>`select diamond_group_link as l from platform_settings limit 1`
-        return { comp: comp[0] ?? {}, orders, claim: claim[0] ?? null, groupLink: link[0]?.l ?? null }
+        const link = await sql<{ l: string | null; pay: boolean }[]>`select diamond_group_link as l, plan_pay_online() as pay from platform_settings limit 1`
+        return { comp: comp[0] ?? {}, orders, claim: claim[0] ?? null, groupLink: link[0]?.l ?? null, pay: link[0]?.pay ?? false }
       }),
     )
     if (!row) fail(400, 'We could not load subscription status.')
@@ -225,6 +225,7 @@ export const subscriptionRouter = new Hono<AppEnv>()
       latest_order_id: (orders[0]?.['id'] as string | undefined) ?? null,
       latest_order_status: (orders[0]?.['status'] as string | undefined) ?? null,
       webhook_configured: Boolean(c.env.RAZORPAY_WEBHOOK_SECRET),
+      pay_online: row.pay && razorpayConfigured(c.env),
       member_tier: comp['member_tier'] === 'diamond' ? 'diamond' : 'outsider',
       diamond_claim: row.claim,
       diamond_group_link: row.groupLink,
@@ -244,6 +245,13 @@ export const subscriptionRouter = new Hono<AppEnv>()
   .post('/order', requireOwner(), async (c) => {
     const parsed = createOrderRequest.safeParse(await c.req.json().catch(() => ({})))
     if (!parsed.success) fail(422, 'A plan is required.')
+    // 0320: plans are paid here only while the platform owner has it on and the keys are set.
+    if (!isDevLike(c.env)) {
+      const on = await attempt(c, 'subscription.pay_online', () =>
+        withService(c.env, async (sql) => (await sql<{ on: boolean }[]>`select plan_pay_online() as on`)[0]?.on ?? false),
+      )
+      if (!on || !razorpayConfigured(c.env)) fail(409, 'Paying here is not switched on yet. Talk to us on WhatsApp and we will set your plan up.')
+    }
     const planId = parsed.data.plan_id
 
     const row = await attempt(c, 'subscription.order', () =>

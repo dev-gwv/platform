@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { MessageCircle, TrendingUp } from 'lucide-react'
+import { CreditCard, MessageCircle, TrendingUp } from 'lucide-react'
 import { plan, planQuote, subscriptionStatus, type Plan, type PlanQuote } from '@ipc/contracts'
 import { callApi } from '@/shared/api/client'
 import { useAuth } from '@/shared/auth/AuthProvider'
@@ -15,6 +15,7 @@ import { StatusBadge } from '@/shared/ui/status-badge'
 import { EmptyState, ErrorState } from '@/shared/ui/states'
 import { formatINR, humanize } from '@/shared/ui/format'
 import { useTalkToUs } from '@/features/billing/talk-to-us'
+import { usePayForPlan } from '@/features/billing/pay-plan'
 import { PLAN_SOURCE_LABEL } from '@ipc/domain'
 import { PlanExpiryBanner } from '@/features/billing/PlanExpiryBanner'
 import { DiamondCheckDialog } from '@/features/billing/DiamondCheckDialog'
@@ -43,6 +44,7 @@ export function SubscriptionPage() {
 function Subscription() {
   const { session } = useAuth()
   const talk = useTalkToUs()
+  const payPlan = usePayForPlan()
   const callUrl = useCallUrl()
   // Both price lists, for everyone (owner, 14 Oct): the regular one on top and
   // the IPC Diamond members' below it -- Diamond Starter, Pro and Studio Max.
@@ -72,6 +74,8 @@ function Subscription() {
     retry: false,
   })
   const diamond = status.data?.member_tier === 'diamond'
+  // 0320: the plan cards take payment here once the platform owner has it on.
+  const payOnline = !!status.data?.pay_online
   const lifetime = isLifetime(status.data?.days_left)
   const [showPlans, setShowPlans] = useState(false)
   // A personal offer (0268): on the cards it covers, and named in the WhatsApp message.
@@ -176,12 +180,20 @@ function Subscription() {
           verified={diamond}
           quotes={quotes.data}
           onChoose={(p, q, list) => {
-            // The member price goes to WhatsApp only once the number is on the IPC list.
+            // The member price (WhatsApp or paying) only once the number is on the IPC list.
             if (list === 'member' && !diamond) setChecking({ plan: p, quote: q })
+            else if (payOnline) void payPlan.pay(p)
             else ask(p, q?.kind, list === 'member')
           }}
-          regularAction={{ label: talk.label, icon: MessageCircle, note: "We'll set it up on a short call.", className: WHATSAPP }}
-          memberAction={{ label: talk.label, icon: MessageCircle, note: diamond ? "We'll set it up on a short call." : 'We check your IPC number first.', className: WHATSAPP }}
+          busy={!!payPlan.busyPlan}
+          regularAction={payOnline ? undefined : { label: talk.label, icon: MessageCircle, note: "We'll set it up on a short call.", className: WHATSAPP }}
+          memberAction={
+            payOnline
+              ? diamond
+                ? undefined
+                : { label: 'Check my IPC number', icon: CreditCard, note: 'We check your IPC number, then you pay.' }
+              : { label: talk.label, icon: MessageCircle, note: diamond ? "We'll set it up on a short call." : 'We check your IPC number first.', className: WHATSAPP }
+          }
           onCheckNumber={session?.is_owner ? () => setChecking({ plan: null }) : undefined}
           canChoose={!!session?.is_owner}
           chooseHint="Only the studio owner can change the plan."
@@ -192,7 +204,8 @@ function Subscription() {
         open={!!checking}
         plan={checking?.plan ?? null}
         onClose={() => setChecking(null)}
-        onWhatsApp={(p) => ask(p, checking?.quote?.kind, true)}
+        onWhatsApp={(p) => (payOnline ? void payPlan.pay(p) : ask(p, checking?.quote?.kind, true))}
+        payOnline={payOnline}
         onSeeRegular={() => document.getElementById('regular-prices')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
       />
       {/* Beside Talk to us on WhatsApp: a person on a call, for whoever runs the studio. */}
@@ -208,7 +221,19 @@ function Subscription() {
         Prices will go up as we add servers and grow our technical team. Buy now and today's price is yours.
       </p>}
       <p className="mt-3 text-center text-xs text-muted-foreground">
-        Every price is plus 18% GST. Message us and we'll set your plan up on a short call. Paying means you agree to the{' '}
+        Every price is plus 18% GST.{' '}
+        {payOnline ? (
+          <>
+            Pay securely by UPI, card or net banking (Razorpay), or{' '}
+            <button type="button" className="text-primary hover:underline" onClick={() => talk.say('I have a question about the plans.')}>
+              talk to us on WhatsApp
+            </button>
+            .
+          </>
+        ) : (
+          "Message us and we'll set your plan up on a short call."
+        )}{' '}
+        Paying means you agree to the{' '}
         <Link to="/terms-and-conditions" className="text-primary hover:underline">Terms</Link> and the{' '}
         <Link to="/refund-policy" className="text-primary hover:underline">Refund Policy</Link>.
       </p>

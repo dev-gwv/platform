@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { BadgeCheck, Gem, MessageCircle } from 'lucide-react'
+import { BadgeCheck, CreditCard, Gem, MessageCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { diamondPhoneResult, type DiamondPhoneResult, type Plan } from '@ipc/contracts'
 import { callApi } from '@/shared/api/client'
@@ -29,17 +29,20 @@ export function DiamondCheckDialog({
   onClose,
   onWhatsApp,
   onSeeRegular,
+  payOnline = false,
 }: {
   open: boolean
   plan: Plan | null
   onClose: () => void
   onWhatsApp: (p: Plan) => void
   onSeeRegular: () => void
+  /** 0320: plans are paid in the app, so a match goes on to pay instead of WhatsApp. */
+  payOnline?: boolean
 }) {
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       {/* Keyed so each opening starts with an empty box. */}
-      {open && <CheckBody key={plan?.id ?? 'none'} plan={plan} onClose={onClose} onWhatsApp={onWhatsApp} onSeeRegular={onSeeRegular} />}
+      {open && <CheckBody key={plan?.id ?? 'none'} plan={plan} onClose={onClose} onWhatsApp={onWhatsApp} onSeeRegular={onSeeRegular} payOnline={payOnline} />}
     </Dialog>
   )
 }
@@ -49,11 +52,14 @@ function CheckBody({
   onClose,
   onWhatsApp,
   onSeeRegular,
+  payOnline = false,
 }: {
   plan: Plan | null
   onClose: () => void
   onWhatsApp: (p: Plan) => void
   onSeeRegular: () => void
+  /** 0320: plans are paid in the app, so a match goes on to pay instead of WhatsApp. */
+  payOnline?: boolean
 }) {
   const qc = useQueryClient()
   const [phone, setPhone] = useState('')
@@ -101,13 +107,21 @@ function CheckBody({
             {plan ? (
               <Button
                 size="lg"
-                className="border-0 bg-[#25D366] text-white hover:bg-[#1ebe5b]"
+                className={payOnline ? undefined : 'border-0 bg-[#25D366] text-white hover:bg-[#1ebe5b]'}
                 onClick={() => {
                   onWhatsApp(plan)
                   onClose()
                 }}
               >
-                <MessageCircle aria-hidden /> Continue on WhatsApp
+                {payOnline ? (
+                  <>
+                    <CreditCard aria-hidden /> Continue to pay
+                  </>
+                ) : (
+                  <>
+                    <MessageCircle aria-hidden /> Continue on WhatsApp
+                  </>
+                )}
               </Button>
             ) : (
               <Button size="lg" onClick={onClose}>

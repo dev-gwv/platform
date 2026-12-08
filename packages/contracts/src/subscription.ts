@@ -112,6 +112,8 @@ export const subscriptionStatus = z.object({
   latest_order_id: z.string().nullable().nullish(),
   latest_order_status: z.string().nullable().nullish(),
   webhook_configured: z.boolean().nullish(),
+  /** 0320: the plan cards take payment here (Razorpay keys on the server and the owner's switch on). */
+  pay_online: z.boolean().default(false),
   /** IPC Diamond members get 30 days and member prices; everyone else 7 days and one plan (0214). */
   member_tier: z.enum(['outsider', 'diamond']).default('outsider'),
   /** The studio's latest screenshot claim, for the verify card. */
@@ -261,3 +263,16 @@ export type CreateBrandRequest = z.infer<typeof createBrandRequest>
 
 /** The new brand's owner profile; the app switches to it. */
 export const createBrandResponse = z.object({ profile_id: z.string().uuid() })
+
+/** 0320: Platform -> Plans, taking plan payments in the app. */
+export const payOnlineStatus = z.object({
+  on: z.boolean(),
+  /** RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET are on the server. */
+  keys_ready: z.boolean(),
+  /** RAZORPAY_WEBHOOK_SECRET is on the server: a payment whose window was closed still activates. */
+  webhook_ready: z.boolean(),
+  /** 'test' or 'live', read from the key id; null without keys. */
+  mode: z.enum(['test', 'live']).nullable(),
+  webhook_url: z.string(),
+})
+export type PayOnlineStatus = z.infer<typeof payOnlineStatus>

@@ -7,6 +7,7 @@ import { ErrorState } from '@/shared/ui/states'
 import { Switch } from '@/shared/ui/switch'
 import { usePlatformPlanCounts, usePlatformPlans, useSetPlanOnSale } from '@/features/platform/api'
 import { byAudience, limitWords, planLabel, priceWords } from '@/features/platform/plan-rows'
+import { PayOnlineCard } from '@/features/platform/PayOnlineCard'
 
 export function PlatformPlansPage() {
   return (
@@ -59,6 +60,9 @@ function Plans() {
         {live} plan{live === 1 ? '' : 's'} on sale.
         {counts.data && ` ${counts.data.paying} studio${counts.data.paying === 1 ? ' is' : 's are'} paying and ${counts.data.on_trial} ${counts.data.on_trial === 1 ? 'is' : 'are'} on a free trial.`}
       </p>
+      <div className="mb-4">
+        <PayOnlineCard />
+      </div>
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <Card>
           <CardContent className="overflow-x-auto p-0">

@@ -4645,8 +4645,12 @@ function extraMock(path: string, q: URLSearchParams, method: string, body?: unkn
   if (method === 'GET' && path === '/auth/learn') return { teammates: 5, clients: 3, projects: 4, since: '2026-05-01T10:00:00Z' }
   if (method === 'POST' && path === '/auth/welcome') return { sent: false, kind: null }
   if (method === 'POST' && path === '/activity/track') return { ok: true }
+  // 0320: Platform -> Plans, taking plan payments in the app.
+  if (path === '/platform/plans/pay-online')
+    return { on: method === 'PUT' ? Boolean((body as { on?: boolean } | undefined)?.on) : false, keys_ready: true, webhook_ready: false, mode: 'test', webhook_url: 'https://api.studioautopilot.in/webhooks/razorpay' }
   if (method === 'GET' && path === '/subscription/status')
     return {
+      pay_online: true,
       plan_key: 'studio_max',
       plan_name: 'Studio Max',
       plan_gate: 'active',

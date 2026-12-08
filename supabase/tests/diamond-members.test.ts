@@ -112,3 +112,33 @@ describe('becoming a Diamond member', () => {
     expect(fn).toHaveLength(0)
   })
 })
+
+describe('paying in the app with a personal offer (0320)', () => {
+  it('takes the offer off the plan price before GST, and a paid order uses the offer up', async () => {
+    await as(null)
+    await db.exec(`
+      insert into studio_offers (id, company_id, percent, tiers, ends_at)
+      values ('d1000000-0000-4000-8000-0000000000e1', '${STUDIO}', 20, array['pro'], now() + interval '3 days')`)
+    const pro = await one<{ id: string; price: string }>(`select id, price::text from plans where key = 'pro_monthly_regular'`)
+    await as(OWNER)
+    const order = await one<{ order_id: string; amount: string }>(`select order_id, amount::text from create_payment_order('${pro.id}')`)
+    expect(Number(order.amount)).toBeCloseTo(Math.round(Number(pro.price) * 0.8) * 1.18, 2)
+
+    // An offer for Pro only: Starter is the full price.
+    const starter = await one<{ id: string; price: string }>(`select id, price::text from plans where key = 'starter_monthly_regular'`)
+    const full = await one<{ amount: string }>(`select amount::text from create_payment_order('${starter.id}')`)
+    expect(Number(full.amount)).toBeCloseTo(Number(starter.price) * 1.18, 2)
+
+    await as(null)
+    await db.exec(`update payment_orders set status = 'paid' where id = '${order.order_id}'`)
+    const used = await one<{ used: boolean; plan: string | null }>(
+      `select used_at is not null as used, used_plan as plan from studio_offers where id = 'd1000000-0000-4000-8000-0000000000e1'`)
+    expect(used).toEqual({ used: true, plan: 'pro_monthly_regular' })
+  })
+
+  it('is off until the platform owner switches it on', async () => {
+    expect((await one<{ on: boolean }>(`select plan_pay_online() as on`)).on).toBe(false)
+    await as(OWNER)
+    await expect(db.query(`select platform_set_plan_pay_online(true)`)).rejects.toThrow(/platform access only/)
+  })
+})

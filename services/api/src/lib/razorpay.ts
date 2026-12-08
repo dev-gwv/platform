@@ -90,3 +90,25 @@ export async function fetchOrderPayments(
     .filter((p): p is Partial<RazorpayPayment> & { id: string } => typeof p.id === 'string')
     .map((p) => ({ id: p.id, status: p.status ?? '', amount: p.amount ?? 0, order_id: p.order_id ?? null, email: p.email ?? null }))
 }
+
+/**
+ * 0320: what Platform -> Plans says about taking payments here. The keys are
+ * read from the environment and never sent anywhere: only whether they are
+ * there, and test or live from the key id's prefix.
+ */
+export function payOnline(
+  env: Pick<Env, 'RAZORPAY_KEY_ID' | 'RAZORPAY_KEY_SECRET' | 'RAZORPAY_WEBHOOK_SECRET'>,
+  on: boolean,
+  requestUrl: string,
+) {
+  const id = env.RAZORPAY_KEY_ID ?? ''
+  const keys = !!id && !!env.RAZORPAY_KEY_SECRET
+  return {
+    on: on && keys,
+    keys_ready: keys,
+    webhook_ready: !!env.RAZORPAY_WEBHOOK_SECRET,
+    mode: !keys ? null : id.startsWith('rzp_live_') ? ('live' as const) : ('test' as const),
+    webhook_url: `https://${new URL(requestUrl).host}/webhooks/razorpay`,
+  }
+}
+
