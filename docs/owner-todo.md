@@ -18,6 +18,15 @@ What is waiting, and on whom. Update this file when an item is done.
 8. **Decide** the five open points from the 6 Nov bug sweep (item 10 below).
 9. **After referral cards ship**: Settings → Referrals → **Defaults** -- what a friend gets and what
    your client gets for each friend who books.
+10. **Google Sheet of sales, access and support calls (0319), built and live, not connected** (kept
+    pending, owner 10 Dec): Platform → Support calls → **Google Sheet** → Copy the script → in the
+    sheet, Extensions → Apps Script, paste, Save → Deploy → New deployment → Web app (Execute as Me,
+    access Anyone) → paste the Web app URL, Save, Send a test → switch On → Fill in the last 30 days.
+    **Then for Claude**: add plans studios pay for themselves by Razorpay (0320) as rows on the
+    Sales & access tab -- today it records only what is given by hand in Studio Access Manager.
+11. **First real Razorpay payment (0320, live keys, switched on 8 Dec)**: tell Claude when one comes
+    in, to check the plan started, the webhook arrived and the order is paid. Optional: off-box
+    backups -- `BACKUP_S3_BUCKET` is unset, so backups live only on the VPS.
 
 The AI key (`AI_API_KEY`) is already on the server (owner, 10 Nov): the assistant, the designer's
 Write it for me, Reply with AI and the sequence maker all use that one key. To confirm, Platform →
