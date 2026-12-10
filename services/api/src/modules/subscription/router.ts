@@ -17,6 +17,7 @@ import { attempt } from '../../lib/attempt'
 import { audit } from '../../lib/audit'
 import { isDevLike, razorpayConfigured } from '../../lib/env'
 import { createRazorpayOrder, verifyRazorpaySignature } from '../../lib/razorpay'
+import { pushCover } from '../../lib/gallery-cover'
 import { subscriptionOfferRouter } from './offer'
 
 /** One plans row as the contract reads it; numerics arrive as strings from the driver. */
@@ -357,10 +358,14 @@ export const subscriptionRouter = new Hono<AppEnv>()
     const providerOn = razorpayConfigured(c.env)
     if (providerOn || !isDevLike(c.env)) {
       if (!signature) fail(400, 'Payment verification failed.')
+      // 0321: an order made from a brand belongs to the first studio, which a
+      // brand's own session cannot read, so the order is read as the service,
+      // held to the caller's first studio.
       const razorpayOrderId = await attempt(c, 'subscription.lookup_order', () =>
-        withUser(c.env, c.get('auth').userId, async (sql) => {
+        withService(c.env, async (sql) => {
           const rows = await sql<{ razorpay_order_id: string | null }[]>`
-            select razorpay_order_id from payment_orders where id = ${order_id}`
+            select razorpay_order_id from payment_orders
+             where id = ${order_id} and company_id = brand_root(${c.get('auth').companyId})`
           return rows[0]?.razorpay_order_id ?? null
         }),
       )
@@ -384,6 +389,10 @@ export const subscriptionRouter = new Hono<AppEnv>()
     )
     if (!row) fail(400, 'We could not activate your plan.')
 
+    // What the plan covers in Frameline (Drive galleries) moves with it (0307), as when a plan is given by hand.
+    void withService(c.env, async (sql) => (await sql<{ id: string }[]>`select company_id as id from payment_orders where id = ${order_id}`)[0]?.id)
+      .then((id) => (id ? pushCover(c.env, id) : undefined))
+      .catch(() => undefined)
     await audit(c, {
       action: row.duplicate ? 'subscription.activate_replayed' : 'subscription.activated',
       entityType: 'payment_order',

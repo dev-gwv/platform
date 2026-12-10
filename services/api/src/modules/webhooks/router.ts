@@ -28,6 +28,7 @@ import {
   type MetaPage,
 } from '../../lib/meta'
 import { verifyRazorpaySignature } from '../../lib/razorpay'
+import { pushCover } from '../../lib/gallery-cover'
 import { GRAPH_VERSION, whatsappInboundMessages, whatsappOptChanges, whatsappStatusUpdates } from '../../lib/whatsapp'
 import { routeStudioWhatsapp } from '../../lib/studio-whatsapp-inbound'
 import { receiveSupportChat } from '../../lib/support-chat-store'
@@ -462,6 +463,12 @@ export const webhooksRouter = new Hono<AppEnv>()
           return 'ok' as const
         }),
       )
+      // The Drive gallery cover follows the plan (0307), best effort.
+      if (activated === 'ok') {
+        void withService(c.env, async (sql) => (await sql<{ id: string }[]>`select company_id as id from payment_orders where razorpay_order_id = ${orderId}`)[0]?.id)
+          .then((id) => (id ? pushCover(c.env, id) : undefined))
+          .catch(() => undefined)
+      }
       if (activated === 'no_order') {
         log.warn({ requestId: c.get('requestId'), orderId, eventId }, 'razorpay event for unknown order')
       }

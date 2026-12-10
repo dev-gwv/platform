@@ -142,3 +142,29 @@ describe('paying in the app with a personal offer (0320)', () => {
     await expect(db.query(`select platform_set_plan_pay_online(true)`)).rejects.toThrow(/platform access only/)
   })
 })
+
+describe('paying from a brand (0321)', () => {
+  const BRAND = 'd1000000-0000-4000-8000-0000000000b1'
+  const BRAND_OWNER = 'd1000000-0000-4000-8000-0000000000b2'
+
+  it('buys the plan for the first studio, and the brand follows it', async () => {
+    await as(null)
+    await db.exec(`
+      insert into auth.users (id, email) values ('${BRAND_OWNER}', 'brand@s.test');
+      insert into companies (id, name, owner_user_id, brand_of) values ('${BRAND}', 'Second brand', '${BRAND_OWNER}', '${STUDIO}');
+      insert into users (user_id, company_id, role, name, email) values ('${BRAND_OWNER}', '${BRAND}', 'super_admin', 'Owner', 'brand@s.test');`)
+    const pro = await one<{ id: string; key: string }>(`select id, key from plans where key = 'pro_yearly_regular'`)
+    await as(BRAND_OWNER)
+    const order = await one<{ order_id: string }>(`select order_id from create_payment_order('${pro.id}')`)
+    await as(null)
+    expect((await one<{ c: string }>(`select company_id::text as c from payment_orders where id = '${order.order_id}'`)).c).toBe(STUDIO)
+
+    await db.query(`select * from activate_subscription('${order.order_id}', 'pay_test_1')`)
+    const plans = await q<{ id: string; plan: string; live: boolean }>(
+      `select id::text, plan, plan_expiry > now() as live from companies where id in ('${STUDIO}', '${BRAND}') order by id`)
+    expect(plans).toEqual([
+      { id: STUDIO, plan: pro.key, live: true },
+      { id: BRAND, plan: pro.key, live: true },
+    ])
+  })
+})
