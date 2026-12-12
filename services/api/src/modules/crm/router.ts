@@ -12,6 +12,7 @@ import { crmImportRoutes } from './routes-import'
 import { crmReportRoutes } from './routes-reports'
 import { crmTemplateRoutes } from './routes-templates'
 import { crmConvertRoutes } from './routes-convert'
+import { crmAfterCallRoutes } from './routes-after-call'
 import { crmCadenceRoutes } from './routes-cadences'
 import { crmSettingsRoutes } from './routes-settings'
 import { crmSourceRoutes } from './routes-sources'
@@ -41,6 +42,9 @@ export const crmRouter = new Hono<AppEnv>()
 
   // Lead -> client (and project).
   .route('/', crmConvertRoutes)
+
+  // After a call, one sheet: the call, the stage, the next step (CRM step 2).
+  .route('/', crmAfterCallRoutes)
 
   // Cadences, and a lead's place on one.
   .route('/', crmCadenceRoutes)

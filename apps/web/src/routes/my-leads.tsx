@@ -16,6 +16,8 @@ import { TONE_CHIP, toneOf } from '@/shared/ui/tones'
 import { cn } from '@/shared/ui/cn'
 import { useUrlParam } from '@/shared/hooks/use-url-param'
 import { PartnerChip } from '@/features/crm/PartnerChip'
+import { CallButton } from '@/features/crm-calls/CallButton'
+import { useAccess } from '@/shared/auth/useAccess'
 import { FOLLOW_UP_PRESETS, dueWords, presetAt, toLocalInput, type FollowUpPreset } from '@/features/crm/follow-ups'
 import { useFollowUpDone } from '@/features/dashboard/api'
 import { useAddMyFollowUp, useAddMyNote, useMoveMyFollowUp, useMyLead, useMyLeads } from '@/features/my-leads/api'
@@ -30,6 +32,24 @@ export function MyLeadsPage() {
 }
 
 const telLink = (phone: string) => `tel:${phone.replace(/[^\d+]/g, '')}`
+
+/**
+ * Call: with the CRM, the dial opens the after-call sheet (the one after-call
+ * design, CRM step 2); without it (most of My leads' people), a plain dial.
+ */
+function MyCallButton({ lead, size }: { lead: { id: string; phone: string; name: string | null }; size?: 'sm' }) {
+  const access = useAccess()
+  if (access.hasModule('crm') && access.hasAction('crm', 'edit')) {
+    return <CallButton lead={lead} variant="default" {...(size ? { size } : { size: 'default' as const })} />
+  }
+  return (
+    <Button size={size ?? 'default'} asChild>
+      <a href={telLink(lead.phone)}>
+        <Phone /> Call
+      </a>
+    </Button>
+  )
+}
 const fmtDay = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 
 const TABS: ReadonlyArray<{ key: MyLeadsTab; label: string }> = [
@@ -135,11 +155,7 @@ function LeadRow({ lead: l, now, onOpen }: { lead: MyLead; now: Date; onOpen: ()
       </button>
       {l.phone && (
         <span className="flex shrink-0 gap-1.5">
-          <Button size="sm" asChild>
-            <a href={telLink(l.phone)}>
-              <Phone /> Call
-            </a>
-          </Button>
+          <MyCallButton lead={{ id: l.id, phone: l.phone, name: l.name }} size="sm" />
           <Button size="sm" variant="outline" asChild>
             <a href={waLink(l.phone) ?? undefined} target="_blank" rel="noreferrer" aria-label={`WhatsApp ${l.name ?? ''}`}>
               <MessageCircle />
@@ -189,11 +205,7 @@ function LeadBody({ lead: l }: { lead: MyLeadDetail }) {
       </div>
       {l.phone && (
         <div className="flex flex-wrap gap-2">
-          <Button asChild>
-            <a href={telLink(l.phone)}>
-              <Phone /> Call
-            </a>
-          </Button>
+          <MyCallButton lead={{ id: l.id, phone: l.phone, name: l.name }} />
           <Button variant="outline" className="text-tone-green" asChild>
             <a href={waLink(l.phone) ?? undefined} target="_blank" rel="noreferrer">
               <MessageCircle /> WhatsApp

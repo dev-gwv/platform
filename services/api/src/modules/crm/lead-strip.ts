@@ -9,7 +9,7 @@ import { QUIET_SQL, STUCK_SQL } from './lead-reads'
  *
  * One statement. RLS keeps it to the caller's studio; `mine` narrows the lead
  * counts to the caller's own leads for someone who does not see everyone's.
- * The calls are always the caller's own. `money` false sends no rupees.
+ * The calls and the quotes sent today are always the caller's own. `money` false sends no rupees.
  */
 export function selectStrip(sql: TransactionSql, me: string, mine: boolean, money: boolean): PendingQuery<Row[]> {
   const whose = mine ? sql`l.assigned_to = ${me}` : sql`true`
@@ -36,6 +36,14 @@ export function selectStrip(sql: TransactionSql, me: string, mine: boolean, mone
       select count(*)::int as n, coalesce(sum(l.deal_value), 0)::float8 as v
         from crm_leads l, b
        where l.status = 'converted' and l.merged_into is null and l.converted_at >= b.m0 and ${whose}
+    ), sent as (
+      select count(*)::int as n
+        from crm_quotes q, b
+       where q.created_by = ${me} and q.sent_at >= b.t0 and q.sent_at < b.t1
+    ), today as (
+      select count(*)::int as n
+        from crm_leads l, b
+       where l.status = 'converted' and l.merged_into is null and l.converted_at >= b.t0 and l.converted_at < b.t1 and ${whose}
     ), stuck as (
       select count(*)::int as n from crm_leads l where ${sql.unsafe(STUCK_SQL)} and ${whose}
     )
@@ -45,6 +53,7 @@ export function selectStrip(sql: TransactionSql, me: string, mine: boolean, mone
            booked.n as booked_count,
            ${money ? sql`booked.v` : sql`null::float8`} as booked_value,
            ${money ? sql`s.goal::float8` : sql`null::float8`} as booking_goal,
-           stuck.n as stuck
-      from s, calls, quotes, booked, stuck`
+           stuck.n as stuck,
+           sent.n as quotes_sent_today, today.n as booked_today
+      from s, calls, quotes, booked, stuck, sent, today`
 }

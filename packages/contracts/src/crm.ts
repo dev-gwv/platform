@@ -490,6 +490,9 @@ export const leadStrip = z.object({
   booked_value: z.number().nullable(),
   booking_goal: z.number().nullable(),
   stuck: z.number().int(),
+  /** Today's calls header (CRM step 2): quotes I sent today, leads booked today. */
+  quotes_sent_today: z.number().int(),
+  booked_today: z.number().int(),
 })
 export type LeadStrip = z.infer<typeof leadStrip>
 

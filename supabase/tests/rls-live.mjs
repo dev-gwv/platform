@@ -4405,5 +4405,68 @@ if (listed) {
   await api('/crm/settings', { token: aToken, method: 'PATCH', body: { daily_call_target: 40, monthly_booking_goal: null } })
 }
 
+// ── After a call, one sheet (0323, CRM step 2): one transaction, scoped ──
+{
+  const ip = `203.0.113.${1 + Math.floor(Math.random() * 250)}`
+  const bToken = reset.json.access_token
+  const email = `aftercall-${rand()}@madeup.test`
+  const added = await api('/team/members', { token: aToken, method: 'POST', body: { name: 'Tara Calls', phone: randPhone(), email, password: 'After-call-123', create_login: true } })
+  const tara = added.json.user_id
+  await api(`/access/${tara}`, { token: aToken, method: 'PUT', body: { profile_key: 'crm_executive', overrides: [] } })
+  const tToken = (await api('/auth/login', { ip, method: 'POST', body: { email, password: 'After-call-123' } })).json.access_token
+  const make = async (name, assigned_to) => {
+    const r = await api('/crm/leads', { token: aToken, method: 'POST', body: { name, phone: randPhone(), ...(assigned_to ? { assigned_to } : {}) } })
+    return r.json.id ?? r.json.lead?.id
+  }
+  const uuid = () => crypto.randomUUID()
+
+  const booked = await make('After-call booked')
+  const callId = uuid()
+  const book = await api(`/crm/leads/${booked}/after-call`, {
+    token: aToken, method: 'POST', body: { id: callId, outcome: 'booked', duration_s: 300, note: 'Both days confirmed', advance: 25000, next_at: null },
+  })
+  const again = await api(`/crm/leads/${booked}/after-call`, { token: aToken, method: 'POST', body: { id: callId, outcome: 'booked', advance: 25000 } })
+  const pays = await api(`/billing/payments?project_id=${book.json.project_id}`, { token: aToken })
+  const payList = Array.isArray(pays.json) ? pays.json : pays.json?.items ?? []
+  const advance = payList.filter((p) => p.project_id === book.json.project_id)
+  check(
+    'after-call: Booked makes the project and the advance is one paid payment; the same id again changes nothing',
+    book.status === 201 && book.json.lead?.status === 'converted' && !!book.json.project_id && again.status === 200 && again.json.replay === true &&
+      advance.length === 1 && Number(advance[0].amount) === 25000 && advance[0].status === 'paid',
+    { book: book.status, body: book.json, again: again.status, pays: pays.status, advance },
+  )
+
+  const target = await make('After-call cross studio')
+  const fromB = await api(`/crm/leads/${target}/after-call`, { token: bToken, method: 'POST', body: { id: uuid(), outcome: 'interested' } })
+  const stillNew = await api(`/crm/leads/${target}`, { token: aToken })
+  check(
+    "after-call: another studio cannot act on a lead (404), and the lead is untouched",
+    fromB.status === 404 && stillNew.json.status === 'new' && stillNew.json.last_contacted_at === null,
+    { b: fromB.status, lead: { status: stillNew.json.status, contacted: stillNew.json.last_contacted_at } },
+  )
+
+  const notTaras = await make('After-call not Tara', null)
+  const tarasOwn = await make('After-call Tara', tara)
+  const refused = await api(`/crm/leads/${notTaras}/after-call`, { token: tToken, method: 'POST', body: { id: uuid(), outcome: 'interested' } })
+  const own = await api(`/crm/leads/${tarasOwn}/after-call`, { token: tToken, method: 'POST', body: { id: uuid(), outcome: 'not_now', next_at: new Date(Date.now() + 7 * 86400000).toISOString() } })
+  const money = await api(`/crm/leads/${tarasOwn}/after-call`, { token: tToken, method: 'POST', body: { id: uuid(), outcome: 'booked', advance: 100 } })
+  check(
+    'after-call: a caller acts only on leads given to them, and cannot record money without money access',
+    refused.status === 403 && own.status === 201 && own.json.lead?.status === 'new' && !!own.json.lead?.follow_up_at && money.status === 403,
+    { refused: refused.status, own: own.status, follow: own.json.lead?.follow_up_at, money: money.status },
+  )
+
+  const noReason = await api(`/crm/leads/${target}/after-call`, { token: aToken, method: 'POST', body: { id: uuid(), outcome: 'not_interested' } })
+  const noDate = await api(`/crm/leads/${target}/after-call`, { token: aToken, method: 'POST', body: { id: uuid(), outcome: 'call_back' } })
+  const lost = await api(`/crm/leads/${target}/after-call`, { token: aToken, method: 'POST', body: { id: uuid(), outcome: 'not_interested', lost_reason: 'Budget' } })
+  const strip = await api('/crm/leads/strip', { token: aToken })
+  check(
+    'after-call: Lost needs a reason and Call back a time; the strip counts what was booked today',
+    noReason.status === 422 && noDate.status === 422 && lost.status === 201 && lost.json.lead?.status === 'lost' && lost.json.lead?.lost_reason === 'Budget' &&
+      strip.status === 200 && strip.json.booked_today >= 1 && typeof strip.json.quotes_sent_today === 'number',
+    { noReason: noReason.status, noDate: noDate.status, lost: lost.status, strip: strip.json },
+  )
+}
+
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

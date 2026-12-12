@@ -1,6 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { callQueueItem, callQueueScope, crmActivity, dayReport, dayReportRow, z, type CallQueueScope } from '@ipc/contracts'
+import {
+  afterCallRequest,
+  afterCallResponse,
+  callQueueItem,
+  callQueueScope,
+  dayReport,
+  dayReportRow,
+  z,
+  type AfterCallRequest,
+  type CallQueueScope,
+} from '@ipc/contracts'
 import { callApi } from '@/shared/api/client'
 import { useAuth } from '@/shared/auth/AuthProvider'
 import { useAccess } from '@/shared/auth/useAccess'
@@ -20,47 +30,26 @@ export function useCallQueue(scope: CallQueueScope) {
   })
 }
 
-export interface CallLog {
-  leadId: string
-  outcome: string
-  note?: string | undefined
-  /** When to call next; null clears it, undefined leaves it alone. */
-  nextAt?: string | null | undefined
-}
-
 /**
- * How a call went: one activity row (0201 turns the outcome into attempts and
- * "unreachable"), and the next call when one was picked.
+ * After a call, one sheet (CRM step 2): one request writes the call, its
+ * note, the labels, the stage move / Lost / Book it, the advance and the next
+ * step together. The id is made here, once per sheet, so a second press of
+ * Save is the same request and changes nothing.
  */
-export function useLogCall() {
+export function useAfterCall() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (v: CallLog) => {
-      await callApi('/crm/activities', {
-        method: 'POST',
-        body: {
-          lead_id: v.leadId,
-          type: 'call',
-          direction: 'out',
-          outcome: v.outcome,
-          started_at: new Date().toISOString(),
-          ...(v.note?.trim() ? { body: v.note.trim() } : {}),
-        },
-        responseSchema: crmActivity,
-      })
-      if (v.nextAt !== undefined) {
-        await callApi(`/crm/leads/${v.leadId}`, {
-          method: 'PATCH',
-          body: { follow_up_at: v.nextAt },
-          responseSchema: z.unknown(),
-        })
+    mutationFn: ({ leadId, ...body }: AfterCallRequest & { leadId: string }) =>
+      callApi(`/crm/leads/${leadId}/after-call`, { method: 'POST', body: afterCallRequest.parse(body), responseSchema: afterCallResponse }),
+    onSuccess: (r) => {
+      void refreshCrm(qc)
+      if (r.project_id) {
+        void qc.invalidateQueries({ queryKey: ['projects'] })
+        void qc.invalidateQueries({ queryKey: ['clients'] })
+        void qc.invalidateQueries({ queryKey: ['billing'] })
       }
     },
-    onSuccess: () => {
-      toast.success('Call logged')
-      void refreshCrm(qc)
-    },
-    onError: (e: Error) => toast.error(e.message || 'We could not log the call.'),
+    onError: (e: Error) => toast.error(e.message || 'We could not save this call.'),
   })
 }
 

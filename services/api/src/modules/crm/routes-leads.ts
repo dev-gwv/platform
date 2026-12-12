@@ -77,7 +77,7 @@ const list = crmLead.array()
 const cards = crmLeadCard.array()
 
 /** The one projection every lead read uses, so the wire shape cannot drift. */
-const selectLead = (sql: TransactionSql) => sql`
+export const selectLead = (sql: TransactionSql) => sql`
   select l.id, l.name, l.phone, l.email, l.source, l.status, l.assigned_to, l.notes,
          l.follow_up_at, l.last_contacted_at, l.converted_at, l.is_hot, l.is_archived,
          l.merged_into, l.converted_project_id, l.converted_client_id, l.deal_value, l.probability, l.lost_reason, l.lost_competitor,

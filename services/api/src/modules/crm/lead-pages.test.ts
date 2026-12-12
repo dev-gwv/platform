@@ -293,19 +293,20 @@ describe('GET /crm/leads/strip and the columns’ sub-lines', () => {
     expect(s).toMatchObject({
       scope: 'all', calls_today: 3, spoke_today: 2, call_target: 25,
       quotes_waiting: 1, quotes_quiet: 1, booked_count: 1, booked_value: 50000, booking_goal: 200000, stuck: 2,
+      quotes_sent_today: 0, booked_today: 1,
     })
   })
 
   it('counts only their own for someone who does not see every lead, and sends no money without access', async () => {
     const [s] = await run<Record<string, unknown>>(STAFF_C, selectStrip(fakeSql, STAFF_C, true, false))
     expect(s).toMatchObject({
-      scope: 'mine', calls_today: 1, spoke_today: 1, quotes_waiting: 0, booked_count: 1, booked_value: null, booking_goal: null, stuck: 1,
+      scope: 'mine', calls_today: 1, spoke_today: 1, quotes_waiting: 0, booked_count: 1, booked_value: null, booking_goal: null, stuck: 1, booked_today: 1,
     })
   })
 
   it('shows another studio none of it', async () => {
     const [s] = await run<Record<string, unknown>>(OWNER_B, selectStrip(fakeSql, OWNER_B, false, true))
-    expect(s).toMatchObject({ calls_today: 0, quotes_waiting: 0, booked_count: 0, stuck: 0, booking_goal: null })
+    expect(s).toMatchObject({ calls_today: 0, quotes_waiting: 0, booked_count: 0, stuck: 0, booking_goal: null, booked_today: 0, quotes_sent_today: 0 })
   })
 
   it('gives each column its sub-line counts, and the cards their stuck days', async () => {
