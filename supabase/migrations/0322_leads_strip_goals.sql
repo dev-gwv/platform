@@ -1,0 +1,2 @@
+-- 0322: the Leads screen strip and pipeline (CRM step 1, owner-approved design 12 Dec):
+-- a daily call target and a monthly booking goal on crm_settings. Claimed 12 Dec.
