@@ -9,6 +9,7 @@ import {
   leadCounts,
   leadPage,
   leadPageQuery,
+  leadStrip,
   leadsQuery,
   leadsSummary,
   normalizePhone,
@@ -25,6 +26,11 @@ import { audit } from '../../lib/audit'
 import { edit } from './shared'
 import { CARD_SELECT, SUMMARY_SQL, outcomeWhere } from './lead-reads'
 import { countLeads, cursorAfter, decodeCursor, indiaDayStart, selectColumns, selectCounts, selectLeadPage } from './lead-pages'
+import { selectStrip } from './lead-strip'
+import { seesMoney } from '../../lib/scope'
+
+/** Roles that see the whole studio's leads on the strip; anyone else sees their own (as /crm/queue). */
+const SEES_ALL_LEADS = new Set(['super_admin', 'admin', 'manager', 'platform_admin'])
 
 /** A board column's first page, and each Show more after it. */
 export const COLUMN_PAGE = 30
@@ -32,7 +38,7 @@ export const COLUMN_PAGE = 30
 const PAGE_KEYS = [
   'outcome', 'include_archived', 'pipeline_id', 'stage_id', 'view', 'quick', 'status', 'assignee', 'quality', 'tag_id',
   'f_stage', 'f_owner', 'f_event', 'f_quality', 'f_tag', 'f_source', 'f_partner', 'due', 'event_from', 'event_to',
-  'created_from', 'budget_min', 'budget_max', 'hot', 'contacted', 'q', 'day_start', 'order', 'cursor', 'limit',
+  'created_from', 'budget_min', 'budget_max', 'hot', 'contacted', 'stuck', 'q', 'day_start', 'order', 'cursor', 'limit',
 ] as const
 
 /** The page query off the address; absent keys stay absent. */
@@ -46,8 +52,25 @@ function readPageQuery(query: (k: string) => string | undefined) {
 
 /** The sort keys ride on each row for the cursor; they never reach the wire. */
 const stripKeys = (r: Record<string, unknown>) => {
-  const { k_at: _a, k_rank: _r, k_hot: _h, k_sort: _s, k_n: _n, k_total: _t, k_value: _v, ...rest } = r
+  const {
+    k_at: _a, k_rank: _r, k_hot: _h, k_sort: _s, k_n: _n, k_total: _t, k_value: _v,
+    k_not_called: _nc, k_late: _l, k_quiet: _q, k_month: _m, k_advance: _ad, ...rest
+  } = r
   return rest
+}
+
+type ColumnRow = Record<string, unknown> & {
+  id: string
+  stage_id: string | null
+  k_at: string
+  k_n: number
+  k_total: number
+  k_value: number
+  k_not_called: number
+  k_late: number
+  k_quiet: number
+  k_month: number
+  k_advance: number | null
 }
 
 const list = crmLead.array()
@@ -248,8 +271,9 @@ export const crmLeadRoutes = new Hono<AppEnv>()
   .get('/leads/columns', async (c) => {
     const v = readPageQuery((k) => c.req.query(k))
     const day = v.day_start ?? indiaDayStart()
+    const money = seesMoney(c)
     const rows = await attempt(c, 'crm.leads_columns', () =>
-      withUser(c.env, c.get('auth').userId, async (sql) => (await selectColumns(sql, { ...v, order: 'newest' }, day, COLUMN_PAGE)) as unknown as (Record<string, unknown> & { id: string; stage_id: string | null; k_at: string; k_n: number; k_total: number; k_value: number })[]),
+      withUser(c.env, c.get('auth').userId, async (sql) => (await selectColumns(sql, { ...v, order: 'newest' }, day, COLUMN_PAGE, money)) as unknown as ColumnRow[]),
     )
     if (!rows) fail(400, 'We could not load leads.')
     const byStage = new Map<string | null, typeof rows>()
@@ -272,9 +296,26 @@ export const crmLeadRoutes = new Hono<AppEnv>()
         value: head.k_value,
         items: items.map(stripKeys),
         next_cursor: list.length > COLUMN_PAGE && last ? cursorAfter(last, 'newest') : null,
+        not_called: head.k_not_called,
+        late: head.k_late,
+        quiet: head.k_quiet,
+        this_month: head.k_month,
+        advance: money ? (head.k_advance ?? 0) : null,
       }
     })
     return c.json(leadColumns.parse({ columns, total, value }))
+  })
+
+  // The five numbers above the toolbar (owner, 12 Dec). Someone who does not
+  // see the whole studio's leads gets their own; money needs money access.
+  .get('/leads/strip', async (c) => {
+    const auth = c.get('auth')
+    const mine = !(auth.isOwner || SEES_ALL_LEADS.has(auth.role))
+    const row = await attempt(c, 'crm.leads_strip', () =>
+      withUser(c.env, auth.userId, async (sql) => (await selectStrip(sql, auth.userId, mine, seesMoney(c)))[0] ?? null),
+    )
+    if (!row) fail(400, 'We could not count today.')
+    return c.json(leadStrip.parse(row))
   })
 
   // The size of every built-in view and quick chip, over every open lead.

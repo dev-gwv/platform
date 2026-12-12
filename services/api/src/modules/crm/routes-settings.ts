@@ -19,7 +19,23 @@ import { audit } from '../../lib/audit'
 import { edit, remove } from './shared'
 
 /** What /crm/settings reads back, shared by the GET and the PATCH. */
-type CrmSettingsRow = { sla_hours: number; hot_score: number; assign_strategy: 'least_loaded' | 'round_robin' }
+type CrmSettingsRow = {
+  sla_hours: number
+  hot_score: number
+  assign_strategy: 'least_loaded' | 'round_robin'
+  daily_call_target: number
+  monthly_booking_goal: number | null
+}
+
+/** Every setting, read back the same way by the GET and the PATCH. */
+const SETTINGS_SQL = `
+  select crm_sla_hours() as sla_hours,
+         coalesce(s.hot_score, 60) as hot_score,
+         coalesce(s.assign_strategy, 'least_loaded') as assign_strategy,
+         coalesce(s.daily_call_target, 40) as daily_call_target,
+         s.monthly_booking_goal::float8 as monthly_booking_goal
+    from (select 1) one
+    left join crm_settings s on s.company_id = get_current_company_id()`
 
 export const crmSettingsRoutes = new Hono<AppEnv>()
   // ── Saved views: mine, plus the ones shared with the studio ─
@@ -111,10 +127,7 @@ export const crmSettingsRoutes = new Hono<AppEnv>()
   // ── Settings ────────────────────────────────────────────────
   .get('/settings', async (c) => {
     const rows = await attempt(c, 'crm.settings', () =>
-      withUser(c.env, c.get('auth').userId, (sql) => sql<CrmSettingsRow[]>`
-        select crm_sla_hours() as sla_hours,
-               coalesce((select s.hot_score from crm_settings s where s.company_id = get_current_company_id()), 60) as hot_score,
-               coalesce((select s.assign_strategy from crm_settings s where s.company_id = get_current_company_id()), 'least_loaded') as assign_strategy`),
+      withUser(c.env, c.get('auth').userId, (sql) => sql.unsafe<CrmSettingsRow[]>(SETTINGS_SQL)),
     )
     if (!rows) fail(400, 'We could not load CRM settings.')
     return c.json(crmSettings.parse(rows[0] ?? { sla_hours: 24, hot_score: 60, assign_strategy: 'least_loaded' }))
@@ -122,16 +135,12 @@ export const crmSettingsRoutes = new Hono<AppEnv>()
 
   .patch('/settings', edit, async (c) => {
     const parsed = updateCrmSettingsRequest.safeParse(await c.req.json().catch(() => ({})))
-    if (!parsed.success) fail(422, 'The SLA must be between 1 and 720 hours, the hot score between 1 and 1000.')
-    if (
-      parsed.data.sla_hours === undefined &&
-      parsed.data.hot_score === undefined &&
-      parsed.data.assign_strategy === undefined
-    )
-      return c.body(null, 204)
+    if (!parsed.success)
+      fail(422, 'The SLA must be between 1 and 720 hours, the hot score and the daily call target between 1 and 1000.')
+    if (Object.values(parsed.data).every((x) => x === undefined)) return c.body(null, 204)
     const auth = c.get('auth')
     if (!auth.isOwner) fail(403, 'Only the studio owner can change CRM settings.')
-    const { sla_hours: sla, hot_score: hot, assign_strategy: strategy } = parsed.data
+    const { sla_hours: sla, hot_score: hot, assign_strategy: strategy, daily_call_target: target, monthly_booking_goal: goal } = parsed.data
     // crm_set_sla_hours() also moves sla_due_at on every lead still waiting,
     // so a tighter target shows up on the board the same minute.
     const row = await attempt(c, 'crm.settings_update', () =>
@@ -147,9 +156,17 @@ export const crmSettingsRoutes = new Hono<AppEnv>()
             insert into crm_settings (company_id, assign_strategy) values (get_current_company_id(), ${strategy})
             on conflict (company_id) do update set assign_strategy = excluded.assign_strategy`
         }
-        const rows = await sql<CrmSettingsRow[]>`
-          select crm_sla_hours() as sla_hours,
-                 coalesce((select s.hot_score from crm_settings s where s.company_id = get_current_company_id()), 60) as hot_score`
+        if (target !== undefined) {
+          await sql`
+            insert into crm_settings (company_id, daily_call_target) values (get_current_company_id(), ${target})
+            on conflict (company_id) do update set daily_call_target = excluded.daily_call_target`
+        }
+        if (goal !== undefined) {
+          await sql`
+            insert into crm_settings (company_id, monthly_booking_goal) values (get_current_company_id(), ${goal})
+            on conflict (company_id) do update set monthly_booking_goal = excluded.monthly_booking_goal`
+        }
+        const rows = await sql.unsafe<CrmSettingsRow[]>(SETTINGS_SQL)
         return rows[0] ?? null
       }),
     )

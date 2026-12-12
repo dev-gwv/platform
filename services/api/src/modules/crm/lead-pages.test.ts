@@ -5,7 +5,9 @@ import { PGlite } from '@electric-sql/pglite'
 import type { TransactionSql } from 'postgres'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { leadPageQuery } from '@ipc/contracts'
+import { indiaDay, workingDaysBetween } from '@ipc/domain'
 import { countLeads, cursorAfter, decodeCursor, encodeCursor, indiaDayStart, selectColumns, selectCounts, selectLeadPage } from './lead-pages'
+import { selectStrip } from './lead-strip'
 
 /**
  * The Leads page a page at a time (speed audit, 21 Nov), run for real against
@@ -225,5 +227,117 @@ describe('GET /crm/leads/counts', () => {
     const [c] = await run<Record<string, number>>(OWNER, selectCounts(fakeSql, DAY))
     expect(c).toMatchObject({ all: 75, overdue: 15, due_today: 15, today: 30, hot: 11, unassigned: 50 })
     expect(c!.no_follow_up).toBe((await allPages(OWNER, { view: "no_follow_up" })).length)
+  })
+})
+
+/*
+ * The Leads strip and the pipeline's sub-lines (owner-approved design, 12 Dec;
+ * 0322), in a studio of their own so the counts above stay as they are.
+ */
+const OWNER_C = 'd1000000-0000-4000-8000-000000000004'
+const STAFF_C = 'd1000000-0000-4000-8000-000000000005'
+const STUDIO_C = 'd1000000-0000-4000-8000-0000000000cc'
+
+describe('GET /crm/leads/strip and the columns’ sub-lines', () => {
+  let first = ''
+  beforeAll(async () => {
+    // The tests above left a signed-in user behind; the setup is nobody's.
+    await db.exec(`reset role; set request.jwt.claim.sub = '';`)
+    await db.exec(`
+      insert into auth.users (id, email) values ('${OWNER_C}', 'oc@p.test'), ('${STAFF_C}', 'sc@p.test');
+      insert into companies (id, name, owner_user_id) values ('${STUDIO_C}', 'Strip Studio', '${OWNER_C}');
+      insert into users (user_id, company_id, role, name, email) values
+        ('${OWNER_C}', '${STUDIO_C}', 'super_admin', 'Chitra Owner', 'oc@p.test'),
+        ('${STAFF_C}', '${STUDIO_C}', 'employee', 'Dev Sales', 'sc@p.test');
+      insert into crm_settings (company_id, daily_call_target, monthly_booking_goal) values ('${STUDIO_C}', 25, 200000);
+    `)
+    first = (
+      await q<{ id: string }>(
+        `select s.id from crm_pipeline_stages s join crm_pipelines p on p.id = s.pipeline_id
+          where p.company_id = $1 and p.is_default and s.kind = 'open' order by s.position limit 1`,
+        [STUDIO_C],
+      )
+    )[0]!.id
+    const won = (
+      await q<{ id: string }>(
+        `select s.id from crm_pipeline_stages s join crm_pipelines p on p.id = s.pipeline_id
+          where p.company_id = $1 and p.is_default and s.kind = 'won' limit 1`,
+        [STUDIO_C],
+      )
+    )[0]!.id
+    const lead = async (name: string, cols = '', vals = '', stage = first) =>
+      (
+        await q<{ id: string }>(
+          `insert into crm_leads (company_id, name, phone, source, stage_id${cols}) values ($1, $2, $3, 'manual', $4${vals}) returning id`,
+          [STUDIO_C, name, `97${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`, stage],
+        )
+      )[0]!.id
+    const stuckStaff = await lead('Stuck staff', ', assigned_to, follow_up_at, created_at', `, '${STAFF_C}', now() - interval '2 days', now() - interval '12 days'`)
+    const quoted = await lead('Quoted owner', ', assigned_to, created_at', `, '${OWNER_C}', now() - interval '12 days'`)
+    await lead('Booked staff', ', assigned_to, status, converted_at, deal_value', `, '${STAFF_C}', 'converted', now(), 50000`, won)
+    const fresh = await lead('Fresh owner', ', assigned_to', `, '${OWNER_C}'`)
+    await db.exec(`
+      update crm_leads set stage_changed_at = now() - interval '10 days' where id in ('${stuckStaff}', '${quoted}');
+      insert into crm_quotes (company_id, lead_id, quote_number, status, sent_at) values ('${STUDIO_C}', '${quoted}', 'Q-1', 'sent', now() - interval '5 days');
+      insert into crm_activities (company_id, lead_id, type, direction, outcome, actor_id, created_at) values
+        ('${STUDIO_C}', '${fresh}', 'call', 'out', 'answered', '${OWNER_C}', now()),
+        ('${STUDIO_C}', '${fresh}', 'call', 'out', 'no_answer', '${OWNER_C}', now()),
+        ('${STUDIO_C}', '${fresh}', 'call', 'out', 'callback', '${OWNER_C}', now()),
+        ('${STUDIO_C}', '${fresh}', 'call', 'out', 'answered', '${STAFF_C}', now()),
+        ('${STUDIO_C}', '${fresh}', 'call', 'out', 'answered', '${OWNER_C}', now() - interval '2 days');
+    `)
+  }, 60_000)
+
+  it('counts the whole studio for the owner, with money', async () => {
+    const [s] = await run<Record<string, unknown>>(OWNER_C, selectStrip(fakeSql, OWNER_C, false, true))
+    expect(s).toMatchObject({
+      scope: 'all', calls_today: 3, spoke_today: 2, call_target: 25,
+      quotes_waiting: 1, quotes_quiet: 1, booked_count: 1, booked_value: 50000, booking_goal: 200000, stuck: 2,
+    })
+  })
+
+  it('counts only their own for someone who does not see every lead, and sends no money without access', async () => {
+    const [s] = await run<Record<string, unknown>>(STAFF_C, selectStrip(fakeSql, STAFF_C, true, false))
+    expect(s).toMatchObject({
+      scope: 'mine', calls_today: 1, spoke_today: 1, quotes_waiting: 0, booked_count: 1, booked_value: null, booking_goal: null, stuck: 1,
+    })
+  })
+
+  it('shows another studio none of it', async () => {
+    const [s] = await run<Record<string, unknown>>(OWNER_B, selectStrip(fakeSql, OWNER_B, false, true))
+    expect(s).toMatchObject({ calls_today: 0, quotes_waiting: 0, booked_count: 0, stuck: 0, booking_goal: null })
+  })
+
+  it('gives each column its sub-line counts, and the cards their stuck days', async () => {
+    const rows = await run<R & Record<string, number | null>>(OWNER_C, selectColumns(fakeSql, parse({ outcome: 'all' }), DAY, 30, true))
+    const col = rows.filter((r) => r.stage_id === first)
+    expect(col[0]).toMatchObject({ k_late: 1, k_not_called: 2, k_quiet: 2, k_month: 0 })
+    const booked = rows.find((r) => r.name === 'Booked staff')!
+    expect(booked.k_month).toBe(1)
+    expect(booked.k_advance ?? 0).toBe(0)
+    const stuck = rows.find((r) => r.name === 'Stuck staff')!
+    expect(stuck.stuck_days).toBe(workingDaysBetween(indiaDay(new Date(Date.now() - 10 * 86_400_000)), indiaDay(new Date())))
+    expect(rows.find((r) => r.name === 'Fresh owner')!.stuck_days).toBeNull()
+    const noMoney = await run<R & { k_advance: number | null }>(OWNER_C, selectColumns(fakeSql, parse({ outcome: 'all' }), DAY, 30, false))
+    expect(noMoney.every((r) => r.k_advance === null)).toBe(true)
+  })
+
+  it('filters to the stuck leads on the server', async () => {
+    const rows = await allPages(OWNER_C, { stuck: '1' })
+    expect(rows.map((r) => r.name).sort()).toEqual(['Quoted owner', 'Stuck staff'])
+  })
+
+  it('moving a lead to another stage starts its clock again', async () => {
+    const id = (await q<{ id: string }>(`select id from crm_leads where name = 'Stuck staff'`))[0]!.id
+    const other = (
+      await q<{ id: string }>(
+        `select s.id from crm_pipeline_stages s join crm_pipelines p on p.id = s.pipeline_id
+          where p.company_id = $1 and p.is_default and s.kind = 'open' order by s.position offset 1 limit 1`,
+        [STUDIO_C],
+      )
+    )[0]!.id
+    await q(`update crm_leads set stage_id = $1 where id = $2`, [other, id])
+    const rows = await allPages(OWNER_C, { stuck: '1' })
+    expect(rows.map((r) => r.name)).toEqual(['Quoted owner'])
   })
 })

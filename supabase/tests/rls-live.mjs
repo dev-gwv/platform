@@ -4341,5 +4341,69 @@ if (listed) {
   )
 }
 
+// ── Leads strip (0322, owner-approved design 12 Dec): five numbers, scoped ──
+{
+  const ip = `203.0.113.${1 + Math.floor(Math.random() * 250)}`
+  const bToken = reset.json.access_token
+  const email = `strip-${rand()}@madeup.test`
+  const added = await api('/team/members', { token: aToken, method: 'POST', body: { name: 'Kiran Sales', phone: randPhone(), email, password: 'Strip-pass-123', create_login: true } })
+  const kiran = added.json.user_id
+  await api(`/access/${kiran}`, { token: aToken, method: 'PUT', body: { profile_key: 'crm_executive', overrides: [] } })
+  const kToken = (await api('/auth/login', { ip, method: 'POST', body: { email, password: 'Strip-pass-123' } })).json.access_token
+
+  const set = await api('/crm/settings', { token: aToken, method: 'PATCH', body: { daily_call_target: 33, monthly_booking_goal: 500000 } })
+  const staffSet = await api('/crm/settings', { token: kToken, method: 'PATCH', body: { daily_call_target: 5 } })
+  check(
+    'strip: the owner sets the daily call target and the monthly goal; nobody else can',
+    set.status === 200 && set.json.daily_call_target === 33 && set.json.monthly_booking_goal === 500000 && staffSet.status === 403,
+    { set: set.status, json: set.json, staff: staffSet.status },
+  )
+
+  const aBefore = (await api('/crm/leads/strip', { token: aToken })).json
+  const bBefore = await api('/crm/leads/strip', { token: bToken })
+  const mine = await api('/crm/leads', { token: aToken, method: 'POST', body: { name: 'Strip Kiran lead', phone: randPhone(), assigned_to: kiran } })
+  const mineId = mine.json.id ?? mine.json.lead?.id
+  const ours = await api('/crm/leads', { token: aToken, method: 'POST', body: { name: 'Strip owner lead', phone: randPhone() } })
+  const oursId = ours.json.id ?? ours.json.lead?.id
+  await api('/crm/activities', { token: aToken, method: 'POST', body: { lead_id: oursId, type: 'call', direction: 'out', outcome: 'answered' } })
+  await api('/crm/activities', { token: aToken, method: 'POST', body: { lead_id: oursId, type: 'call', direction: 'out', outcome: 'no_answer' } })
+  await api('/crm/activities', { token: kToken, method: 'POST', body: { lead_id: mineId, type: 'call', direction: 'out', outcome: 'answered' } })
+  const conv = await api(`/crm/leads/${mineId}/convert`, { token: aToken, method: 'POST', body: { project: { name: `Strip booked ${rand()}` } } })
+
+  const aAfter = await api('/crm/leads/strip', { token: aToken })
+  const k = await api('/crm/leads/strip', { token: kToken })
+  const bAfter = await api('/crm/leads/strip', { token: bToken })
+  check(
+    "strip: the owner's calls are their own, against the studio's target, and the month's booking counts",
+    aAfter.status === 200 && aAfter.json.scope === 'all' && aAfter.json.call_target === 33 &&
+      aAfter.json.calls_today === aBefore.calls_today + 2 && aAfter.json.spoke_today === aBefore.spoke_today + 1 &&
+      aAfter.json.booked_count === aBefore.booked_count + (conv.status < 300 ? 1 : 0) && aAfter.json.booking_goal === 500000 &&
+      typeof aAfter.json.booked_value === 'number',
+    { before: aBefore, after: aAfter.json, convert: conv.status },
+  )
+  check(
+    'strip: someone without every lead gets only their own numbers, and no money',
+    k.status === 200 && k.json.scope === 'mine' && k.json.calls_today === 1 && k.json.spoke_today === 1 &&
+      k.json.booked_count === (conv.status < 300 ? 1 : 0) && k.json.booked_value === null && k.json.booking_goal === null &&
+      k.json.stuck <= aAfter.json.stuck,
+    k.json,
+  )
+  check(
+    "strip: one studio's numbers and goal never reach another",
+    bBefore.status === 200 && bAfter.status === 200 && bAfter.json.call_target === 40 && bAfter.json.booking_goal === null &&
+      bAfter.json.calls_today === bBefore.json.calls_today && bAfter.json.booked_count === bBefore.json.booked_count,
+    { before: bBefore.json, after: bAfter.json },
+  )
+  const stuck = await api('/crm/leads/page?stuck=1&order=urgency', { token: aToken })
+  const cols = await api('/crm/leads/columns', { token: aToken })
+  check(
+    'strip: Stuck leads narrows the page on the server, and the columns carry their sub-line counts',
+    stuck.status === 200 && Array.isArray(stuck.json.items) && stuck.json.items.every((l) => (l.stuck_days ?? 0) >= 2) &&
+      cols.status === 200 && cols.json.columns.every((c) => typeof c.not_called === 'number' && typeof c.late === 'number'),
+    { stuck: stuck.status, cols: cols.status },
+  )
+  await api('/crm/settings', { token: aToken, method: 'PATCH', body: { daily_call_target: 40, monthly_booking_goal: null } })
+}
+
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

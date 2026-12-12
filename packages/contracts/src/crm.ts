@@ -133,6 +133,8 @@ export const crmLead = z.object({
   /** 0281: what the partner's QR was for ("Priya & Rahul's wedding"), and the answers to its own questions. */
   /** The client whose referral card brought this lead (0298). */
   referred_by_name: z.string().nullable().default(null),
+  /** 0242: how the row was made -- 'manual', 'import' or 'auto'. */
+  created_via: z.string().nullable().default(null),
   enquiry_occasion: z.string().nullable().default(null),
   enquiry_answers: z.array(z.object({ question: z.string(), answer: z.string() })).nullable().catch(null).default(null),
   notes: z.string().nullable(),
@@ -256,10 +258,18 @@ export const crmLeadCard = crmLead
     date_wanted_by: true,
     is_archived: true,
     lost_reason: true,
+    // The card's gold "came from" line is built from these (cameFromLine in @ipc/domain).
+    referred_by_name: true,
+    created_via: true,
   })
   .extend({
     /** The first 140 characters of the notes, for search and a row's hint. */
     notes_preview: z.string().nullable().default(null),
+    /**
+     * Working days (Sundays not counted) an open lead has sat in its stage,
+     * once that is 2 or more; null otherwise (0322, crm_working_days).
+     */
+    stuck_days: z.number().int().nullable().default(null),
   })
 export type CrmLeadCard = z.infer<typeof crmLeadCard>
 
@@ -267,10 +277,19 @@ export type CrmLeadCard = z.infer<typeof crmLeadCard>
  * What every list helper reads: a card, or a full lead (which carries `notes`
  * instead of `notes_preview`). Typing the helpers on this lets both pass.
  */
-export type LeadRow = Omit<CrmLeadCard, 'notes_preview'> & { notes_preview?: string | null; notes?: string | null }
+export type LeadRow = Omit<CrmLeadCard, 'notes_preview' | 'stuck_days'> & {
+  notes_preview?: string | null
+  notes?: string | null
+  /** On a card only; a full lead does not carry it. */
+  stuck_days?: number | null
+}
 
-/** Which leads by how they ended: open (still being worked), won (booked), lost, or all. */
-export const leadOutcome = z.enum(['open', 'won', 'lost', 'all'])
+/**
+ * Which leads by how they ended: open (still being worked), won (booked), lost,
+ * or all. `board` is the pipeline's: open, plus those booked this India month
+ * (owner-approved design, 12 Dec: the Booked column shows the month's bookings).
+ */
+export const leadOutcome = z.enum(['open', 'won', 'lost', 'all', 'board'])
 export type LeadOutcome = z.infer<typeof leadOutcome>
 
 /** GET /crm/leads/summary: the pipeline's columns, counted on the server. */
@@ -390,6 +409,11 @@ export const leadPageQuery = z.object({
     .optional()
     .transform((v) => v === '1'),
   contacted: z.enum(['never', 'yes']).optional(),
+  /** Only open leads stuck in their stage for 2+ working days (0322). */
+  stuck: z
+    .union([z.literal('1'), z.literal('0')])
+    .optional()
+    .transform((v) => v === '1'),
   q: z.string().trim().max(200).optional(),
   day_start: isoDateTime.optional(),
   /** `urgency` is the list's order (late first); `newest` a board column's. */
@@ -418,6 +442,16 @@ export const leadColumns = z.object({
         value: z.number().default(0),
         items: crmLeadCard.array(),
         next_cursor: z.string().nullable().default(null),
+        /** Never rung (last_contacted_at unset): the first stage's "9 not called yet". */
+        not_called: z.number().int().default(0),
+        /** Open leads whose next step is overdue: "3 late". */
+        late: z.number().int().default(0),
+        /** Open leads with nothing logged for 3+ days: "3 quiet for 3+ days". */
+        quiet: z.number().int().default(0),
+        /** Booked this India month: a won column's "4 this month". */
+        this_month: z.number().int().default(0),
+        /** Paid on the booked projects, for people with money access; else null. */
+        advance: z.number().nullable().default(null),
       }),
     )
     .default([]),
@@ -439,6 +473,25 @@ export const leadCounts = z.object({
   unassigned: z.number().int().default(0),
 })
 export type LeadCounts = z.infer<typeof leadCounts>
+
+/**
+ * GET /crm/leads/strip: the five numbers above the Leads toolbar (owner, 12 Dec).
+ * `scope` is 'mine' for someone who sees only their own leads; the calls are
+ * always the signed-in person's own. Money is null without money access.
+ */
+export const leadStrip = z.object({
+  scope: z.enum(['all', 'mine']),
+  calls_today: z.number().int(),
+  call_target: z.number().int(),
+  spoke_today: z.number().int(),
+  quotes_waiting: z.number().int(),
+  quotes_quiet: z.number().int(),
+  booked_count: z.number().int(),
+  booked_value: z.number().nullable(),
+  booking_goal: z.number().nullable(),
+  stuck: z.number().int(),
+})
+export type LeadStrip = z.infer<typeof leadStrip>
 
 /** A move to lost is only valid with its reason — mirrors the DB trigger. */
 const lostNeedsReason = (v: { status?: string | undefined; lost_reason?: string | null | undefined }): boolean =>
@@ -1314,6 +1367,10 @@ export const crmSettings = z.object({
   /** A lead scoring at or above this is shown as hot. */
   hot_score: z.number().int().min(1).max(1000).default(60),
   assign_strategy: assignStrategy.default('least_loaded'),
+  /** Calls each person aims to make in a day: "18 of 40" on the Leads strip (0322). */
+  daily_call_target: z.number().int().min(1).max(1000).default(40),
+  /** Rupees the studio aims to book in a month; null = no goal yet (0322). */
+  monthly_booking_goal: z.number().min(1).max(1_000_000_000).nullable().default(null),
 })
 export type CrmSettings = z.infer<typeof crmSettings>
 

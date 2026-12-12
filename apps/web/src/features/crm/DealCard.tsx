@@ -1,38 +1,29 @@
 import { memo, useState, type CSSProperties } from 'react'
 import { waLink } from '@ipc/domain'
-import { PartnerChip } from './PartnerChip'
 import { useDraggable } from '@dnd-kit/core'
-import { Check, Flame, MessageCircle, NotebookPen, Phone } from 'lucide-react'
+import { CalendarDays, Check, Flame, MessageCircle, NotebookPen, Phone } from 'lucide-react'
 import type { LeadRow } from '@ipc/contracts'
 import { cn } from '@/shared/ui/cn'
 import { Avatar } from '@/shared/ui/avatar'
-import { useINR } from '@/shared/money/MoneyMask'
-import { DateBadge, DueBadge, lastTouch } from './tabs/shared'
+import { useINRShort } from '@/shared/money/MoneyMask'
+import { DateBadge } from './tabs/shared'
+import { CameFrom, NextStepChip, StuckChip, needsAttention } from './LeadSignals'
 import { TagChips } from './TagChip'
-import { EventTile } from '@/shared/ui/icon-tile'
+import { EventIcon } from '@/shared/ui/icon-tile'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
 import { TONE_CHIP } from '@/shared/ui/tones'
 import { NoteComposer } from './drawer/NotesThread'
 import { prettyWord, useLookupColor } from './fields'
 
 /**
- * A deal on the stage board.
- *
- * Laid out the way the old app lays a card out, because that shape is the
- * result of people reading a column of twenty of them every morning: a micro
- * caption for where it came from, the name, the number you would ring, the
- * money, then one footer row of small signals. Everything is left-aligned on a
- * single axis so the eye runs down the column rather than across each card.
- *
- * What is ours and stays: the shoot date with its availability verdict ("Date
- * taken", "2 asking"), which no other CRM can tell a studio, and the follow-up
- * due badge that turns red once a promise has slipped.
- *
- * The card before this carried four lines -- name, phone, owner, value -- so
- * the board could not be used to decide anything and people worked from the
- * list instead.
+ * A deal on the stage board, as the owner approved it (12 Dec): a gold line
+ * for where it came from and when, the name with Hot and whose it is, the
+ * shoot with its money, then the next step -- amber dashed when there is none,
+ * rose once it is late -- and "Stuck" when its stage has not moved for 2+
+ * working days. A late or stuck card wears a soft rose edge; a booked one a
+ * faint green fill. The date's availability verdict ("Date taken") stays.
  */
-const shootDate = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: '2-digit' })
+const shootDate = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short' })
 
 /** Drawn again only when its own props change: a board can hold hundreds. */
 export const DealCard = memo(function DealCard({
@@ -57,7 +48,7 @@ export const DealCard = memo(function DealCard({
   /** Omit where cards cannot be picked. `range` is a shift-click. */
   onTick?: ((id: string, range: boolean) => void) | undefined
 }) {
-  const inr = useINR()
+  const inr = useINRShort()
   const { attributes, listeners, setNodeRef, transform, isDragging } = useDraggable({
     id: lead.id,
     disabled: !draggable,
@@ -69,13 +60,14 @@ export const DealCard = memo(function DealCard({
   const qualityColor = useLookupColor('lead_quality')
   const [noting, setNoting] = useState(false)
   const title = lead.title ?? lead.name ?? 'Unnamed deal'
-  // Where it came from, as the caption above the name.
-  const origin = lead.source_label ?? lead.crm_company_name ?? null
+  const hot = lead.is_hot || lead.quality === 'hot'
   // The first function, and how many more they asked for: "Haldi · 12 Dec +2".
   const more = Math.max(0, lead.functions.length - 1)
   const shoot = [lead.event_type, lead.event_date ? shootDate.format(new Date(lead.event_date)) : null]
     .filter(Boolean)
     .join(' · ')
+  const booked = lead.status === 'converted'
+  const alert = needsAttention(lead, now)
 
   return (
     <div
@@ -84,14 +76,13 @@ export const DealCard = memo(function DealCard({
       {...attributes}
       {...listeners}
       className={cn(
-        'group relative rounded-md border bg-card p-3 text-left transition-shadow',
-        'hover:border-primary/30 hover:shadow-sm',
+        'group relative rounded-lg border p-3 text-left shadow-[0_1px_2px_rgb(0_0_0/0.04)] transition-shadow',
+        'hover:shadow-sm',
         draggable && 'cursor-grab active:cursor-grabbing',
         isDragging && 'opacity-40 shadow-md',
         ticked && 'ring-2 ring-primary',
-        // A hot lead earns a spine, not a tinted card: it has to be findable in
-        // a column of twenty without shouting over the money.
-        lead.is_hot ? 'border-l-2 border-l-destructive border-border' : 'border-border',
+        // Late or stuck wears a soft rose edge; a booked card a faint green fill.
+        alert ? 'border-tone-rose/60 bg-card' : booked ? 'border-tone-green/25 bg-tone-green-soft/60' : 'border-border bg-card hover:border-primary/30',
       )}
     >
       {onTick && (
@@ -126,29 +117,39 @@ export const DealCard = memo(function DealCard({
         }}
         className="block w-full text-left"
       >
-        {lead.partner_name ? (
-          <PartnerChip name={lead.partner_name} kind={lead.partner_kind} className="mb-1" />
-        ) : (
-          origin && <span className="micro-label mb-1 block truncate">{origin}</span>
-        )}
+        {/* Where it came from, and when: the gold line. */}
+        <CameFrom lead={lead} now={now} className="pr-8" />
 
-        <span className="flex items-center gap-2">
-          {/* What kind of shoot, at a glance: the haldi sun, the wedding heart. */}
-          {lead.event_type && <EventTile name={lead.event_type} size="sm" />}
-          <span className="min-w-0 flex-1">
-            <span className="flex items-center gap-1.5">
-              {lead.is_hot && <Flame className="size-3.5 shrink-0 text-destructive" aria-label="Hot" />}
-              <span className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight">{title}</span>
+        <span className="mt-1 flex items-center gap-1.5">
+          <span className="min-w-0 truncate text-sm font-semibold tracking-tight">{title}</span>
+          {hot ? (
+            <span className={cn('inline-flex h-5 shrink-0 items-center gap-0.5 rounded-full border px-1.5 text-[0.7rem] font-semibold', TONE_CHIP.rose)}>
+              <Flame className="size-3" aria-hidden /> Hot
             </span>
-          </span>
+          ) : (
+            lead.quality && (
+              <span
+                className={cn(
+                  'inline-flex h-5 shrink-0 items-center rounded-full border px-1.5 text-[0.65rem] font-semibold',
+                  TONE_CHIP[qualityColor(lead.quality) ?? 'slate'],
+                )}
+              >
+                {prettyWord(lead.quality)}
+              </span>
+            )
+          )}
+          <Avatar name={lead.assignee_name} size="sm" className="ml-auto" />
         </span>
 
-        <span className="mt-0.5 block truncate text-xs text-muted-foreground">{lead.phone ?? '—'}</span>
-
-        {/* The shoot, and whether the studio is free for it. */}
-        {(shoot || lead.date_status !== 'unknown') && (
-          <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
-            {shoot && <span className="truncate text-xs font-medium">{shoot}</span>}
+        {/* The shoot, and what it is worth. */}
+        {(shoot || lead.deal_value !== null) && (
+          <span className="mt-1.5 flex items-center gap-1.5 text-[0.8rem]">
+            {lead.event_type ? (
+              <EventIcon name={lead.event_type} className="size-3.5 shrink-0" />
+            ) : (
+              <CalendarDays className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+            )}
+            <span className="min-w-0 truncate">{shoot || 'No event yet'}</span>
             {more > 0 && (
               <span
                 className="shrink-0 rounded-full bg-muted px-1.5 text-[0.65rem] font-semibold text-muted-foreground"
@@ -157,44 +158,20 @@ export const DealCard = memo(function DealCard({
                 +{more}
               </span>
             )}
-            <DateBadge lead={lead} />
-          </span>
-        )}
-
-        {lead.deal_value !== null && (
-          <span className="mt-1.5 block">
-            {/* The amount only: the score and the stage's "10%" meant nothing
-                to a studio on a card (audit, 21 Nov). */}
-            <span className="text-sm font-semibold tabular-nums">{inr(lead.deal_value)}</span>
-          </span>
-        )}
-
-        {(lead.quality || lead.tags.length > 0) && (
-          <span className="mt-1.5 flex flex-wrap items-center gap-1">
-            {lead.quality && (
-              <span
-                className={cn(
-                  'rounded-full border px-1.5 py-px text-[0.65rem] font-semibold uppercase tracking-wider',
-                  TONE_CHIP[qualityColor(lead.quality) ?? 'slate'],
-                )}
-              >
-                {prettyWord(lead.quality)}
-              </span>
+            {lead.deal_value !== null && (
+              <span className="ml-auto shrink-0 font-semibold tabular-nums">{inr(lead.deal_value)}</span>
             )}
-            {lead.tags.length > 0 && <TagChips tags={lead.tags} max={3} />}
           </span>
         )}
-      </button>
 
-      {/* One footer row of small signals: when it is due, whose it is, and how
-          long since anyone actually spoke to them. */}
-      <div className="mt-2 flex items-center gap-1.5 border-t border-border pt-2">
-        <DueBadge lead={lead} now={now} />
-        <span className="ml-auto flex shrink-0 items-center gap-1.5">
-          <span className="text-[0.65rem] text-muted-foreground/80">{lastTouch(lead)}</span>
-          <Avatar name={lead.assignee_name} size="sm" />
+        {/* The next step, and what needs a look. */}
+        <span className="mt-2 flex flex-wrap items-center gap-1.5">
+          <NextStepChip lead={lead} now={now} />
+          <StuckChip lead={lead} />
+          <DateBadge lead={lead} />
+          {lead.tags.length > 0 && <TagChips tags={lead.tags} max={2} />}
         </span>
-      </div>
+      </button>
 
       {/*
         * Call and WhatsApp without opening anything.
