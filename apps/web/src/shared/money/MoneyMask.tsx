@@ -3,7 +3,7 @@ import { Eye, EyeOff } from 'lucide-react'
 import { useHints, useSetHint } from '@/features/team/hints-api'
 import { Button } from '@/shared/ui/button'
 import { cn } from '@/shared/ui/cn'
-import { amountsHidden, MASK, screenINR, setAmountsHidden, subscribeAmounts } from './hide'
+import { amountsHidden, MASK, screenINR, screenINRShort, setAmountsHidden, subscribeAmounts } from './hide'
 
 /** True while this person has amounts hidden. Re-renders when it changes. */
 export function useAmountsHidden(): boolean {
@@ -20,12 +20,18 @@ export function useINR(): (amount: number) => string {
   return useCallback((amount: number) => screenINR(amount, hidden), [hidden])
 }
 
-/** One amount; while hidden it reads "₹ ••••" and a tap shows just this one. */
-export function Money({ value, className }: { value: number; className?: string }) {
+/** `useINR` the short way (₹3.5L, ₹80K), for cards and column heads. */
+export function useINRShort(): (amount: number) => string {
+  const hidden = useAmountsHidden()
+  return useCallback((amount: number) => screenINRShort(amount, hidden), [hidden])
+}
+
+/** One amount; while hidden it reads "₹ ••••" and a tap shows just this one. `short` reads ₹14.2L. */
+export function Money({ value, className, short = false }: { value: number; className?: string; short?: boolean }) {
   const hidden = useAmountsHidden()
   const [peek, setPeek] = useState(false)
   useEffect(() => { setPeek(false) }, [hidden])
-  if (!hidden || peek) return <span className={cn('tabular-nums', className)}>{screenINR(value, false)}</span>
+  if (!hidden || peek) return <span className={cn('tabular-nums', className)}>{short ? screenINRShort(value, false) : screenINR(value, false)}</span>
   return (
     <button
       type="button"

@@ -76,7 +76,7 @@ describe('leave', () => {
 
   it('lets the member take back a pending request, not someone else', async () => {
     await as(AMAN)
-    const [{ id }] = (await q<{ id: string }>(`select request_leave('casual', '2026-11-10', '2026-11-10', true, null) as id`)) as [{ id: string }]
+    const [{ id }] = (await q<{ id: string }>(`select request_leave('casual', '2099-11-10', '2099-11-10', true, null) as id`)) as [{ id: string }]
     await as(PRIYA)
     expect(await fails(`select cancel_leave('${id}')`)).toMatch(/cannot be cancelled/)
     await as(AMAN)

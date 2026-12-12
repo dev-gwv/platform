@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import {
+  leadStrip,
   type CrmTag,
   bulkPatchResponse,
   followUpsLate,
@@ -246,6 +247,11 @@ export function useLeadCounts(dayStart: string, enabled = true) {
     15_000,
     enabled,
   )
+}
+
+/** The five numbers above the Leads toolbar (owner, 12 Dec): one light read. */
+export function useLeadStrip(enabled = true) {
+  return useCrmQuery(['leads', 'strip'], () => callApi('/crm/leads/strip', { responseSchema: leadStrip }), 30_000, enabled)
 }
 
 /** The pipeline's counts per stage, worked out on the server. */

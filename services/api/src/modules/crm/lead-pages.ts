@@ -1,6 +1,6 @@
 import type { PendingQuery, Row, TransactionSql } from 'postgres'
 import type { LeadPageQuery } from '@ipc/contracts'
-import { CARD_SELECT, outcomeWhere } from './lead-reads'
+import { CARD_SELECT, QUIET_SQL, STUCK_SQL, outcomeWhere } from './lead-reads'
 
 /**
  * The Leads page a page at a time (speed audit, 21 Nov: a studio with 1,372
@@ -127,6 +127,7 @@ export function leadWhere(sql: TransactionSql, v: LeadPageQuery, d: string): Fra
     and ${v.budget_min !== undefined ? sql`coalesce(l.deal_value, -1) >= ${v.budget_min}` : sql`true`}
     and ${v.budget_max !== undefined ? sql`(l.deal_value is not null and l.deal_value <= ${v.budget_max})` : sql`true`}
     and ${v.hot ? sql`l.is_hot` : sql`true`}
+    and ${v.stuck ? sql.unsafe(STUCK_SQL) : sql`true`}
     and ${v.contacted === 'never' ? sql`l.contacted_status = 'uncontacted'` : v.contacted === 'yes' ? sql`l.contacted_status is distinct from 'uncontacted'` : sql`true`}
     and ${
       needle
@@ -228,19 +229,35 @@ export function countLeads(sql: TransactionSql, v: LeadPageQuery, d: string): Fr
  * and joins -- cost ~10 ms per 2,000 leads, and the plan's estimate crossed
  * Postgres's JIT threshold, which compiled it for another ~50 ms on every
  * open of the board.
+ *
+ * Each column also carries the counts its sub-line reads (owner-approved
+ * design, 12 Dec): never rung, late, quiet for 3+ days, booked this India
+ * month and -- only when `money` -- what has been paid on its booked projects.
  */
-export function selectColumns(sql: TransactionSql, v: LeadPageQuery, d: string, per: number): Frag {
+export function selectColumns(sql: TransactionSql, v: LeadPageQuery, d: string, per: number, money = false): Frag {
+  const open = sql`l.status not in ('converted', 'lost')`
+  const monthStart = sql`(date_trunc('month', india_today())::date::timestamp at time zone 'Asia/Kolkata')`
+  const paid = money
+    ? sql`(select coalesce(sum(rp.amount), 0) from received_payments rp where rp.project_id = l.converted_project_id and rp.status = 'paid')`
+    : sql`null::numeric`
   return sql`
     with ranked as (
       select l.id,
-             row_number() over (partition by l.stage_id order by l.created_at desc, l.id desc)::int as k_n,
-             count(*) over (partition by l.stage_id)::int as k_total,
-             coalesce(sum(l.deal_value) over (partition by l.stage_id), 0)::float8 as k_value
+             row_number() over (w order by l.created_at desc, l.id desc)::int as k_n,
+             count(*) over w::int as k_total,
+             coalesce(sum(l.deal_value) over w, 0)::float8 as k_value,
+             count(*) filter (where ${open} and l.last_contacted_at is null) over w::int as k_not_called,
+             count(*) filter (where ${open} and l.follow_up_at < ${d}::timestamptz) over w::int as k_late,
+             count(*) filter (where ${open} and ${sql.unsafe(QUIET_SQL)}) over w::int as k_quiet,
+             count(*) filter (where l.status = 'converted' and l.converted_at >= ${monthStart}) over w::int as k_month,
+             sum(case when l.status = 'converted' and l.converted_project_id is not null then ${paid} end) over w::float8 as k_advance
         from crm_leads l
         left join users u on u.user_id = l.assigned_to
        where ${leadWhere(sql, v, d)}
+      window w as (partition by l.stage_id)
     )
-    select c.*, c.created_at::text as k_at, r.k_n, r.k_total, r.k_value
+    select c.*, c.created_at::text as k_at, r.k_n, r.k_total, r.k_value,
+           r.k_not_called, r.k_late, r.k_quiet, r.k_month, r.k_advance
       from ranked r
       join (${sql.unsafe(CARD_SELECT)} where l.id in (select id from ranked where k_n <= ${per + 1})) c on c.id = r.id
      order by c.stage_id nulls last, r.k_n`
