@@ -32,6 +32,13 @@ What is waiting, and on whom. Update this file when an item is done.
     `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY` in the VPS `.env`; the apps' Google
     client ids in `GOOGLE_MOBILE_CLIENT_IDS`; then `sh deploy/deploy.sh`. Platform → Help console
     → **Phone apps** says when each is ready. Guide for the app: `docs/mobile-api.md`.
+13. **Phone app (Phase 1 built, `mobile/`)** -- to put it on phones and in the stores:
+    (a) an **Expo account**, then in `mobile/`: `npx eas-cli@latest login`, `init`, `update:configure`;
+    (b) **Google Play** developer account (one-time) and **Apple Developer** (yearly);
+    (c) a **Firebase project** with the Android app `com.studioautopilot.app` (push; item 12's keys) and,
+    for iPhone push, the iOS app too;
+    (d) `APPLE_CLIENT_IDS=com.studioautopilot.app` in the VPS `.env` for Sign in with Apple, then
+    `sh deploy/deploy.sh`. Then Claude: iPhone push (Firebase iOS), Google sign-in in the app, Phase 2.
 
 The AI key (`AI_API_KEY`) is already on the server (owner, 10 Nov): the assistant, the designer's
 Write it for me, Reply with AI and the sequence maker all use that one key. To confirm, Platform →
