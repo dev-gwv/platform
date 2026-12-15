@@ -19,6 +19,8 @@ import { studentWorkRoutes } from './routes-student-work'
  *   * per address: 20 sign-ins in 15 minutes (index.ts), and 8 numbers that
  *     no batch knows in an hour (here), so nobody can walk the number space;
  *   * per number: 10 sign-ins an hour, whatever the address;
+ *   * open sign-in (0327, on by default per batch): a number no batch knows
+ *     joins an open batch with a name; per address 10 new joins an hour;
  *   * the answer to an unknown number says nothing about anyone;
  *   * a session is a random token the phone keeps; the server keeps its hash;
  *   * a student sees only their own details. Everyone else is a first name,
@@ -30,6 +32,7 @@ const HOUR = 60 * 60_000
 export const signInLimits = { perNumber: new HitStore(5000) }
 const NUMBER_LIMIT = 10
 const MISS_LIMIT = 8
+const JOIN_LIMIT = 10
 /** Misses seen from an address in the last hour, without counting a new one. */
 const missesFrom = new Map<string, number[]>()
 
@@ -45,10 +48,32 @@ function recordMiss(ip: string, now: number) {
   if (missesFrom.size > 10_000) missesFrom.delete(missesFrom.keys().next().value!)
 }
 
+/** New members an address has made in the last hour (0327), without counting a new one. */
+const joinsFrom = new Map<string, number[]>()
+
+function recentJoins(ip: string, now: number): number {
+  const list = (joinsFrom.get(ip) ?? []).filter((t) => t > now - HOUR)
+  if (list.length) joinsFrom.set(ip, list)
+  else joinsFrom.delete(ip)
+  return list.length
+}
+
+export function recordJoin(ip: string, now: number) {
+  joinsFrom.set(ip, [...(joinsFrom.get(ip) ?? []).filter((t) => t > now - HOUR), now])
+  if (joinsFrom.size > 10_000) joinsFrom.delete(joinsFrom.keys().next().value!)
+}
+
+/** Their name as they typed it, spaces tidied; null when it is not 2-60 letters. */
+export function joinName(raw: string | null | undefined): string | null {
+  const name = (raw ?? '').replace(/\s+/g, ' ').trim()
+  return name.length >= 2 && name.length <= 60 ? name : null
+}
+
 /** Test seam. */
 export function resetSignInLimits() {
   signInLimits.perNumber = new HitStore(5000)
   missesFrom.clear()
+  joinsFrom.clear()
 }
 
 const TOO_MANY = 'Too many tries. Please wait a while and try again, or ask your coach to check your number.'
@@ -85,18 +110,30 @@ export const studentRouter = new Hono<AppEnv>()
     const now = Date.now()
     const ip = addressKey(resolveClientIp(c.req.raw.headers, c.env.CLIENT_IP_HEADER))
     if (recentMisses(ip, now) >= MISS_LIMIT) fail(429, TOO_MANY)
+    const typed = parsed.data.name?.trim() ? parsed.data.name : null
+    const name = typed === null ? null : joinName(typed)
+    if (typed !== null && !name) fail(422, 'Type your name: first and last, 2 to 60 letters.')
+    if (name && recentJoins(ip, now) >= JOIN_LIMIT) fail(429, TOO_MANY)
     if (!signInLimits.perNumber.hit(`n|${digits}`, now, HOUR, NUMBER_LIMIT).allowed) fail(429, TOO_MANY)
 
     const token = newRawToken()
     const hash = await sha256Hex(token)
+    type Out = { status: string; batches?: unknown; joined?: boolean; batch_id?: string; batch_name?: string; program_name?: string }
     const out = await attempt(c, 'success.sign_in', () =>
       withService(c.env, async (sql) =>
-        (await sql<{ r: { status: string; batches?: unknown } }[]>`select st_sign_in(${digits}, ${parsed.data.batch_id ?? null}, ${hash}) as r`)[0]?.r ?? null,
+        (await sql<{ r: Out }[]>`select st_sign_in(${digits}, ${parsed.data.batch_id ?? null}, ${hash}, ${name}) as r`)[0]?.r ?? null,
       ),
     )
     if (!out) fail(503, 'We could not sign you in just now. Try again in a minute.')
-    if (out.status === 'ok') return c.json(stSignInResponse.parse({ status: 'ok', token }))
+    if (out.status === 'ok') {
+      if (out.joined) recordJoin(ip, now)
+      return c.json(stSignInResponse.parse({ status: 'ok', token }))
+    }
     if (out.status === 'pick') return c.json(stSignInResponse.parse({ status: 'pick', batches: out.batches }))
+    if (out.status === 'name') {
+      const { batch_id, batch_name, program_name } = out
+      return c.json(stSignInResponse.parse({ status: 'name', batch_id, batch_name, program_name }))
+    }
     recordMiss(ip, now)
     fail(404, 'We could not find this number in a running batch. Use the number you registered with, or ask your coach.')
   })

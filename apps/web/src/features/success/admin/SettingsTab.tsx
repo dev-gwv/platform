@@ -7,6 +7,7 @@ import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { Select } from '@/shared/ui/select'
 import { Segmented } from '@/shared/ui/segmented'
+import { Switch } from '@/shared/ui/switch'
 import { cn } from '@/shared/ui/cn'
 import { useSheetPreview, useSheetSync, useUpdateBatch, useUpdateProgram } from '../api'
 import { ago } from '../format'
@@ -19,6 +20,7 @@ export function SettingsTab({ batch, programs }: { batch: StBatch; programs: Pro
   return (
     <div className="grid gap-5 xl:grid-cols-2">
       <BatchCard batch={batch} programs={programs} />
+      <SignInCard batch={batch} />
       <PointsCard batch={batch} />
       <AssignmentsCard batch={batch} />
       <PaidListCard batch={batch} />
@@ -132,6 +134,42 @@ function BatchCard({ batch, programs }: { batch: StBatch; programs: Program[] })
       <p className="mt-2 text-xs text-muted-foreground">
         Students can sign in to a running batch only.
       </p>
+    </Card>
+  )
+}
+
+/** Open sign-in (0327): on, any mobile number joins the batch with a name; off, only the student list. */
+function SignInCard({ batch }: { batch: StBatch }) {
+  const save = useUpdateBatch()
+  const [on, setOn] = useState(batch.open_signin)
+  useEffect(() => {
+    setOn(batch.open_signin)
+  }, [batch.open_signin])
+  return (
+    <Card title="Sign-in">
+      <Switch
+        checked={on}
+        disabled={save.isPending}
+        onChange={(next) => {
+          setOn(next)
+          save.mutate(
+            { id: batch.id, open_signin: next },
+            {
+              onSuccess: () => toast.success(next ? 'Anyone with a mobile number can join.' : 'Only the student list can sign in.'),
+              onError: (e: unknown) => {
+                setOn(!next)
+                toast.error(e instanceof ApiError ? e.message : 'We could not save that.')
+              },
+            },
+          )
+        }}
+        label="Anyone with a mobile number can join"
+        description={
+          on
+            ? 'A new number types their name and joins. They show on Students as "Joined themselves".'
+            : 'Only numbers on the student list can sign in.'
+        }
+      />
     </Card>
   )
 }

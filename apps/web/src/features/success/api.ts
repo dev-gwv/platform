@@ -101,10 +101,10 @@ async function studentCall<T extends z.ZodTypeAny>(
   return schema.parse(json)
 }
 
-export const studentSignIn = (phone: string, batchId?: string) =>
+export const studentSignIn = (phone: string, batchId?: string, name?: string) =>
   studentCall('/sign-in', stSignInResponse, {
     method: 'POST',
-    body: { phone, batch_id: batchId ?? null },
+    body: { phone, batch_id: batchId ?? null, name: name ?? null },
   })
 
 export async function studentSignOut(): Promise<void> {

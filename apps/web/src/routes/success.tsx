@@ -10,9 +10,10 @@ import { TrackerTitle, useStudentManifest } from '@/features/success/student/Stu
 type Batch = { batch_id: string; batch_name: string; program_name: string }
 
 /**
- * The student's sign-in (0324): their registered mobile number and nothing
- * else (the owner's choice; docs/decisions/success-tracker.md). A number in
- * two running batches picks one.
+ * The student's sign-in (0324): their mobile number and nothing else (the
+ * owner's choice; docs/decisions/success-tracker.md). A number in two running
+ * batches picks one. Open sign-in (0327): a number no batch knows picks an
+ * open batch when there are several, types their name, and joins.
  */
 export function SuccessSignInPage() {
   useStudentManifest()
@@ -22,6 +23,8 @@ export function SuccessSignInPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [batches, setBatches] = useState<Batch[] | null>(null)
+  const [joining, setJoining] = useState<Batch | null>(null)
+  const [name, setName] = useState('')
 
   useEffect(() => {
     if (studentToken()) void navigate({ to: '/success/app', replace: true })
@@ -29,14 +32,28 @@ export function SuccessSignInPage() {
 
   const digits = phone.replace(/\D/g, '').slice(-10)
   const ready = /^[6-9]\d{9}$/.test(digits)
+  const cleanName = name.replace(/\s+/g, ' ').trim()
+  const nameReady = cleanName.length >= 2 && cleanName.length <= 60
 
-  async function go(batchId?: string) {
+  function restart() {
+    setBatches(null)
+    setJoining(null)
+    setName('')
+    setError(null)
+  }
+
+  async function go(batchId?: string, withName?: string) {
     setBusy(true)
     setError(null)
     try {
-      const r = await studentSignIn(digits, batchId)
+      const r = await studentSignIn(digits, batchId, withName)
       if (r.status === 'pick') {
         setBatches(r.batches)
+        return
+      }
+      if (r.status === 'name') {
+        setBatches(null)
+        setJoining(r)
         return
       }
       setStudentToken(r.token)
@@ -59,9 +76,47 @@ export function SuccessSignInPage() {
       <div className="mx-auto flex min-h-dvh w-full max-w-[440px] flex-col px-5 pb-10 pt-12">
         <TrackerTitle title={lastAppTitle()} className="text-[24px]" />
         <h1 className="mt-10 text-[28px] font-bold leading-tight tracking-tight">Sign in with your phone</h1>
-        <p className="mt-1 text-[16px] text-muted-foreground">The mobile number you registered with.</p>
+        <p className="mt-1 text-[16px] text-muted-foreground">Your 10-digit mobile number.</p>
 
-        {batches ? (
+        {joining ? (
+          <form
+            className="mt-8 space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (nameReady && !busy) void go(joining.batch_id, cleanName)
+            }}
+          >
+            <p className="text-[15px] text-muted-foreground">
+              Joining <span className="font-semibold text-foreground">{joining.batch_name}</span> · {joining.program_name}
+            </p>
+            <label htmlFor="st-name" className="block text-[16px] font-semibold">
+              Your name
+            </label>
+            <input
+              id="st-name"
+              autoComplete="name"
+              autoFocus
+              placeholder="First and last name"
+              value={name}
+              maxLength={60}
+              onChange={(e) => setName(e.target.value)}
+              className={`h-[64px] w-full rounded-2xl border-2 bg-card px-4 text-[20px] font-semibold shadow-sm outline-none placeholder:font-normal placeholder:text-muted-foreground/60 ${
+                nameReady ? 'border-tone-green/50 focus:border-tone-green' : 'border-dashed border-tone-amber focus:border-tone-amber'
+              }`}
+            />
+            {error && (
+              <p role="alert" className="rounded-xl bg-tone-rose-soft px-4 py-3 text-[15px] text-tone-rose">
+                {error}
+              </p>
+            )}
+            <Button type="submit" disabled={!nameReady || busy} className="h-[56px] w-full bg-tone-blue text-[17px] font-semibold text-white hover:bg-tone-blue/90">
+              {busy && <Loader2 className="animate-spin" aria-hidden />} Join
+            </Button>
+            <button type="button" className="h-[44px] text-[15px] text-muted-foreground underline" onClick={restart}>
+              Use another number
+            </button>
+          </form>
+        ) : batches ? (
           <div className="mt-8 space-y-3">
             <p className="text-[16px] font-semibold">Which batch?</p>
             {batches.map((b) => (
@@ -79,7 +134,7 @@ export function SuccessSignInPage() {
                 <ChevronRight className="size-5 text-muted-foreground" aria-hidden />
               </button>
             ))}
-            <button type="button" className="h-[44px] text-[15px] text-muted-foreground underline" onClick={() => setBatches(null)}>
+            <button type="button" className="h-[44px] text-[15px] text-muted-foreground underline" onClick={restart}>
               Use another number
             </button>
           </div>
