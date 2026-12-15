@@ -37,7 +37,11 @@ describe('settings', () => {
   })
 
   it('fills what a batch left out and refuses nonsense', () => {
-    const s = successSettings({ points: { live: '250', till_end: -5, streak_bonus: 20 }, stayed: { min_pct: 400 }, certificate_pct: 'x' })
+    const s = successSettings({
+      points: { live: '250', till_end: -5, streak_bonus: 20 },
+      stayed: { min_pct: 400 },
+      certificate_pct: 'x',
+    })
     expect(s.points.live).toBe(250)
     expect(s.points.till_end).toBe(0)
     expect(s.points.assignment).toBe(500)
@@ -52,11 +56,17 @@ describe('stayed till the end', () => {
   const w = sessionWindow(at('11:00'), 120, [{ joined_at: at('10:58'), left_at: at('13:00') }])!
 
   it('needs 80% of the session and to be there when the last 10 minutes began', () => {
-    expect(stayedTillEnd([{ joined_at: at('11:02'), left_at: at('12:58') }], w, S.stayed)).toBe(true)
+    expect(stayedTillEnd([{ joined_at: at('11:02'), left_at: at('12:58') }], w, S.stayed)).toBe(
+      true,
+    )
     // Long enough, but gone 20 minutes before the end.
-    expect(stayedTillEnd([{ joined_at: at('10:55'), left_at: at('12:40') }], w, S.stayed)).toBe(false)
+    expect(stayedTillEnd([{ joined_at: at('10:55'), left_at: at('12:40') }], w, S.stayed)).toBe(
+      false,
+    )
     // Came for the last half hour only.
-    expect(stayedTillEnd([{ joined_at: at('12:30'), left_at: at('13:00') }], w, S.stayed)).toBe(false)
+    expect(stayedTillEnd([{ joined_at: at('12:30'), left_at: at('13:00') }], w, S.stayed)).toBe(
+      false,
+    )
   })
 
   it('counts a rejoin once and the gap not at all', () => {
@@ -76,7 +86,9 @@ describe('stayed till the end', () => {
       { joined_at: at('11:05'), left_at: at('12:29') },
     ])!
     expect((early.end - early.start) / 60000).toBe(90)
-    expect(stayedTillEnd([{ joined_at: at('11:05'), left_at: at('12:29') }], early, S.stayed)).toBe(true)
+    expect(stayedTillEnd([{ joined_at: at('11:05'), left_at: at('12:29') }], early, S.stayed)).toBe(
+      true,
+    )
     // Nobody's leave known: the planned end.
     const planned = sessionWindow(at('11:00'), 120, [])!
     expect((planned.end - planned.start) / 60000).toBe(120)
@@ -84,10 +96,19 @@ describe('stayed till the end', () => {
 })
 
 describe('a member’s progress', () => {
-  const att = (n: number, minutes: number, stayed: boolean) => ({ mission_id: `m${n}`, minutes, stayed_to_end: stayed })
+  const att = (n: number, minutes: number, stayed: boolean) => ({
+    mission_id: `m${n}`,
+    minutes,
+    stayed_to_end: stayed,
+  })
 
   it('counts only missions whose live time has passed, and no assignment points before part 2', () => {
-    const p = memberProgress(S, missions, [att(1, 120, true), att(2, 60, false), att(4, 118, true)], NOW)
+    const p = memberProgress(
+      S,
+      missions,
+      [att(1, 120, true), att(2, 60, false), att(4, 118, true)],
+      NOW,
+    )
     // 24 Oct + 7 weeks = 12 Dec is mission 8; 19 Dec is mission 9.
     expect(p.past).toBe(8)
     expect(p.possible).toBe(8 * 400)
@@ -95,7 +116,20 @@ describe('a member’s progress', () => {
     expect(p.success_pct).toBe(Math.floor((1100 / 3200) * 100))
     expect(p.attended).toBe(3)
     expect(p.stayed).toBe(2)
-    expect(p.missions.map((m) => m.state)).toEqual(['done', 'left', 'missed', 'done', 'missed', 'missed', 'missed', 'missed', 'next', 'later', 'later', 'later'])
+    expect(p.missions.map((m) => m.state)).toEqual([
+      'done',
+      'left',
+      'missed',
+      'done',
+      'missed',
+      'missed',
+      'missed',
+      'missed',
+      'next',
+      'later',
+      'later',
+      'later',
+    ])
   })
 
   it('is 100% for someone who came to every live and stayed', () => {
@@ -106,14 +140,30 @@ describe('a member’s progress', () => {
     expect(p.streak).toBe(8)
   })
 
-  it('adds assignments into what is possible and earned once a mission has one; late is half', () => {
-    const withWork = missions.map((m) => ({ ...m, has_assignment: m.number <= 2 }))
-    const p = memberProgress(S, withWork, [att(1, 120, true), att(2, 120, true)], NOW, [
-      { mission_id: 'm1', on_time: true, quality: 0.8 },
-      { mission_id: 'm2', on_time: false },
-    ])
-    expect(p.possible).toBe(2 * 1000 + 6 * 400)
-    expect(p.points).toBe(400 + 500 + 80 + 400 + 250)
+  it('counts an assignment once it is due (or passed early); only a pass earns; late is half', () => {
+    const due = (n: number) =>
+      new Date(new Date(missions[n - 1]!.live_at!).getTime() + 4 * 86400000).toISOString()
+    const work = [
+      { id: 'a1', mission_id: 'm1', due_at: due(1), passed: { on_time: true, quality: 0.8 } },
+      { id: 'a2', mission_id: 'm2', due_at: due(2), passed: { on_time: false, quality: null } },
+      // Due, not passed (never sent, or waiting for a mentor): possible, nothing earned.
+      { id: 'a3', mission_id: 'm3', due_at: due(3), passed: null },
+      // Not due yet and not passed: not counted, so nobody's % drops after a live.
+      { id: 'a8', mission_id: 'm8', due_at: '2026-12-16T18:29:00Z', passed: null },
+      // A monthly one, passed early: counted and earned.
+      {
+        id: 'mm',
+        mission_id: null,
+        due_at: '2026-12-31T18:29:00Z',
+        passed: { on_time: true, quality: 1 },
+      },
+    ]
+    const p = memberProgress(S, missions, [att(1, 120, true), att(2, 120, true)], NOW, work)
+    expect(p.possible).toBe(8 * 400 + 3 * 600 + 600)
+    expect(p.points).toBe(400 + 500 + 80 + 400 + 250 + 600)
+    expect(p.work).toEqual({ due: 4, passed: 3 })
+    expect(p.missions[0]).toMatchObject({ points: 980, possible: 1000 })
+    expect(p.missions[7]).toMatchObject({ points: 0, possible: 400 })
   })
 
   it('counts the streak back from the latest mission, and pays a streak bonus only when it is on', () => {
@@ -121,7 +171,9 @@ describe('a member’s progress', () => {
     expect(memberProgress(S, missions, a, NOW).streak).toBe(3)
     expect(memberProgress(S, missions, [att(7, 100, true)], NOW).streak).toBe(0)
     const on = successSettings({ points: { streak_bonus: 50 } })
-    expect(memberProgress(on, missions, a, NOW).points - memberProgress(S, missions, a, NOW).points).toBe(100)
+    expect(
+      memberProgress(on, missions, a, NOW).points - memberProgress(S, missions, a, NOW).points,
+    ).toBe(100)
   })
 
   it('is 0% with nothing past yet', () => {
@@ -143,7 +195,12 @@ describe('ranking and what others see', () => {
       { id: 'c', name: 'Chetan', points: 800, attended: 3 },
       { id: 'd', name: 'Dev', points: 800, attended: 2 },
     ])
-    expect(r.map((x) => [x.id, x.rank])).toEqual([['b', 1], ['a', 2], ['c', 2], ['d', 4]])
+    expect(r.map((x) => [x.id, x.rank])).toEqual([
+      ['b', 1],
+      ['a', 2],
+      ['c', 2],
+      ['d', 4],
+    ])
   })
 
   it('shows a first name and a last initial only', () => {

@@ -8,9 +8,9 @@ its title to the index in CLAUDE.md.
   Mastery"). A batch has missions (weekly live Zoom sessions, 12 by default, the number is the batch's).
   Students see their own progress on their phone; owners and admins run it inside Studio AutoPilot. It is
   built for any studio or coach (company-scoped like everything else, the student app's title per program);
-  IPC is the first user. Part 1 is live attendance and points; assignments with an AI check (part 2),
+  IPC is the first user. Part 1 is live attendance and points; part 2 (0326) is assignments with an AI check;
   WhatsApp reminders through WA Sender (part 3) and a help assistant come later -- until then no screen
-  shows an assignment number or "coming soon".
+  shows "coming soon".
 
 - **Where it lives.** The studio side is `/ai/success`, a card on the AI page (the menu stays fourteen
   lines), gated by the `success_tracker` module: owners and admins by default, nobody else unless given it.
@@ -52,3 +52,42 @@ its title to the index in CLAUDE.md.
 
 - **At risk = missed the last two lives.** Nudge opens WhatsApp (wa.me) with a message and copies it;
   sending through WA Sender comes in part 3.
+
+- **Assignments (15 Dec, 0326; 0325 is an empty claim).** Each mission can carry one weekly assignment, and
+  a batch can have monthly ones ("This month" on Home and Missions). An assignment says what to send, the
+  proof asked for (photos or screenshots, fewest-most up to 10; a YouTube or Google Drive video link: no /
+  if they have one / must; a written answer: no / optional / must) and the checks the AI makes -- plain
+  sentences the studio writes, up to twelve, editable at any time. It is made and edited from the mission's
+  row on Missions (**Assignment** / **+ Assignment**), monthly ones under **Monthly assignments**; Edit is
+  always there and Remove takes the students' photos with it.
+- **The deadline is the live day + the batch's "deadline days" (4 by default, 3/4/5 or any number in
+  Settings → Assignments), at 11:59 pm India time**, worked out from the live each time (so a moved live
+  moves the deadline), unless the assignment is given its own date; a monthly one always has its own. A
+  weekly one opens once its live has run (or on its own "opens on" date). **On time** is the first send's,
+  up to the last second of 11:59 pm; a redo someone asked for keeps it. The help email on the batch shows
+  on every assignment unless the assignment names its own.
+- **A student sends from the phone**: Add photos / screenshots (camera or gallery, several, made small on
+  the phone and taken up to 8 MB each), a YouTube or Google Drive link checked as it is typed (Paste
+  button), an optional note, one big Send with its progress. Photos are rows of the app's own `files`
+  table, readable only by that student and the studio's Success Tracker people. A send replaces the last
+  version (the count of sends is kept) until one has passed; after a pass it is final.
+- **The AI check** runs on the server after each send, in the background (Claude, the same engine and call
+  shape as the quotation reader, a JSON answer): the assignment, its checks and the photos go in; for each
+  link only what the server finds -- whether it opens, and for YouTube the title and channel from YouTube's
+  oEmbed, for Drive whether it is shared "Anyone with the link". **It never watches a video**, and the app
+  says so on the check card. Nothing about the student (name, phone) or anyone else's work is sent; their
+  note is quoted as their words, never instructions. Passed and needs-redo stand; **unsure, an unreadable
+  answer, an unreachable AI, or no ANTHROPIC_API_KEY on the server → "Waiting for your check"** for a
+  mentor. A check that died with the process is run again by the hourly cron.
+- **Only a pass earns**: on time 500 (late half), plus the quality bonus (up to 100) scaled from the 0-10
+  score. An assignment counts in what is possible once it is due, or sooner once passed, so sending early
+  never lowers anyone's %. Home's third tile is **Assignments** (passed / due so far); points stay in the
+  success card's line.
+- **"To check"** (a tab on `/ai/success`, its count on the tab and the strip's **Waiting for your check**)
+  lists what waits for a mentor, photos large, links with what the server found, the AI's note on each
+  check, then **Pass** (with an optional 0-10 score) or **Ask to redo** (a note the student reads) and
+  **Check again with AI**. A mentor's decision overrides the AI's and the student sees **"Mentor <first
+  name> confirmed"**. The Missions table carries Submitted / AI passed (by the AI or a mentor) / Deadline.
+- **Part 3 seam**: `st_assignment_pending(assignment)` (server-only; `pendingForAssignment` in
+  `modules/success/work.ts`) lists who has not sent or must redo, with phone and first name, for the
+  WhatsApp reminders. It is on no route and never reaches a student.

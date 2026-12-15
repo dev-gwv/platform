@@ -15,11 +15,13 @@ import { Overview } from './Overview'
 import { MissionsTab, MissionDialog } from './MissionsTab'
 import { StudentsTab } from './StudentsTab'
 import { SettingsTab } from './SettingsTab'
+import { ToCheckTab } from './ToCheckTab'
 import { NewBatchDialog, FirstBatch } from './BatchDialogs'
 
 const TABS = [
   { key: 'overview', label: 'Overview' },
   { key: 'missions', label: 'Missions' },
+  { key: 'check', label: 'To check' },
   { key: 'students', label: 'Students' },
   { key: 'settings', label: 'Settings' },
 ] as const
@@ -42,7 +44,50 @@ export function SuccessAdmin() {
   const { programs, batches } = list.data
   if (!batches.length) return <FirstBatch programs={programs} onMade={(id) => setBatch(id)} />
 
-  const batch = batches.find((b) => b.id === batchParam) ?? batches.find((b) => b.status === 'active') ?? batches[0]!
+  const batch =
+    batches.find((b) => b.id === batchParam) ??
+    batches.find((b) => b.status === 'active') ??
+    batches[0]!
+  return (
+    <Batch
+      batch={batch}
+      batches={batches}
+      programs={programs}
+      tab={tab}
+      setTab={setTab}
+      setBatch={setBatch}
+      newBatch={newBatch}
+      setNewBatch={setNewBatch}
+      newMission={newMission}
+      setNewMission={setNewMission}
+    />
+  )
+}
+
+function Batch({
+  batch,
+  batches,
+  programs,
+  tab,
+  setTab,
+  setBatch,
+  newBatch,
+  setNewBatch,
+  newMission,
+  setNewMission,
+}: {
+  batch: StBatch
+  batches: StBatch[]
+  programs: { id: string; name: string; app_title: string }[]
+  tab: TabKey
+  setTab: (t: string) => void
+  setBatch: (id: string) => void
+  newBatch: boolean
+  setNewBatch: (o: boolean) => void
+  newMission: boolean
+  setNewMission: (o: boolean) => void
+}) {
+  const toCheck = useOverview(batch.id).data?.to_check ?? 0
 
   return (
     <div className="flex flex-col gap-5">
@@ -54,7 +99,11 @@ export function SuccessAdmin() {
         onNewMission={() => setNewMission(true)}
         onSettings={() => setTab('settings')}
       />
-      <div role="tablist" aria-label="Success Tracker" className="flex gap-1 border-b border-border">
+      <div
+        role="tablist"
+        aria-label="Success Tracker"
+        className="flex gap-1 border-b border-border"
+      >
         {TABS.map((t) => (
           <button
             key={t.key}
@@ -64,18 +113,37 @@ export function SuccessAdmin() {
             onClick={() => setTab(t.key)}
             className={cn(
               '-mb-px h-10 border-b-2 px-3 text-sm font-medium',
-              tab === t.key ? 'border-tone-blue text-tone-blue' : 'border-transparent text-muted-foreground hover:text-foreground',
+              tab === t.key
+                ? 'border-tone-blue text-tone-blue'
+                : 'border-transparent text-muted-foreground hover:text-foreground',
             )}
           >
             {t.label}
+            {t.key === 'check' && toCheck > 0 && (
+              <span className="ml-1.5 rounded-full bg-tone-violet-soft px-1.5 py-0.5 text-xs font-semibold text-tone-violet">
+                {toCheck}
+              </span>
+            )}
           </button>
         ))}
       </div>
-      {tab === 'overview' && <Overview batchId={batch.id} onMissions={() => setTab('missions')} />}
+      {tab === 'overview' && (
+        <Overview
+          batchId={batch.id}
+          onMissions={() => setTab('missions')}
+          onCheck={() => setTab('check')}
+        />
+      )}
+      {tab === 'check' && <ToCheckTab batch={batch} />}
       {tab === 'missions' && <MissionsTab batch={batch} />}
       {tab === 'students' && <StudentsTab batch={batch} />}
       {tab === 'settings' && <SettingsTab batch={batch} programs={programs} />}
-      <NewBatchDialog open={newBatch} onOpenChange={setNewBatch} programs={programs} onMade={(id) => setBatch(id)} />
+      <NewBatchDialog
+        open={newBatch}
+        onOpenChange={setNewBatch}
+        programs={programs}
+        onMade={(id) => setBatch(id)}
+      />
       <MissionDialog open={newMission} onOpenChange={setNewMission} batch={batch} mission={null} />
     </div>
   )
@@ -109,7 +177,12 @@ function Header({
           </span>
         )}
         {batches.length > 1 && (
-          <Select value={batch.id} onChange={(e) => onPick(e.target.value)} className="h-9 w-48" aria-label="Batch">
+          <Select
+            value={batch.id}
+            onChange={(e) => onPick(e.target.value)}
+            className="h-9 w-48"
+            aria-label="Batch"
+          >
             {batches.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name} · {b.program_name}
@@ -138,7 +211,14 @@ function ZoomButton({ o }: { o: StOverview }) {
   const latest = [...o.missions].reverse().find((m) => m.past && m.zoom_meeting_id)
   if (!o.zoom.configured) {
     return (
-      <Button variant="outline" onClick={() => toast.info('Add ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID and ZOOM_CLIENT_SECRET to the server. Until then, upload Zoom’s CSV on each mission.')}>
+      <Button
+        variant="outline"
+        onClick={() =>
+          toast.info(
+            'Add ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID and ZOOM_CLIENT_SECRET to the server. Until then, upload Zoom’s CSV on each mission.',
+          )
+        }
+      >
         <RefreshCw aria-hidden /> Add your Zoom keys
       </Button>
     )
@@ -147,12 +227,15 @@ function ZoomButton({ o }: { o: StOverview }) {
     <Button
       variant="outline"
       disabled={sync.isPending || !latest}
-      title={latest ? `Sync mission ${latest.number} from Zoom` : 'Add a Zoom meeting ID to a mission'}
+      title={
+        latest ? `Sync mission ${latest.number} from Zoom` : 'Add a Zoom meeting ID to a mission'
+      }
       onClick={() =>
         latest &&
         sync.mutate(latest.id, {
           onSuccess: (r) => (r.ok ? toast.success(r.message) : toast.error(r.message)),
-          onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Zoom could not be reached.'),
+          onError: (e) =>
+            toast.error(e instanceof ApiError ? e.message : 'Zoom could not be reached.'),
         })
       }
     >
@@ -162,7 +245,15 @@ function ZoomButton({ o }: { o: StOverview }) {
   )
 }
 
-function PaidButton({ o, batchId, onSettings }: { o: StOverview; batchId: string; onSettings: () => void }) {
+function PaidButton({
+  o,
+  batchId,
+  onSettings,
+}: {
+  o: StOverview
+  batchId: string
+  onSettings: () => void
+}) {
   const sync = useSheetSync()
   if (!o.paid.configured) {
     return (
@@ -175,16 +266,20 @@ function PaidButton({ o, batchId, onSettings }: { o: StOverview; batchId: string
     <Button
       variant="outline"
       disabled={sync.isPending}
-      title={o.paid.error ?? (o.paid.synced_at ? `Synced ${ago(o.paid.synced_at)}` : 'Not synced yet')}
+      title={
+        o.paid.error ?? (o.paid.synced_at ? `Synced ${ago(o.paid.synced_at)}` : 'Not synced yet')
+      }
       className={cn(o.paid.error && 'border-tone-rose/50 text-tone-rose')}
       onClick={() =>
         sync.mutate(batchId, {
           onSuccess: (r) => (r.ok ? toast.success(r.message) : toast.error(r.message)),
-          onError: (e) => toast.error(e instanceof ApiError ? e.message : 'The sheet could not be read.'),
+          onError: (e) =>
+            toast.error(e instanceof ApiError ? e.message : 'The sheet could not be read.'),
         })
       }
     >
-      <RefreshCw className={cn(sync.isPending && 'animate-spin')} aria-hidden /> Paid list: {o.paid.matched} matched
+      <RefreshCw className={cn(sync.isPending && 'animate-spin')} aria-hidden /> Paid list:{' '}
+      {o.paid.matched} matched
     </Button>
   )
 }

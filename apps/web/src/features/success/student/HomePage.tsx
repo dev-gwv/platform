@@ -1,15 +1,25 @@
 import { Link } from '@tanstack/react-router'
-import { Check, Clock3, Flame, Video, X } from 'lucide-react'
-import type { StStudentMission, StStudentState } from '@ipc/contracts'
+import { CalendarDays, Check, ChevronRight, Clock3, Flame, Video, X } from 'lucide-react'
+import type { StStudentAssignment, StStudentMission, StStudentState } from '@ipc/contracts'
 import { cn } from '@/shared/ui/cn'
-import { istWhen } from '../format'
+import { dueWords, istWhen } from '../format'
 import { Initials, TrackerTitle } from './StudentShell'
+import { DueCard, homeAssignment } from './WorkCards'
 
 /** The student's Home (0324): how they are doing, their weeks, and the next live. */
 export function StudentHome({ s }: { s: StStudentState }) {
   const p = s.progress
   const next = s.missions.find((m) => m.state === 'next')
   const onTrack = p.past === 0 || p.success_pct >= p.certificate_pct
+  const due = homeAssignment(s.assignments)
+  // A monthly one still to send gets its own line when the big card is about something else.
+  const month = s.assignments.find(
+    (a) =>
+      a.kind === 'monthly' &&
+      a.open &&
+      a.id !== due?.id &&
+      (!a.submission || a.submission.status === 'needs_redo'),
+  )
   return (
     <div className="space-y-4">
       <header className="flex h-[48px] items-center justify-between">
@@ -20,7 +30,9 @@ export function StudentHome({ s }: { s: StStudentState }) {
       </header>
 
       <div>
-        <h1 className="text-[26px] font-bold leading-tight tracking-tight">Hi {s.me.first_name} 👋</h1>
+        <h1 className="text-[26px] font-bold leading-tight tracking-tight">
+          Hi {s.me.first_name} 👋
+        </h1>
         <p className="text-[15px] text-muted-foreground">
           {s.program_name} · {s.batch_name}
         </p>
@@ -29,9 +41,15 @@ export function StudentHome({ s }: { s: StStudentState }) {
       <section className="flex items-center gap-4 rounded-3xl bg-gradient-to-br from-tone-blue to-tone-violet p-4 text-white shadow-md">
         <Ring pct={p.success_pct} />
         <div className="min-w-0 space-y-1.5">
-          <p className="text-[18px] font-semibold leading-snug">{p.past === 0 ? 'Your first live is coming' : onTrack ? 'You are on track' : 'Let’s catch up'}</p>
+          <p className="text-[18px] font-semibold leading-snug">
+            {p.past === 0
+              ? 'Your first live is coming'
+              : onTrack
+                ? 'You are on track'
+                : 'Let’s catch up'}
+          </p>
           <p className="text-[14px] leading-snug text-white/85">
-            Rank {p.rank} of {p.of}
+            Rank {p.rank} of {p.of} · {p.points.toLocaleString('en-IN')} points
             {p.past > 0 && !onTrack ? ` · ${p.certificate_pct}% gets your certificate` : ''}
           </p>
           {p.streak >= 2 && (
@@ -45,8 +63,19 @@ export function StudentHome({ s }: { s: StStudentState }) {
       <div className="grid grid-cols-3 gap-2.5">
         <Tile value={`${p.attended}/${p.past}`} label="Attended" tone="text-tone-green" />
         <Tile value={`${p.stayed}/${p.attended}`} label="Stayed till end" tone="text-tone-teal" />
-        <Tile value={p.points.toLocaleString('en-IN')} label="Points" tone="text-tone-amber" />
+        {s.assignments.length > 0 ? (
+          <Tile
+            value={`${p.work_passed}/${p.work_due}`}
+            label="Assignments"
+            tone="text-tone-amber"
+          />
+        ) : (
+          <Tile value={p.points.toLocaleString('en-IN')} label="Points" tone="text-tone-amber" />
+        )}
       </div>
+
+      {due && <DueCard a={due} />}
+      {month && <MonthRow a={month} />}
 
       <Weeks missions={s.missions} />
 
@@ -61,8 +90,26 @@ function Ring({ pct }: { pct: number }) {
   return (
     <div className="relative size-[112px] shrink-0">
       <svg viewBox="0 0 112 112" className="size-full -rotate-90" aria-hidden>
-        <circle cx="56" cy="56" r={r} fill="none" stroke="currentColor" strokeOpacity={0.25} strokeWidth="10" />
-        <circle cx="56" cy="56" r={r} fill="none" stroke="currentColor" strokeWidth="10" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - Math.min(100, pct) / 100)} />
+        <circle
+          cx="56"
+          cy="56"
+          r={r}
+          fill="none"
+          stroke="currentColor"
+          strokeOpacity={0.25}
+          strokeWidth="10"
+        />
+        <circle
+          cx="56"
+          cy="56"
+          r={r}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="10"
+          strokeLinecap="round"
+          strokeDasharray={c}
+          strokeDashoffset={c * (1 - Math.min(100, pct) / 100)}
+        />
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
         <span className="text-[28px] font-bold leading-none">{pct}%</span>
@@ -105,8 +152,21 @@ function Weeks({ missions }: { missions: StStudentMission[] }) {
               className="flex min-h-[44px] flex-col items-center gap-1"
               aria-label={`Week ${m.number}: ${STATE_WORD[m.state]}`}
             >
-              <span className={cn('flex size-[40px] items-center justify-center rounded-full text-[14px]', DOT[m.state])}>
-                {m.state === 'done' ? <Check className="size-[18px]" /> : m.state === 'left' ? <Clock3 className="size-[18px]" /> : m.state === 'missed' ? <X className="size-[18px]" /> : m.number}
+              <span
+                className={cn(
+                  'flex size-[40px] items-center justify-center rounded-full text-[14px]',
+                  DOT[m.state],
+                )}
+              >
+                {m.state === 'done' ? (
+                  <Check className="size-[18px]" />
+                ) : m.state === 'left' ? (
+                  <Clock3 className="size-[18px]" />
+                ) : m.state === 'missed' ? (
+                  <X className="size-[18px]" />
+                ) : (
+                  m.number
+                )}
               </span>
               <span className="text-[12px] text-muted-foreground">W{m.number}</span>
             </Link>
@@ -141,10 +201,17 @@ function Legend({ dot, label, tone }: { dot: string; label: string; tone: string
 function NextLive({ m }: { m: StStudentMission }) {
   return (
     <section className="flex items-center gap-3 rounded-2xl border border-border bg-card p-4 shadow-sm">
-      <span className="flex size-[48px] shrink-0 items-center justify-center rounded-xl bg-tone-blue-soft text-tone-blue" aria-hidden>
+      <span
+        className="flex size-[48px] shrink-0 items-center justify-center rounded-xl bg-tone-blue-soft text-tone-blue"
+        aria-hidden
+      >
         <Video className="size-6" />
       </span>
-      <Link to="/success/app/missions/$n" params={{ n: String(m.number) }} className="min-w-0 flex-1">
+      <Link
+        to="/success/app/missions/$n"
+        params={{ n: String(m.number) }}
+        className="min-w-0 flex-1"
+      >
         <p className="text-[15px] font-semibold">Next live: {istWhen(m.live_at)}</p>
         <p className="text-[14px] leading-snug text-muted-foreground">
           Mission {m.number} · {m.title}
@@ -161,5 +228,28 @@ function NextLive({ m }: { m: StStudentMission }) {
         </a>
       )}
     </section>
+  )
+}
+
+/** "This month: a full mock wedding album · Due in 16 days". */
+function MonthRow({ a }: { a: StStudentAssignment }) {
+  return (
+    <Link
+      to="/success/app/work/$id"
+      params={{ id: a.id }}
+      className="flex min-h-[64px] items-center gap-3 rounded-2xl border border-border bg-card p-3.5 shadow-sm"
+    >
+      <span
+        className="flex size-[44px] shrink-0 items-center justify-center rounded-xl bg-tone-blue-soft text-tone-blue"
+        aria-hidden
+      >
+        <CalendarDays className="size-5" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[15px] font-semibold">This month: {a.title}</span>
+        <span className="block text-[13px] text-muted-foreground">{dueWords(a.due_at)}</span>
+      </span>
+      <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+    </Link>
   )
 }

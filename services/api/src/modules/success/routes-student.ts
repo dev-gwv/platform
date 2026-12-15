@@ -9,6 +9,7 @@ import { withService } from '../../lib/db'
 import { attempt } from '../../lib/attempt'
 import { newRawToken, sha256Hex } from '../../lib/auth-token'
 import { leaderInputs, leadersOf, loadBatch, studentStateOf, type LeaderInput } from './shared'
+import { studentWorkRoutes } from './routes-student-work'
 
 /**
  * The student app's API (0324), under /public/success. A student signs in
@@ -145,5 +146,7 @@ export const studentRouter = new Hono<AppEnv>()
         inputs = inputs.concat(leaderInputs(d, null, now).map((i) => ({ ...i, you: !!me && i.key === me })))
       }
     }
-    return c.json(stLeaders.parse(leadersOf(inputs, scope, data.batch.name, howPointsWork(data.settings, false))))
+    return c.json(stLeaders.parse(leadersOf(inputs, scope, data.batch.name, howPointsWork(data.settings, data.assignments.length > 0))))
   })
+
+  .route('/', studentWorkRoutes)

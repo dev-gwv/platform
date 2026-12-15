@@ -20,13 +20,22 @@ export function SettingsTab({ batch, programs }: { batch: StBatch; programs: Pro
     <div className="grid gap-5 xl:grid-cols-2">
       <BatchCard batch={batch} programs={programs} />
       <PointsCard batch={batch} />
+      <AssignmentsCard batch={batch} />
       <PaidListCard batch={batch} />
       <ProgramCard program={programs.find((p) => p.id === batch.program_id) ?? null} />
     </div>
   )
 }
 
-function Card({ title, children, className }: { title: string; children: React.ReactNode; className?: string }) {
+function Card({
+  title,
+  children,
+  className,
+}: {
+  title: string
+  children: React.ReactNode
+  className?: string
+}) {
   return (
     <section className={cn('rounded-2xl border border-border bg-card p-5 shadow-sm', className)}>
       <h2 className="mb-3 text-lg font-semibold">{title}</h2>
@@ -37,14 +46,27 @@ function Card({ title, children, className }: { title: string; children: React.R
 
 const saved = (what: string) => ({
   onSuccess: () => toast.success(`${what} saved.`),
-  onError: (e: unknown) => toast.error(e instanceof ApiError ? e.message : `We could not save the ${what.toLowerCase()}.`),
+  onError: (e: unknown) =>
+    toast.error(e instanceof ApiError ? e.message : `We could not save the ${what.toLowerCase()}.`),
 })
 
 function BatchCard({ batch, programs }: { batch: StBatch; programs: Program[] }) {
   const save = useUpdateBatch()
-  const [f, setF] = useState({ name: batch.name, program_id: batch.program_id, starts_on: batch.starts_on ?? '', mission_count: String(batch.mission_count), status: batch.status })
+  const [f, setF] = useState({
+    name: batch.name,
+    program_id: batch.program_id,
+    starts_on: batch.starts_on ?? '',
+    mission_count: String(batch.mission_count),
+    status: batch.status,
+  })
   useEffect(() => {
-    setF({ name: batch.name, program_id: batch.program_id, starts_on: batch.starts_on ?? '', mission_count: String(batch.mission_count), status: batch.status })
+    setF({
+      name: batch.name,
+      program_id: batch.program_id,
+      starts_on: batch.starts_on ?? '',
+      mission_count: String(batch.mission_count),
+      status: batch.status,
+    })
   }, [batch])
   return (
     <Card title="Batch">
@@ -62,10 +84,18 @@ function BatchCard({ batch, programs }: { batch: StBatch; programs: Program[] })
           </Select>
         </Field>
         <Field label="Starts on">
-          <Input type="date" value={f.starts_on} onChange={(e) => setF({ ...f, starts_on: e.target.value })} />
+          <Input
+            type="date"
+            value={f.starts_on}
+            onChange={(e) => setF({ ...f, starts_on: e.target.value })}
+          />
         </Field>
         <Field label="Missions">
-          <Input inputMode="numeric" value={f.mission_count} onChange={(e) => setF({ ...f, mission_count: e.target.value })} />
+          <Input
+            inputMode="numeric"
+            value={f.mission_count}
+            onChange={(e) => setF({ ...f, mission_count: e.target.value })}
+          />
         </Field>
       </div>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
@@ -84,7 +114,14 @@ function BatchCard({ batch, programs }: { batch: StBatch; programs: Program[] })
           disabled={save.isPending || !f.name.trim()}
           onClick={() =>
             save.mutate(
-              { id: batch.id, name: f.name.trim(), program_id: f.program_id, starts_on: f.starts_on || null, mission_count: Number(f.mission_count) || 12, status: f.status },
+              {
+                id: batch.id,
+                name: f.name.trim(),
+                program_id: f.program_id,
+                starts_on: f.starts_on || null,
+                mission_count: Number(f.mission_count) || 12,
+                status: f.status,
+              },
               saved('Batch'),
             )
           }
@@ -92,7 +129,9 @@ function BatchCard({ batch, programs }: { batch: StBatch; programs: Program[] })
           Save
         </Button>
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">Students can sign in to a running batch only.</p>
+      <p className="mt-2 text-xs text-muted-foreground">
+        Students can sign in to a running batch only.
+      </p>
     </Card>
   )
 }
@@ -117,7 +156,8 @@ function PointsCard({ batch }: { batch: StBatch }) {
   useEffect(() => {
     setF(make(batch.settings))
   }, [batch.settings])
-  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }))
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) =>
+    setF((p) => ({ ...p, [k]: e.target.value }))
   return (
     <Card title="Points and rules">
       <div className="grid gap-3 sm:grid-cols-3">
@@ -142,7 +182,8 @@ function PointsCard({ batch }: { batch: StBatch }) {
       </div>
       <div className="mt-3 flex items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          Stayed till the end = there for {f.min_pct}% of the live and still there {f.last_min} minutes before it ended.
+          Stayed till the end = there for {f.min_pct}% of the live and still there {f.last_min}{' '}
+          minutes before it ended.
         </p>
         <Button
           disabled={save.isPending}
@@ -152,8 +193,16 @@ function PointsCard({ batch }: { batch: StBatch }) {
                 id: batch.id,
                 settings: {
                   ...s,
-                  points: { ...s.points, live: num(f.live, 0, 10000, 300), till_end: num(f.till_end, 0, 10000, 100), streak_bonus: num(f.streak_bonus, 0, 10000, 0) },
-                  stayed: { min_pct: num(f.min_pct, 1, 100, 80), last_min: num(f.last_min, 0, 120, 10) },
+                  points: {
+                    ...s.points,
+                    live: num(f.live, 0, 10000, 300),
+                    till_end: num(f.till_end, 0, 10000, 100),
+                    streak_bonus: num(f.streak_bonus, 0, 10000, 0),
+                  },
+                  stayed: {
+                    min_pct: num(f.min_pct, 1, 100, 80),
+                    last_min: num(f.last_min, 0, 120, 10),
+                  },
                   certificate_pct: num(f.certificate_pct, 1, 100, 80),
                 },
               },
@@ -191,7 +240,12 @@ function PaidListCard({ batch }: { batch: StBatch }) {
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-[280px] flex-1">
           <Field label="Sheet link, shared as “Anyone with the link can view”">
-            <Input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://docs.google.com/spreadsheets/d/…" className={!url ? 'border-tone-amber' : 'border-tone-green/50'} />
+            <Input
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="https://docs.google.com/spreadsheets/d/…"
+              className={!url ? 'border-tone-amber' : 'border-tone-green/50'}
+            />
           </Field>
         </div>
         <Button
@@ -202,7 +256,8 @@ function PaidListCard({ batch }: { batch: StBatch }) {
               { batchId: batch.id, url: url.trim() },
               {
                 onSuccess: (r) => setMap((m) => m ?? r.guess),
-                onError: (e) => toast.error(e instanceof ApiError ? e.message : 'The sheet could not be read.'),
+                onError: (e) =>
+                  toast.error(e instanceof ApiError ? e.message : 'The sheet could not be read.'),
               },
             )
           }
@@ -215,8 +270,15 @@ function PaidListCard({ batch }: { batch: StBatch }) {
           <div className="grid gap-3 sm:grid-cols-4">
             {COLS.map((c) => (
               <Field key={c.key} label={`${c.label} column`}>
-                <Select value={String(map[c.key])} onChange={(e) => setMap({ ...map, [c.key]: Number(e.target.value) })}>
-                  {c.key !== 'phone' && <option value="-1">{c.key === 'paid' ? 'None: everyone listed paid' : 'None'}</option>}
+                <Select
+                  value={String(map[c.key])}
+                  onChange={(e) => setMap({ ...map, [c.key]: Number(e.target.value) })}
+                >
+                  {c.key !== 'phone' && (
+                    <option value="-1">
+                      {c.key === 'paid' ? 'None: everyone listed paid' : 'None'}
+                    </option>
+                  )}
                   {header.map((h, i) => (
                     <option key={i} value={i}>
                       {h || `Column ${i + 1}`}
@@ -242,7 +304,7 @@ function PaidListCard({ batch }: { batch: StBatch }) {
                   <tr key={i} className="border-b border-border last:border-b-0">
                     {COLS.map((c) => (
                       <td key={c.key} className="px-3 py-1.5">
-                        {map[c.key] >= 0 ? r[map[c.key]] ?? '' : '—'}
+                        {map[c.key] >= 0 ? (r[map[c.key]] ?? '') : '—'}
                       </td>
                     ))}
                   </tr>
@@ -253,8 +315,16 @@ function PaidListCard({ batch }: { batch: StBatch }) {
         </div>
       )}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-        <p className={cn('text-sm', batch.paid_sync_error ? 'text-tone-rose' : 'text-muted-foreground')}>
-          {batch.paid_sync_error ?? (batch.paid_synced_at ? `Synced ${ago(batch.paid_synced_at)}. Syncs every hour by itself.` : 'Read the sheet, check the columns, then Save.')}
+        <p
+          className={cn(
+            'text-sm',
+            batch.paid_sync_error ? 'text-tone-rose' : 'text-muted-foreground',
+          )}
+        >
+          {batch.paid_sync_error ??
+            (batch.paid_synced_at
+              ? `Synced ${ago(batch.paid_synced_at)}. Syncs every hour by itself.`
+              : 'Read the sheet, check the columns, then Save.')}
         </p>
         <div className="flex gap-2">
           <Button
@@ -263,13 +333,27 @@ function PaidListCard({ batch }: { batch: StBatch }) {
             onClick={() =>
               sync.mutate(batch.id, {
                 onSuccess: (r) => (r.ok ? toast.success(r.message) : toast.error(r.message)),
-                onError: (e) => toast.error(e instanceof ApiError ? e.message : 'The sheet could not be read.'),
+                onError: (e) =>
+                  toast.error(e instanceof ApiError ? e.message : 'The sheet could not be read.'),
               })
             }
           >
-            <RefreshCw className={cn(sync.isPending && 'animate-spin')} aria-hidden /> Sync paid list
+            <RefreshCw className={cn(sync.isPending && 'animate-spin')} aria-hidden /> Sync paid
+            list
           </Button>
-          <Button disabled={save.isPending} onClick={() => save.mutate({ id: batch.id, paid_sheet_url: url.trim() || null, paid_sheet_map: url.trim() ? map : null }, saved('Paid list'))}>
+          <Button
+            disabled={save.isPending}
+            onClick={() =>
+              save.mutate(
+                {
+                  id: batch.id,
+                  paid_sheet_url: url.trim() || null,
+                  paid_sheet_map: url.trim() ? map : null,
+                },
+                saved('Paid list'),
+              )
+            }
+          >
             Save
           </Button>
         </div>
@@ -292,14 +376,101 @@ function ProgramCard({ program }: { program: Program | null }) {
           <Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
         </Field>
         <Field label="Student app title">
-          <Input value={f.app_title} onChange={(e) => setF({ ...f, app_title: e.target.value })} placeholder="IPC Success Tracker" />
+          <Input
+            value={f.app_title}
+            onChange={(e) => setF({ ...f, app_title: e.target.value })}
+            placeholder="IPC Success Tracker"
+          />
         </Field>
       </div>
       <div className="mt-3 flex items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          Students sign in at <span className="font-medium text-foreground">{window.location.origin}/success</span>
+          Students sign in at{' '}
+          <span className="font-medium text-foreground">{window.location.origin}/success</span>
         </p>
-        <Button disabled={save.isPending || !f.name.trim() || !f.app_title.trim()} onClick={() => save.mutate({ id: program.id, name: f.name.trim(), app_title: f.app_title.trim() }, saved('Program'))}>
+        <Button
+          disabled={save.isPending || !f.name.trim() || !f.app_title.trim()}
+          onClick={() =>
+            save.mutate(
+              { id: program.id, name: f.name.trim(), app_title: f.app_title.trim() },
+              saved('Program'),
+            )
+          }
+        >
+          Save
+        </Button>
+      </div>
+    </Card>
+  )
+}
+
+/** When a weekly assignment is due, and where a stuck student writes (0326). */
+function AssignmentsCard({ batch }: { batch: StBatch }) {
+  const save = useUpdateBatch()
+  const s = batch.settings
+  const [days, setDays] = useState(String(s.deadline_days))
+  const [email, setEmail] = useState(s.help_email ?? '')
+  useEffect(() => {
+    setDays(String(batch.settings.deadline_days))
+    setEmail(batch.settings.help_email ?? '')
+  }, [batch.settings])
+  const n = num(days, 0, 60, 4)
+  const preset = ['3', '4', '5'].includes(days) ? (days as '3' | '4' | '5') : 'other'
+  return (
+    <Card title="Assignments">
+      <div className="space-y-3">
+        <div className="space-y-1">
+          <p className="text-sm font-medium">Deadline after the live</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmented
+              label="Deadline days"
+              value={preset}
+              onChange={(v) => setDays(v === 'other' ? (preset === 'other' ? days : '7') : v)}
+              options={[
+                { value: '3', label: '3 days' },
+                { value: '4', label: '4 days' },
+                { value: '5', label: '5 days' },
+                { value: 'other', label: 'Other' },
+              ]}
+            />
+            {preset === 'other' && (
+              <Input
+                inputMode="numeric"
+                value={days}
+                onChange={(e) => setDays(e.target.value)}
+                className="w-20"
+                aria-label="Days after the live"
+              />
+            )}
+          </div>
+          <p className="text-sm text-muted-foreground">
+            A live on Saturday is due{' '}
+            {n === 0 ? 'that night' : `${n} day${n === 1 ? '' : 's'} later`}, at 11:59 pm India
+            time. An assignment can still have its own date.
+          </p>
+        </div>
+        <Field label="Help email for students">
+          <Input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="help@yourstudio.in"
+          />
+        </Field>
+      </div>
+      <div className="mt-3 flex justify-end">
+        <Button
+          disabled={save.isPending}
+          onClick={() =>
+            save.mutate(
+              {
+                id: batch.id,
+                settings: { ...s, deadline_days: n, help_email: email.trim() || null },
+              },
+              saved('Assignment settings'),
+            )
+          }
+        >
           Save
         </Button>
       </div>

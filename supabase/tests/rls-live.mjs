@@ -4574,6 +4574,107 @@ if (listed) {
     { joined: joined.status, list: empList.status, write: empWrite.status },
   )
 
+  // ── 0326: assignments, a student's send, and the "To check" queue ──
+  {
+    const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), (ch) => ch.charCodeAt(0))
+    const sendWork = async (id, token, { photos = 2, links = ['https://youtu.be/AbCdEf12345'], note = 'My three portraits' } = {}) => {
+      const form = new FormData()
+      for (let i = 0; i < photos; i++) form.append('photos', new Blob([png], { type: 'image/png' }), `p${i}.png`)
+      for (const l of links) form.append('links', l)
+      if (note) form.append('note', note)
+      const res = await fetch(`${API}/public/success/assignments/${id}/submit`, {
+        method: 'POST',
+        headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), 'X-Forwarded-For': ip },
+        body: form,
+      })
+      return { status: res.status, json: await res.json().catch(() => ({})) }
+    }
+    const made = await api(`/success/batches/${bid}/assignments`, {
+      token: aToken,
+      method: 'POST',
+      body: { kind: 'weekly', mission_id: m1.id, title: 'Three one-flash portraits', photos_min: 2, photos_max: 3, link_rule: 'optional', text_rule: 'optional', criteria: ['3 portraits, all indoors'] },
+    })
+    const monthly = await api(`/success/batches/${bid}/assignments`, {
+      token: aToken,
+      method: 'POST',
+      body: { kind: 'monthly', title: 'Mock album', photos_min: 0, photos_max: 0, link_rule: 'required', text_rule: 'none', due_at: new Date(Date.now() + 20 * 86400000).toISOString() },
+    })
+    const twice = await api(`/success/batches/${bid}/assignments`, { token: aToken, method: 'POST', body: { kind: 'weekly', mission_id: m1.id, title: 'Again', photos_max: 1 } })
+    const bMake = await api(`/success/batches/${bid}/assignments`, { token: bToken, method: 'POST', body: { kind: 'monthly', title: 'x', photos_max: 1, due_at: new Date().toISOString() } })
+    const edited = await api(`/success/assignments/${made.json.id}`, {
+      token: aToken,
+      method: 'PATCH',
+      body: { kind: 'weekly', mission_id: m1.id, title: 'Three one-flash portraits', photos_min: 2, photos_max: 3, link_rule: 'optional', text_rule: 'optional', criteria: ['3 portraits, all indoors', 'One light source'] },
+    })
+    check(
+      'success 0326: the owner adds a weekly and a monthly assignment and edits it; one a mission; another studio cannot add to the batch',
+      made.status === 201 && monthly.status === 201 && twice.status === 409 && bMake.status === 404 && edited.status === 200 && edited.json.criteria.length === 2 &&
+        typeof made.json.due_at === 'string',
+      { monthly: monthly.status, twice: twice.status, bMake: bMake.status, edited: edited.status, made: made.status },
+    )
+
+    const noToken = await sendWork(made.json.id, null)
+    const tooFew = await sendWork(made.json.id, sToken, { photos: 1 })
+    const badLink = await sendWork(made.json.id, sToken, { links: ['https://example.com/v.mp4'] })
+    const sent = await sendWork(made.json.id, sToken)
+    const again = await sendWork(made.json.id, sToken, { photos: 3, note: 'Better light this time' })
+    const linkOnly = await sendWork(monthly.json.id, sToken, { photos: 0, links: ['https://drive.google.com/file/d/1abcDEF/view'], note: null })
+    const me = await api('/public/success/me', { token: sToken })
+    const mine = me.json.assignments?.find((a) => a.id === made.json.id)
+    check(
+      'success 0326: a student sends photos and a link (no AI key: it waits for a mentor), sends again, and the rules hold',
+      noToken.status === 401 && tooFew.status === 422 && badLink.status === 422 && sent.status === 201 && sent.json.status === 'needs_review' &&
+        again.status === 201 && linkOnly.status === 201 && mine?.submission?.attempts === 2 && mine.submission.files.length === 3 &&
+        mine.submission.status === 'needs_review' && mine.submission.note === 'Better light this time',
+      { noToken: noToken.status, tooFew: tooFew.json, badLink: badLink.status, sent: sent.json, again: again.status, linkOnly: linkOnly.json, mine: mine?.submission },
+    )
+
+    const photo = await fetch(`${API}/public/success/files/${mine?.submission?.files?.[0]?.id}`, { headers: { Authorization: `Bearer ${sToken}` } })
+    const rSign = await api('/public/success/sign-in', { ip, method: 'POST', body: { phone: rohan } })
+    const rMe = await api('/public/success/me', { token: rSign.json.token })
+    const rPhoto = await fetch(`${API}/public/success/files/${mine?.submission?.files?.[0]?.id}`, { headers: { Authorization: `Bearer ${rSign.json.token}` } })
+    const rSeen = JSON.stringify(rMe.json)
+    check(
+      'success 0326: a student sees their own photos and sends only -- never another student’s',
+      photo.status === 200 && (photo.headers.get('content-type') ?? '').startsWith('image/png') && rSign.status === 200 && rMe.status === 200 &&
+        rMe.json.assignments.every((a) => a.submission === null) && !rSeen.includes('Better light') && rPhoto.status === 404,
+      { photo: photo.status, rSign: rSign.status, rPhoto: rPhoto.status },
+    )
+
+    const queue = await api(`/success/batches/${bid}/submissions`, { token: aToken })
+    const item = queue.json.find?.((x) => x.assignment_id === made.json.id)
+    const adminPhoto = await fetch(`${API}/success/files/${item?.files?.[0]?.id}`, { headers: { Authorization: `Bearer ${aToken}` } })
+    const bQueue = await api(`/success/batches/${bid}/submissions`, { token: bToken })
+    const bReview = await api(`/success/submissions/${item?.id}/review`, { token: bToken, method: 'POST', body: { decision: 'pass' } })
+    const bPhoto = await fetch(`${API}/success/files/${item?.files?.[0]?.id}`, { headers: { Authorization: `Bearer ${bToken}` } })
+    const empQueue = await api(`/success/batches/${bid}/submissions`, { token: joined.json.access_token })
+    const empReview = await api(`/success/submissions/${item?.id}/review`, { token: joined.json.access_token, method: 'POST', body: { decision: 'pass' } })
+    check(
+      'success 0326: the queue is the studio’s own -- another studio and staff without the module are refused',
+      queue.status === 200 && queue.json.length === 2 && item?.member_name === 'Priya Shah' && item.ai_error?.includes('No AI key') && adminPhoto.status === 200 &&
+        bQueue.status === 404 && bReview.status === 404 && bPhoto.status === 404 && empQueue.status === 403 && empReview.status === 403,
+      { queue: queue.status, n: queue.json.length, item: item?.member_name, admin: adminPhoto.status, bQueue: bQueue.status, bReview: bReview.status, bPhoto: bPhoto.status, emp: [empQueue.status, empReview.status] },
+    )
+
+    const noNote = await api(`/success/submissions/${item?.id}/review`, { token: aToken, method: 'POST', body: { decision: 'redo' } })
+    const redo = await api(`/success/submissions/${item?.id}/review`, { token: aToken, method: 'POST', body: { decision: 'redo', note: 'Show the shadow side' } })
+    const afterRedo = (await api('/public/success/me', { token: sToken })).json.assignments.find((a) => a.id === made.json.id)
+    const resent = await sendWork(made.json.id, sToken)
+    const pass1 = await api(`/success/submissions/${item?.id}/review`, { token: aToken, method: 'POST', body: { decision: 'pass', score: 9 } })
+    const final = (await api('/public/success/me', { token: sToken })).json
+    const done = final.assignments.find((a) => a.id === made.json.id)
+    const locked = await sendWork(made.json.id, sToken)
+    const ov = await api(`/success/batches/${bid}/overview`, { token: aToken })
+    check(
+      'success 0326: a mentor asks for a redo, then passes it; the student sees "Mentor <name> confirmed" and earns the points; a pass is final',
+      noNote.status === 422 && redo.status === 200 && afterRedo?.submission?.status === 'needs_redo' && afterRedo.submission.review_note === 'Show the shadow side' &&
+        resent.status === 201 && pass1.status === 200 && done?.submission?.status === 'passed' && done.submission.ai_score === 9 &&
+        typeof done.submission.reviewed_by_name === 'string' && final.progress.work_passed === 1 && locked.status === 409 &&
+        ov.json.to_check === 1 && ov.json.missions[0].work.passed === 1 && ov.json.monthly.length === 1,
+      { noNote: noNote.status, redo: redo.status, afterRedo: afterRedo?.submission?.status, resent: resent.status, pass: pass1.status, done: done?.submission, progress: final.progress, locked: locked.status, ov: ov.json.to_check },
+    )
+  }
+
   const out = await api('/public/success/sign-out', { token: sToken, method: 'POST' })
   const after = await api('/public/success/me', { token: sToken })
   check('success: signing out stops the token at once', out.status === 200 && after.status === 401, { out: out.status, after: after.status })

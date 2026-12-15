@@ -5,6 +5,7 @@ import { requireModule } from '../../middleware/permissions'
 import { batchesRoutes } from './routes-batches'
 import { membersRoutes } from './routes-members'
 import { missionsRoutes } from './routes-missions'
+import { assignmentsRoutes } from './routes-assignments'
 
 /**
  * The Success Tracker for the studio (0324), at /success: programs, batches,
@@ -18,5 +19,6 @@ export const successRouter = new Hono<AppEnv>()
   .route('/', batchesRoutes)
   .route('/', missionsRoutes)
   .route('/', membersRoutes)
+  .route('/', assignmentsRoutes)
 
 export { studentRouter as publicSuccessRouter } from './routes-student'

@@ -68,9 +68,13 @@ export function rememberAppTitle(title: string): void {
 
 /** When storage is blocked, the token still lives for this tab. */
 let memoryToken: string | null = null
-const currentToken = () => studentToken() ?? memoryToken
+export const currentToken = (): string | null => studentToken() ?? memoryToken
 
-async function studentCall<T extends z.ZodTypeAny>(path: string, schema: T, init: { method?: string; body?: unknown } = {}): Promise<z.infer<T>> {
+async function studentCall<T extends z.ZodTypeAny>(
+  path: string,
+  schema: T,
+  init: { method?: string; body?: unknown } = {},
+): Promise<z.infer<T>> {
   const token = currentToken()
   let res: Response
   try {
@@ -88,17 +92,25 @@ async function studentCall<T extends z.ZodTypeAny>(path: string, schema: T, init
   }
   const json: unknown = await res.json().catch(() => ({}))
   if (!res.ok) {
-    const msg = typeof json === 'object' && json && 'error' in json ? String((json as { error: unknown }).error) : 'Something went wrong.'
+    const msg =
+      typeof json === 'object' && json && 'error' in json
+        ? String((json as { error: unknown }).error)
+        : 'Something went wrong.'
     throw new ApiError(res.status, msg)
   }
   return schema.parse(json)
 }
 
 export const studentSignIn = (phone: string, batchId?: string) =>
-  studentCall('/sign-in', stSignInResponse, { method: 'POST', body: { phone, batch_id: batchId ?? null } })
+  studentCall('/sign-in', stSignInResponse, {
+    method: 'POST',
+    body: { phone, batch_id: batchId ?? null },
+  })
 
 export async function studentSignOut(): Promise<void> {
-  await studentCall('/sign-out', z.object({ ok: z.boolean() }), { method: 'POST' }).catch(() => undefined)
+  await studentCall('/sign-out', z.object({ ok: z.boolean() }), { method: 'POST' }).catch(
+    () => undefined,
+  )
   setStudentToken(null)
 }
 
@@ -113,6 +125,9 @@ export function useStudentState() {
     queryKey: studentKeys.me,
     queryFn: () => studentCall('/me', stStudentState),
     enabled: !!currentToken(),
+    // While the AI is checking a send, look again every few seconds.
+    refetchInterval: (q) =>
+      q.state.data?.assignments.some((a) => a.submission?.status === 'ai_checking') ? 4000 : false,
     retry: (n, e) => !(e instanceof ApiError && e.status === 401) && n < 2,
   })
 }
@@ -140,63 +155,153 @@ export const adminKeys = {
   attendance: (id: string) => ['success-admin', 'attendance', id] as const,
 }
 
-export const useBatches = () => useQuery({ queryKey: adminKeys.batches, queryFn: () => callApi('/success/batches', { responseSchema: stBatchList }) })
+export const useBatches = () =>
+  useQuery({
+    queryKey: adminKeys.batches,
+    queryFn: () => callApi('/success/batches', { responseSchema: stBatchList }),
+  })
 
 export const useOverview = (id: string | null) =>
-  useQuery({ queryKey: adminKeys.overview(id ?? ''), enabled: !!id, queryFn: () => callApi(`/success/batches/${id}/overview`, { responseSchema: stOverview }) })
+  useQuery({
+    queryKey: adminKeys.overview(id ?? ''),
+    enabled: !!id,
+    queryFn: () => callApi(`/success/batches/${id}/overview`, { responseSchema: stOverview }),
+  })
 
 export const useMissions = (id: string | null) =>
-  useQuery({ queryKey: adminKeys.missions(id ?? ''), enabled: !!id, queryFn: () => callApi(`/success/batches/${id}/missions`, { responseSchema: stMission.array() }) })
+  useQuery({
+    queryKey: adminKeys.missions(id ?? ''),
+    enabled: !!id,
+    queryFn: () =>
+      callApi(`/success/batches/${id}/missions`, { responseSchema: stMission.array() }),
+  })
 
 export const useMembers = (id: string | null) =>
-  useQuery({ queryKey: adminKeys.members(id ?? ''), enabled: !!id, queryFn: () => callApi(`/success/batches/${id}/members`, { responseSchema: stMember.array() }) })
+  useQuery({
+    queryKey: adminKeys.members(id ?? ''),
+    enabled: !!id,
+    queryFn: () => callApi(`/success/batches/${id}/members`, { responseSchema: stMember.array() }),
+  })
 
 export const useAttendance = (missionId: string | null) =>
   useQuery({
     queryKey: adminKeys.attendance(missionId ?? ''),
     enabled: !!missionId,
-    queryFn: () => callApi(`/success/missions/${missionId}/attendance`, { responseSchema: stAttendanceView }),
+    queryFn: () =>
+      callApi(`/success/missions/${missionId}/attendance`, { responseSchema: stAttendanceView }),
   })
 
 /** A write that refreshes everything the tracker shows. */
-function useWrite<TBody, TOut extends z.ZodTypeAny>(method: 'POST' | 'PATCH' | 'DELETE', path: (v: TBody) => string, schema: TOut, body?: (v: TBody) => unknown) {
+function useWrite<TBody, TOut extends z.ZodTypeAny>(
+  method: 'POST' | 'PATCH' | 'DELETE',
+  path: (v: TBody) => string,
+  schema: TOut,
+  body?: (v: TBody) => unknown,
+) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (v: TBody) => callApi(path(v), { method, body: body ? body(v) : undefined, responseSchema: schema }),
+    mutationFn: (v: TBody) =>
+      callApi(path(v), { method, body: body ? body(v) : undefined, responseSchema: schema }),
     onSuccess: () => qc.invalidateQueries({ queryKey: adminKeys.all }),
   })
 }
 
-export const useCreateProgram = () => useWrite('POST', () => '/success/programs', stProgram, (v: { name: string; app_title?: string }) => v)
+export const useCreateProgram = () =>
+  useWrite(
+    'POST',
+    () => '/success/programs',
+    stProgram,
+    (v: { name: string; app_title?: string }) => v,
+  )
 export const useUpdateProgram = () =>
-  useWrite('PATCH', (v: { id: string; name?: string; app_title?: string }) => `/success/programs/${v.id}`, stProgram, ({ id: _id, ...v }) => v)
-export const useCreateBatch = () => useWrite('POST', () => '/success/batches', created, (v: Record<string, unknown>) => v)
+  useWrite(
+    'PATCH',
+    (v: { id: string; name?: string; app_title?: string }) => `/success/programs/${v.id}`,
+    stProgram,
+    ({ id: _id, ...v }) => v,
+  )
+export const useCreateBatch = () =>
+  useWrite(
+    'POST',
+    () => '/success/batches',
+    created,
+    (v: Record<string, unknown>) => v,
+  )
 export const useUpdateBatch = () =>
-  useWrite('PATCH', (v: { id: string } & Record<string, unknown>) => `/success/batches/${v.id}`, ok, ({ id: _id, ...v }) => v)
+  useWrite(
+    'PATCH',
+    (v: { id: string } & Record<string, unknown>) => `/success/batches/${v.id}`,
+    ok,
+    ({ id: _id, ...v }) => v,
+  )
 export const useCreateMission = () =>
-  useWrite('POST', (v: { batchId: string } & Record<string, unknown>) => `/success/batches/${v.batchId}/missions`, stMission, ({ batchId: _b, ...v }) => v)
+  useWrite(
+    'POST',
+    (v: { batchId: string } & Record<string, unknown>) => `/success/batches/${v.batchId}/missions`,
+    stMission,
+    ({ batchId: _b, ...v }) => v,
+  )
 export const useEditMission = () =>
-  useWrite('PATCH', (v: { id: string } & Record<string, unknown>) => `/success/missions/${v.id}`, stMission, ({ id: _id, ...v }) => v)
-export const useDeleteMission = () => useWrite('DELETE', (id: string) => `/success/missions/${id}`, ok)
+  useWrite(
+    'PATCH',
+    (v: { id: string } & Record<string, unknown>) => `/success/missions/${v.id}`,
+    stMission,
+    ({ id: _id, ...v }) => v,
+  )
+export const useDeleteMission = () =>
+  useWrite('DELETE', (id: string) => `/success/missions/${id}`, ok)
 export const useAddMember = () =>
-  useWrite('POST', (v: { batchId: string } & Record<string, unknown>) => `/success/batches/${v.batchId}/members`, created, ({ batchId: _b, ...v }) => v)
+  useWrite(
+    'POST',
+    (v: { batchId: string } & Record<string, unknown>) => `/success/batches/${v.batchId}/members`,
+    created,
+    ({ batchId: _b, ...v }) => v,
+  )
 export const useEditMember = () =>
-  useWrite('PATCH', (v: { id: string } & Record<string, unknown>) => `/success/members/${v.id}`, ok, ({ id: _id, ...v }) => v)
+  useWrite(
+    'PATCH',
+    (v: { id: string } & Record<string, unknown>) => `/success/members/${v.id}`,
+    ok,
+    ({ id: _id, ...v }) => v,
+  )
 export const useImportMembers = () =>
-  useWrite('POST', (v: { batchId: string; text: string }) => `/success/batches/${v.batchId}/members/import`, stImportResult, (v) => ({ text: v.text }))
+  useWrite(
+    'POST',
+    (v: { batchId: string; text: string }) => `/success/batches/${v.batchId}/members/import`,
+    stImportResult,
+    (v) => ({ text: v.text }),
+  )
 export const useLinkAttendance = () =>
-  useWrite('PATCH', (v: { id: string; member_id: string | null; ignore?: boolean }) => `/success/attendance/${v.id}`, ok, (v) => ({ member_id: v.member_id, ignore: !!v.ignore }))
-export const useZoomSync = () => useWrite('POST', (id: string) => `/success/missions/${id}/zoom-sync`, stSyncResult)
-export const useSheetSync = () => useWrite('POST', (id: string) => `/success/batches/${id}/sheet/sync`, stSyncResult)
+  useWrite(
+    'PATCH',
+    (v: { id: string; member_id: string | null; ignore?: boolean }) =>
+      `/success/attendance/${v.id}`,
+    ok,
+    (v) => ({ member_id: v.member_id, ignore: !!v.ignore }),
+  )
+export const useZoomSync = () =>
+  useWrite('POST', (id: string) => `/success/missions/${id}/zoom-sync`, stSyncResult)
+export const useSheetSync = () =>
+  useWrite('POST', (id: string) => `/success/batches/${id}/sheet/sync`, stSyncResult)
 export const useSheetPreview = () =>
   useMutation({
     mutationFn: (v: { batchId: string; url: string }) =>
-      callApi(`/success/batches/${v.batchId}/sheet/preview`, { method: 'POST', body: { url: v.url }, responseSchema: stSheetPreview }),
+      callApi(`/success/batches/${v.batchId}/sheet/preview`, {
+        method: 'POST',
+        body: { url: v.url },
+        responseSchema: stSheetPreview,
+      }),
   })
 export function useAttendanceCsv() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (v: { missionId: string; csv: string; offset_min: number; links: Record<string, string | null>; save: boolean }) =>
+    mutationFn: (v: {
+      missionId: string
+      csv: string
+      offset_min: number
+      links: Record<string, string | null>
+      save: boolean
+    }) =>
       callApi(`/success/missions/${v.missionId}/attendance/csv`, {
         method: 'POST',
         body: { csv: v.csv, offset_min: v.offset_min, links: v.links, save: v.save },

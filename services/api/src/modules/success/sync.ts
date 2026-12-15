@@ -20,6 +20,7 @@ import { withService } from '../../lib/db'
 import { describeError, log } from '../../lib/log'
 import { publishedCsvUrl, sheetRef } from '../../lib/diamond-sheet'
 import { loadBatch, type BatchData, type MissionRow } from './shared'
+import { rerunStaleChecks } from './ai-check'
 import { zoomClient, zoomConfigured } from './zoom'
 
 /**
@@ -223,7 +224,7 @@ export async function syncPaidList(env: Env, batchId: string, fetchImpl?: Fetch)
  * every mission whose live ended 30+ minutes ago and has not been synced from
  * Zoom, for 14 days after it ran.
  */
-export async function runSuccessSync(env: Env, fetchImpl?: Fetch): Promise<{ sheets: number; missions: number; pruned: number }> {
+export async function runSuccessSync(env: Env, fetchImpl?: Fetch): Promise<{ sheets: number; missions: number; pruned: number; rechecked: number }> {
   const due = await withService(env, async (sql) => {
     const batches = await sql<{ id: string }[]>`
       select id from st_batches
@@ -246,5 +247,7 @@ export async function runSuccessSync(env: Env, fetchImpl?: Fetch): Promise<{ she
   let missions = 0
   for (const b of due.batches) if ((await syncPaidList(env, b.id, fetchImpl)).ok) sheets++
   for (const m of due.missions) if ((await syncMissionFromZoom(env, m.id, fetchImpl)).ok) missions++
-  return { sheets, missions, pruned: due.pruned }
+  // An AI check that died with the process (0326) runs again.
+  const rechecked = await rerunStaleChecks(env)
+  return { sheets, missions, pruned: due.pruned, rechecked }
 }

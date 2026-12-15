@@ -1,88 +1,201 @@
 import { useEffect, useState } from 'react'
-import { Pencil, Users } from 'lucide-react'
+import { ClipboardCheck, Pencil, Plus, Users } from 'lucide-react'
 import { toast } from 'sonner'
-import type { StBatch, StMission } from '@ipc/contracts'
+import type { StAssignment, StBatch, StMission } from '@ipc/contracts'
 import { ApiError } from '@/shared/api/client'
 import { Button } from '@/shared/ui/button'
 import { Dialog, DialogContent, DialogFooter } from '@/shared/ui/dialog'
 import { Input, Label } from '@/shared/ui/input'
 import { ErrorState } from '@/shared/ui/states'
 import { SkeletonCards } from '@/shared/ui/skeleton'
+import { cn } from '@/shared/ui/cn'
 import { useCreateMission, useDeleteMission, useEditMission, useOverview } from '../api'
 import { istDay, istInstant, istParts, istTime, minutesText } from '../format'
 import { AttendanceDialog } from './AttendanceDialog'
+import { AssignmentDialog } from './AssignmentDialog'
+import { DeadlineChip, SentChip } from './work-chips'
+import { useAssignments } from '../api-work'
 
 /** Every mission of the batch, each with Edit and its attendance (0324). */
 export function MissionsTab({ batch }: { batch: StBatch }) {
   const q = useOverview(batch.id)
   const [editing, setEditing] = useState<StMission | null>(null)
   const [attendance, setAttendance] = useState<StMission | null>(null)
+  const [work, setWork] = useState<{
+    mission: StMission | null
+    assignment: StAssignment | null
+    kind: 'weekly' | 'monthly'
+  } | null>(null)
+  const assignments = useAssignments(batch.id).data ?? []
   if (q.isPending) return <SkeletonCards count={3} />
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />
   const missions = q.data.missions
+  const byId = new Map(assignments.map((a) => [a.id, a]))
+  const monthly = assignments.filter((a) => a.kind === 'monthly')
   return (
-    <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[720px] text-sm">
-          <thead>
-            <tr className="border-b border-border text-left text-muted-foreground">
-              <th className="w-14 px-5 py-2.5 font-medium" />
-              <th className="py-2.5 font-medium">Mission</th>
-              <th className="px-3 py-2.5 text-right font-medium">Registered</th>
-              <th className="px-3 py-2.5 text-right font-medium">Came</th>
-              <th className="px-3 py-2.5 text-right font-medium">Till end</th>
-              <th className="px-3 py-2.5 font-medium">Attendance</th>
-              <th className="px-5 py-2.5" />
-            </tr>
-          </thead>
-          <tbody>
-            {missions.map((m) => (
-              <tr key={m.id} className="border-b border-border last:border-b-0">
-                <td className="px-5 py-3 font-semibold text-tone-blue">M{m.number}</td>
-                <td className="py-3">
-                  <p className="font-semibold">{m.title}</p>
-                  <p className="text-muted-foreground">
-                    {m.live_at ? `${istDay(m.live_at)}, ${istTime(m.live_at)}` : 'No date yet'} · {minutesText(m.duration_min)}
-                  </p>
-                </td>
-                <td className="px-3 py-3 text-right tabular-nums">{m.registered}</td>
-                <td className="px-3 py-3 text-right tabular-nums">{m.came ?? '—'}</td>
-                <td className="px-3 py-3 text-right tabular-nums">{m.till_end ?? '—'}</td>
-                <td className="px-3 py-3">
-                  {m.came !== null ? (
-                    <span className="rounded-full bg-tone-green-soft px-2 py-0.5 text-xs font-medium text-tone-green">
-                      {m.attendance_source === 'zoom' ? 'From Zoom' : 'From CSV'}
-                      {m.unmatched ? ` · ${m.unmatched} to link` : ''}
-                    </span>
-                  ) : m.past ? (
-                    <span className="rounded-full bg-tone-amber-soft px-2 py-0.5 text-xs font-medium text-tone-amber">Not in yet</span>
-                  ) : (
-                    <span className="text-muted-foreground">After the live</span>
-                  )}
-                </td>
-                <td className="whitespace-nowrap px-5 py-3 text-right">
-                  <Button variant="outline" size="sm" onClick={() => setAttendance(m)}>
-                    <Users aria-hidden /> Attendance
-                  </Button>{' '}
-                  <Button variant="outline" size="sm" onClick={() => setEditing(m)}>
-                    <Pencil aria-hidden /> Edit
-                  </Button>
-                </td>
+    <div className="flex flex-col gap-5">
+      <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[900px] text-sm">
+            <thead>
+              <tr className="whitespace-nowrap border-b border-border text-left text-muted-foreground">
+                <th className="w-14 px-5 py-2.5 font-medium" />
+                <th className="min-w-[190px] py-2.5 font-medium">Mission</th>
+                <th className="px-2 py-2.5 text-right font-medium">Registered</th>
+                <th className="px-2 py-2.5 text-right font-medium">Came</th>
+                <th className="px-2 py-2.5 text-right font-medium">Till end</th>
+                <th className="px-2 py-2.5 font-medium">Attendance</th>
+                <th className="px-2 py-2.5 text-right font-medium">Submitted</th>
+                <th
+                  className="px-2 py-2.5 text-right font-medium"
+                  title="Passed, by the AI or by you"
+                >
+                  AI passed
+                </th>
+                <th className="px-2 py-2.5 text-right font-medium">Deadline</th>
+                <th className="px-5 py-2.5" />
               </tr>
+            </thead>
+            <tbody>
+              {missions.map((m) => (
+                <tr key={m.id} className="border-b border-border last:border-b-0">
+                  <td className="px-5 py-3 font-semibold text-tone-blue">M{m.number}</td>
+                  <td className="py-3">
+                    <p className="font-semibold">{m.title}</p>
+                    <p className="text-muted-foreground">
+                      {m.live_at ? `${istDay(m.live_at)}, ${istTime(m.live_at)}` : 'No date yet'} ·{' '}
+                      {minutesText(m.duration_min)}
+                    </p>
+                  </td>
+                  <td className="px-2 py-3 text-right tabular-nums">{m.registered}</td>
+                  <td className="px-2 py-3 text-right tabular-nums">{m.came ?? '—'}</td>
+                  <td className="px-2 py-3 text-right tabular-nums">{m.till_end ?? '—'}</td>
+                  <td className="px-2 py-3">
+                    {m.came !== null ? (
+                      <span className="whitespace-nowrap rounded-full bg-tone-green-soft px-2 py-0.5 text-xs font-medium text-tone-green">
+                        {m.attendance_source === 'zoom' ? 'From Zoom' : 'From CSV'}
+                        {m.unmatched ? ` · ${m.unmatched} to link` : ''}
+                      </span>
+                    ) : m.past ? (
+                      <span className="rounded-full bg-tone-amber-soft px-2 py-0.5 text-xs font-medium text-tone-amber">
+                        Not in yet
+                      </span>
+                    ) : (
+                      <span className="text-muted-foreground">After the live</span>
+                    )}
+                  </td>
+                  <td className="px-2 py-3 text-right">
+                    {m.work ? (
+                      <SentChip sent={m.work.submitted} of={m.registered} dueAt={m.work.due_at} />
+                    ) : (
+                      '—'
+                    )}
+                  </td>
+                  <td className="px-2 py-3 text-right tabular-nums">
+                    {m.work ? m.work.passed : '—'}
+                  </td>
+                  <td className="px-2 py-3 text-right">
+                    {m.work ? (
+                      <DeadlineChip dueAt={m.work.due_at} />
+                    ) : (
+                      <span className="text-muted-foreground">—</span>
+                    )}
+                  </td>
+                  <td className="whitespace-nowrap py-3 pl-2 pr-4 text-right">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className={cn(
+                        !m.work && 'border-dashed border-tone-amber/60 text-tone-amber',
+                      )}
+                      onClick={() =>
+                        setWork({
+                          mission: m,
+                          assignment: m.work ? (byId.get(m.work.id) ?? null) : null,
+                          kind: 'weekly',
+                        })
+                      }
+                    >
+                      {m.work ? <ClipboardCheck aria-hidden /> : <Plus aria-hidden />}{' '}
+                      Assignment
+                    </Button>{' '}
+                    {/* Below 1400px the two plain buttons keep their icon and name it on hover. */}
+                    <Button variant="outline" size="sm" onClick={() => setAttendance(m)} aria-label="Attendance" title="Attendance">
+                      <Users aria-hidden /> <span className="hidden min-[1400px]:inline">Attendance</span>
+                    </Button>{' '}
+                    <Button variant="outline" size="sm" onClick={() => setEditing(m)} aria-label={`Edit mission ${m.number}`} title="Edit mission">
+                      <Pencil aria-hidden /> <span className="hidden min-[1400px]:inline">Edit</span>
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+              {!missions.length && (
+                <tr>
+                  <td colSpan={10} className="px-5 py-10 text-center text-muted-foreground">
+                    No missions yet. Press New mission.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+        <MissionDialog
+          open={!!editing}
+          onOpenChange={(o) => !o && setEditing(null)}
+          batch={batch}
+          mission={editing}
+        />
+        <AttendanceDialog batch={batch} mission={attendance} onClose={() => setAttendance(null)} />
+      </section>
+
+      <section className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-semibold">Monthly assignments</h2>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setWork({ mission: null, assignment: null, kind: 'monthly' })}
+          >
+            <Plus aria-hidden /> Monthly assignment
+          </Button>
+        </div>
+        {monthly.length === 0 ? (
+          <p className="py-4 text-sm text-muted-foreground">
+            None yet. A monthly project shows to students under “This month”.
+          </p>
+        ) : (
+          <ul className="mt-2 divide-y divide-border">
+            {monthly.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
+                <span className="w-10 font-semibold text-tone-blue">MM</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-semibold">{a.title}</span>
+                  <span className="text-muted-foreground">
+                    {a.criteria.length} checks · {a.submitted} sent · {a.passed} passed
+                  </span>
+                </span>
+                <DeadlineChip dueAt={a.due_at} />
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setWork({ mission: null, assignment: a, kind: 'monthly' })}
+                >
+                  <Pencil aria-hidden /> Edit
+                </Button>
+              </li>
             ))}
-            {!missions.length && (
-              <tr>
-                <td colSpan={7} className="px-5 py-10 text-center text-muted-foreground">
-                  No missions yet. Press New mission.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-      <MissionDialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)} batch={batch} mission={editing} />
-      <AttendanceDialog batch={batch} mission={attendance} onClose={() => setAttendance(null)} />
-    </section>
+          </ul>
+        )}
+      </section>
+      <AssignmentDialog
+        batch={batch}
+        mission={work?.mission ?? null}
+        assignment={work?.assignment ?? null}
+        kind={work?.kind ?? 'weekly'}
+        open={!!work}
+        onOpenChange={(o) => !o && setWork(null)}
+      />
+    </div>
   )
 }
 
@@ -135,7 +248,8 @@ export function MissionDialog({
     if (open) setF(formOf(mission, nextNumber))
     // Only when the dialog opens on a mission; typing must not reset it.
   }, [open, mission])
-  const set = (k: keyof Form) => (e: { target: { value: string } }) => setF((p) => ({ ...p, [k]: e.target.value }))
+  const set = (k: keyof Form) => (e: { target: { value: string } }) =>
+    setF((p) => ({ ...p, [k]: e.target.value }))
   const busy = create.isPending || edit.isPending || remove.isPending
 
   function save() {
@@ -154,7 +268,8 @@ export function MissionDialog({
         toast.success(mission ? 'Mission saved.' : 'Mission added.')
         onOpenChange(false)
       },
-      onError: (e: unknown) => toast.error(e instanceof ApiError ? e.message : 'We could not save the mission.'),
+      onError: (e: unknown) =>
+        toast.error(e instanceof ApiError ? e.message : 'We could not save the mission.'),
     }
     if (mission) edit.mutate({ id: mission.id, ...body }, done)
     else create.mutate({ batchId: batch.id, ...body }, done)
@@ -163,13 +278,26 @@ export function MissionDialog({
   const missing = !f.title.trim() || !Number(f.number)
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title={mission ? `Edit mission ${mission.number}` : 'New mission'} className="max-w-xl">
+      <DialogContent
+        title={mission ? `Edit mission ${mission.number}` : 'New mission'}
+        className="max-w-xl"
+      >
         <div className="grid gap-3 sm:grid-cols-[90px_1fr]">
           <Field label="Number">
-            <Input inputMode="numeric" value={f.number} onChange={set('number')} aria-invalid={!Number(f.number)} />
+            <Input
+              inputMode="numeric"
+              value={f.number}
+              onChange={set('number')}
+              aria-invalid={!Number(f.number)}
+            />
           </Field>
           <Field label="Title">
-            <Input value={f.title} onChange={set('title')} placeholder="Lighting a bride indoors with one flash" className={!f.title.trim() ? 'border-tone-amber' : ''} />
+            <Input
+              value={f.title}
+              onChange={set('title')}
+              placeholder="Lighting a bride indoors with one flash"
+              className={!f.title.trim() ? 'border-tone-amber' : ''}
+            />
           </Field>
         </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-3">
@@ -185,13 +313,22 @@ export function MissionDialog({
         </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <Field label="Zoom meeting ID">
-            <Input inputMode="numeric" value={f.zoom} onChange={set('zoom')} placeholder="812 3456 7890" />
+            <Input
+              inputMode="numeric"
+              value={f.zoom}
+              onChange={set('zoom')}
+              placeholder="812 3456 7890"
+            />
           </Field>
           <Field label="Join link">
             <Input value={f.join} onChange={set('join')} placeholder="https://zoom.us/j/…" />
           </Field>
           <Field label="Recording link">
-            <Input value={f.recording} onChange={set('recording')} placeholder="https://youtu.be/…" />
+            <Input
+              value={f.recording}
+              onChange={set('recording')}
+              placeholder="https://youtu.be/…"
+            />
           </Field>
           <Field label="How-to link">
             <Input value={f.howto} onChange={set('howto')} placeholder="https://…" />

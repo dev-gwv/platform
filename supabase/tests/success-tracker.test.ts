@@ -23,7 +23,8 @@ const BB = 'f3240000-0000-4000-8000-0000000000bb'
 const M1 = 'f3240000-0000-4000-8000-0000000000c1'
 
 let db: PGlite
-const one = async <T>(sql: string, params: unknown[] = []) => (await db.query<T>(sql, params)).rows[0]!
+const one = async <T>(sql: string, params: unknown[] = []) =>
+  (await db.query<T>(sql, params)).rows[0]!
 const hash = (n: number) => n.toString(16).padStart(64, '0')
 
 async function asUser<T>(uid: string, sql: string) {
@@ -39,19 +40,29 @@ async function asUser<T>(uid: string, sql: string) {
 beforeAll(async () => {
   db = new PGlite()
   await db.exec(`create schema if not exists auth;`)
-  await db.exec(`create table auth.users (id uuid primary key default gen_random_uuid(), email text unique not null, encrypted_password text);`)
+  await db.exec(
+    `create table auth.users (id uuid primary key default gen_random_uuid(), email text unique not null, encrypted_password text);`,
+  )
   await db.exec(
     `create or replace function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;`,
   )
-  for (const r of ['authenticated', 'anon', 'service_role', 'authenticator']) await db.exec(`create role ${r};`)
+  for (const r of ['authenticated', 'anon', 'service_role', 'authenticator'])
+    await db.exec(`create role ${r};`)
   await db.exec(`grant usage on schema public to anon, authenticated, service_role;`)
   await db.exec(`grant usage on schema auth to anon, authenticated, service_role;`)
-  await db.exec(`alter default privileges in schema public grant select, insert, update, delete on tables to authenticated, service_role;`)
-  await db.exec(`alter default privileges in schema public grant execute on functions to authenticated, service_role;`)
-  const files = readdirSync(migDir).filter((x) => x.endsWith('.sql') && !x.startsWith('0000_')).sort()
+  await db.exec(
+    `alter default privileges in schema public grant select, insert, update, delete on tables to authenticated, service_role;`,
+  )
+  await db.exec(
+    `alter default privileges in schema public grant execute on functions to authenticated, service_role;`,
+  )
+  const files = readdirSync(migDir)
+    .filter((x) => x.endsWith('.sql') && !x.startsWith('0000_'))
+    .sort()
   for (const f of files) await db.exec(readFileSync(join(migDir, f), 'utf8'))
   // Safe to run twice.
   await db.exec(readFileSync(join(migDir, '0324_success_tracker.sql'), 'utf8'))
+  await db.exec(readFileSync(join(migDir, '0326_success_assignments.sql'), 'utf8'))
   await db.exec(`
     insert into auth.users (id, email) values ('${UA}', 'a@st.test'), ('${UB}', 'b@st.test');
     insert into companies (id, name, owner_user_id) values ('${A}', 'IPC', '${UA}'), ('${B}', 'Other', '${UB}');
@@ -80,7 +91,10 @@ beforeAll(async () => {
 })
 
 const signIn = (phone: string, batch: string | null, n: number) =>
-  one<{ r: { status: string; member_id?: string; batches?: { batch_name: string }[] } }>(`select st_sign_in($1, $2, $3) as r`, [phone, batch, hash(n)])
+  one<{ r: { status: string; member_id?: string; batches?: { batch_name: string }[] } }>(
+    `select st_sign_in($1, $2, $3) as r`,
+    [phone, batch, hash(n)],
+  )
 
 describe('0324: a student signs in by phone', () => {
   it('asks which batch when the number is in two running batches', async () => {
@@ -97,7 +111,13 @@ describe('0324: a student signs in by phone', () => {
       `select token_hash, company_id, round(extract(epoch from expires_at - now()) / 86400)::int as days from st_sessions`,
     )
     expect(s).toEqual({ token_hash: hash(2), company_id: A, days: 180 })
-    expect((await one<{ linked: boolean }>(`select linked_at is not null as linked from st_members where id = '${M1}'`)).linked).toBe(true)
+    expect(
+      (
+        await one<{ linked: boolean }>(
+          `select linked_at is not null as linked from st_members where id = '${M1}'`,
+        )
+      ).linked,
+    ).toBe(true)
     expect((await one<{ id: string }>(`select st_session_member($1) as id`, [hash(2)])).id).toBe(M1)
   })
 
@@ -112,20 +132,38 @@ describe('0324: a student signs in by phone', () => {
   it('stops a token that was signed out, has expired, or whose batch was archived', async () => {
     await signIn('9876543210', B8, 8)
     await db.query(`select st_sign_out($1)`, [hash(8)])
-    expect((await one<{ id: string | null }>(`select st_session_member($1) as id`, [hash(8)])).id).toBeNull()
-    await db.exec(`update st_sessions set expires_at = now() - interval '1 minute' where token_hash = '${hash(3)}'`)
-    expect((await one<{ id: string | null }>(`select st_session_member($1) as id`, [hash(3)])).id).toBeNull()
+    expect(
+      (await one<{ id: string | null }>(`select st_session_member($1) as id`, [hash(8)])).id,
+    ).toBeNull()
+    await db.exec(
+      `update st_sessions set expires_at = now() - interval '1 minute' where token_hash = '${hash(3)}'`,
+    )
+    expect(
+      (await one<{ id: string | null }>(`select st_session_member($1) as id`, [hash(3)])).id,
+    ).toBeNull()
     await db.exec(`update st_batches set status = 'archived' where id = '${B7}'`)
-    expect((await one<{ id: string | null }>(`select st_session_member($1) as id`, [hash(2)])).id).toBeNull()
+    expect(
+      (await one<{ id: string | null }>(`select st_session_member($1) as id`, [hash(2)])).id,
+    ).toBeNull()
     await db.exec(`update st_batches set status = 'active' where id = '${B7}'`)
-    expect((await one<{ id: string | null }>(`select st_session_member($1) as id`, [hash(2)])).id).toBe(M1)
-    expect((await one<{ id: string | null }>(`select st_session_member('not-a-hash') as id`)).id).toBeNull()
+    expect(
+      (await one<{ id: string | null }>(`select st_session_member($1) as id`, [hash(2)])).id,
+    ).toBe(M1)
+    expect(
+      (await one<{ id: string | null }>(`select st_session_member('not-a-hash') as id`)).id,
+    ).toBeNull()
   })
 
   it('keeps sign-ins away from signed-in staff and from the browser', async () => {
-    await expect(asUser(UA, `select count(*) from st_sessions`)).rejects.toThrow(/permission denied/)
-    await expect(asUser(UA, `select st_sign_in('9876543210', null, '${hash(9)}')`)).rejects.toThrow(/permission denied/)
-    await expect(asUser(UA, `select st_session_member('${hash(2)}')`)).rejects.toThrow(/permission denied/)
+    await expect(asUser(UA, `select count(*) from st_sessions`)).rejects.toThrow(
+      /permission denied/,
+    )
+    await expect(asUser(UA, `select st_sign_in('9876543210', null, '${hash(9)}')`)).rejects.toThrow(
+      /permission denied/,
+    )
+    await expect(asUser(UA, `select st_session_member('${hash(2)}')`)).rejects.toThrow(
+      /permission denied/,
+    )
   })
 })
 
@@ -135,17 +173,110 @@ describe('0324: each studio sees only its own courses', () => {
     expect(mine.rows.map((r) => r.name)).not.toContain('Other Student')
     const theirs = await asUser<{ n: number }>(UB, `select count(*)::int as n from st_batches`)
     expect(theirs.rows[0]!.n).toBe(1)
-    const moved = await asUser<{ id: string }>(UB, `update st_members set paid = false where id = '${M1}' returning id`)
+    const moved = await asUser<{ id: string }>(
+      UB,
+      `update st_members set paid = false where id = '${M1}' returning id`,
+    )
     expect(moved.rows).toHaveLength(0)
     // Studio B cannot hang a batch on studio A's program.
     await expect(
-      asUser(UB, `insert into st_batches (company_id, program_id, name) values ('${B}', '${PA}', 'Sneaky')`),
+      asUser(
+        UB,
+        `insert into st_batches (company_id, program_id, name) values ('${B}', '${PA}', 'Sneaky')`,
+      ),
     ).rejects.toThrow(/row-level security/)
   })
 
   it('keeps a number once per batch', async () => {
     await expect(
-      db.query(`insert into st_members (company_id, batch_id, name, phone_norm) values ($1, $2, 'Dup', '9876543210')`, [A, B7]),
+      db.query(
+        `insert into st_members (company_id, batch_id, name, phone_norm) values ($1, $2, 'Dup', '9876543210')`,
+        [A, B7],
+      ),
     ).rejects.toThrow(/duplicate key/)
+  })
+})
+
+describe('0326: assignments and sends', () => {
+  const AS = 'f3250000-0000-4000-8000-0000000000a1'
+  const ABB = 'f3250000-0000-4000-8000-0000000000b1'
+
+  it('takes one weekly assignment a mission, needs a deadline on a monthly one, and keeps it in its studio', async () => {
+    await db.exec(`
+      insert into st_assignments (id, company_id, batch_id, mission_id, kind, title, photos_min, photos_max, criteria)
+        select '${AS}', '${A}', '${B7}', m.id, 'weekly', 'Three portraits', 1, 3, array['3 portraits, all indoors']
+          from st_missions m where m.batch_id = '${B7}' and m.number = 1;
+      insert into st_assignments (id, company_id, batch_id, kind, title, due_at) values ('${ABB}', '${B}', '${BB}', 'monthly', 'Theirs', now() + interval '9 days');`)
+    await expect(
+      db.exec(`insert into st_assignments (company_id, batch_id, mission_id, kind, title)
+                 select '${A}', '${B7}', m.id, 'weekly', 'Second' from st_missions m where m.batch_id = '${B7}' and m.number = 1`),
+    ).rejects.toThrow(/duplicate key/)
+    await expect(
+      db.exec(
+        `insert into st_assignments (company_id, batch_id, kind, title) values ('${A}', '${B7}', 'monthly', 'No date')`,
+      ),
+    ).rejects.toThrow(/st_assignments_kind_shape/)
+    const mine = await asUser<{ title: string }>(
+      UA,
+      `select title from st_assignments order by title`,
+    )
+    expect(mine.rows.map((r) => r.title)).toEqual(['Three portraits'])
+    // Studio B cannot hang an assignment on studio A's batch.
+    await expect(
+      asUser(
+        UB,
+        `insert into st_assignments (company_id, batch_id, kind, title, due_at) values ('${B}', '${B7}', 'monthly', 'x', now())`,
+      ),
+    ).rejects.toThrow(/row-level security/)
+  })
+
+  it('keeps one send per student, and a studio reads and decides only its own', async () => {
+    await db.exec(
+      `insert into st_submissions (company_id, assignment_id, member_id, links, status) values ('${A}', '${AS}', '${M1}', array['https://youtu.be/AbCdEf12345'], 'needs_review')`,
+    )
+    await expect(
+      db.exec(
+        `insert into st_submissions (company_id, assignment_id, member_id) values ('${A}', '${AS}', '${M1}')`,
+      ),
+    ).rejects.toThrow(/duplicate key/)
+    const queue = await asUser<{ status: string }>(UA, `select status from st_submissions`)
+    expect(queue.rows).toEqual([{ status: 'needs_review' }])
+    expect(
+      (await asUser<{ n: number }>(UB, `select count(*)::int as n from st_submissions`)).rows[0]!.n,
+    ).toBe(0)
+    const passed = await asUser<{ id: string }>(
+      UB,
+      `update st_submissions set status = 'passed' returning id`,
+    )
+    expect(passed.rows).toHaveLength(0)
+    const mentor = await asUser<{ status: string }>(
+      UA,
+      `update st_submissions set status = 'passed', reviewed_by = '${UA}', reviewed_at = now() returning status`,
+    )
+    expect(mentor.rows).toEqual([{ status: 'passed' }])
+    // A send cannot be filed under another batch's student.
+    await expect(
+      asUser(
+        UA,
+        `insert into st_submissions (company_id, assignment_id, member_id) select '${A}', '${AS}', id from st_members where name = 'Old Timer'`,
+      ),
+    ).rejects.toThrow(/row-level security/)
+  })
+
+  it('lists who still owes an assignment for part 3, to the server alone', async () => {
+    const rows = (
+      await db.query<{ first_name: string; phone: string; state: string }>(
+        `select first_name, phone, state from st_assignment_pending('${AS}')`,
+      )
+    ).rows
+    expect(rows).toEqual([
+      { first_name: 'Unpaid', phone: '9000000001', state: 'not_sent' },
+      { first_name: 'Zoom', phone: '9000000002', state: 'not_sent' },
+    ])
+    await db.exec(`update st_submissions set status = 'needs_redo' where assignment_id = '${AS}'`)
+    expect((await db.query(`select * from st_assignment_pending('${AS}')`)).rows).toHaveLength(3)
+    await expect(asUser(UA, `select * from st_assignment_pending('${AS}')`)).rejects.toThrow(
+      /permission denied/,
+    )
   })
 })

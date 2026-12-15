@@ -63,6 +63,8 @@ const StudentMissionsPage = lazyRouteComponent(() => import('@/routes/success-ap
 const StudentMissionPage = lazyRouteComponent(() => import('@/routes/success-app'), 'StudentMissionPage')
 const StudentLeadersPage = lazyRouteComponent(() => import('@/routes/success-app'), 'StudentLeadersPage')
 const StudentMePage = lazyRouteComponent(() => import('@/routes/success-app'), 'StudentMePage')
+const StudentWorkPage = lazyRouteComponent(() => import('@/routes/success-app'), 'StudentWorkPage')
+const StudentSubmitPage = lazyRouteComponent(() => import('@/routes/success-app'), 'StudentSubmitPage')
 const DesignPublicPage = lazyRouteComponent(() => import('@/routes/design-public'), 'DesignPublicPage')
 const LeadSourcesPage = lazyRouteComponent(() => import('@/routes/lead-sources'), 'LeadSourcesPage')
 const ClientsListPage = lazyRouteComponent(() => import('@/routes/clients/list'), 'ClientsListPage')
@@ -280,6 +282,8 @@ const routeTree = rootRoute.addChildren([
   publicRoute('/success/app/missions/$n', StudentMissionPage),
   publicRoute('/success/app/leaders', StudentLeadersPage),
   publicRoute('/success/app/me', StudentMePage),
+  publicRoute('/success/app/work/$id', StudentWorkPage),
+  publicRoute('/success/app/work/$id/send', StudentSubmitPage),
 
   renewalLayout.addChildren([
     createRoute({
