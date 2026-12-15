@@ -40,6 +40,7 @@ export type ModuleKey =
   | 'referrals'
   | 'team_payouts'
   | 'reports'
+  | 'success_tracker'
 
 export type ModuleAction = 'view' | 'create' | 'edit' | 'delete'
 
@@ -174,6 +175,16 @@ export const MODULES: Readonly<Record<ModuleKey, ModuleDef>> = {
     routePatterns: ['/reports'],
     sensitive: false,
     defaultVisibility: allow(true, true, false),
+  },
+  // The Success Tracker (0324): a studio's paid courses -- batches, live
+  // missions, students and their attendance. The owner and admins only.
+  success_tracker: {
+    key: 'success_tracker',
+    label: 'Success Tracker',
+    path: '/ai/success',
+    routePatterns: ['/ai/success'],
+    sensitive: false,
+    defaultVisibility: allow(true, false, false),
   },
   lead_sources: {
     key: 'lead_sources',

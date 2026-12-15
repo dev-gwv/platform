@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest'
  * 600) but not grow; split a group out instead. A file listed here that has
  * gone, or fallen under 600, passes.
  */
-const MODULES = ['projects', 'crm', 'billing', 'team', 'tasks']
+const MODULES = ['projects', 'crm', 'billing', 'team', 'tasks', 'success']
 const LIMIT = 600
 const OVER: Record<string, number> = {
   // Pipelines, stages and custom fields in one Hono chain (22 Nov 2026).

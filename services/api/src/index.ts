@@ -65,6 +65,7 @@ import { platformStudioReferralsRouter, studioReferralsRouter } from './modules/
 import { publicOnboardingRouter } from './modules/onboarding/router'
 import { messagingRouter } from './modules/messaging/router'
 import { reportsRouter } from './modules/reports/router'
+import { publicSuccessRouter, successRouter } from './modules/success/router'
 
 const app = new Hono<AppEnv>()
 
@@ -212,6 +213,13 @@ const formSendLimiter = rateLimit({
   scope: 'ip',
   message: 'Too many enquiries from this device. Please try again later.',
 })
+// A student's sign-in to the Success Tracker (0324) is by phone number alone,
+// so it has its own ceiling per address on top of the public one; the
+// per-number limit and the cap on unknown numbers are in its router.
+app.use(
+  '/public/success/sign-in',
+  rateLimit({ windowMs: 15 * 60_000, limit: 20, scope: 'ip', message: 'Too many tries. Please wait a few minutes and try again.' }),
+)
 app.use('/public/forms/:key', async (c, next) => (c.req.method === 'POST' ? formSendLimiter(c, next) : next()))
 // Meta, WhatsApp and Razorpay sign every post (checked in the router), and
 // every studio's traffic arrives from the same few Meta addresses to one
@@ -230,6 +238,7 @@ app.use('/health', rateLimit({ windowMs: 60_000, limit: 60 }))
 // Crash reports are public by necessity; keep the abuse ceiling low and explicit.
 app.use('/health/client-errors', rateLimit({ windowMs: 60_000, limit: 20 }))
 app.use('/cron/reminders', rateLimit({ windowMs: 60_000, limit: 10 }))
+app.use('/cron/success', rateLimit({ windowMs: 60_000, limit: 10 }))
 
 // ── Routers ───────────────────────────────────────────────────
 // One router per domain. Domain modules mount their own auth + permission
@@ -310,6 +319,8 @@ app.route('/public', publicClientDetailsRouter)
 app.route('/public', publicOnboardingRouter)
 app.route('/messaging', messagingRouter)
 app.route('/reports', reportsRouter)
+app.route('/success', successRouter)
+app.route('/public', publicSuccessRouter)
 
 // Every failure leaves through here, in one JSON envelope the web client
 // can read. Hono's own handler would return the bare message instead.

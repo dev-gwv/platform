@@ -1,0 +1,151 @@
+import { readFileSync, readdirSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
+import { PGlite } from '@electric-sql/pglite'
+import { beforeAll, describe, expect, it } from 'vitest'
+
+/**
+ * The Success Tracker (0324): a student signs in with their number alone, to
+ * an active batch where they are on the paid list or Zoom has seen them; the
+ * session is only a hash; and each studio sees only its own courses.
+ */
+const migDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'migrations')
+const A = 'f3240000-0000-4000-8000-00000000000a'
+const B = 'f3240000-0000-4000-8000-00000000000b'
+const UA = 'f3240000-0000-4000-8000-0000000000a1'
+const UB = 'f3240000-0000-4000-8000-0000000000b1'
+const PA = 'f3240000-0000-4000-8000-0000000000a2'
+const PB = 'f3240000-0000-4000-8000-0000000000b2'
+const B7 = 'f3240000-0000-4000-8000-0000000000a7'
+const B8 = 'f3240000-0000-4000-8000-0000000000a8'
+const OLD = 'f3240000-0000-4000-8000-0000000000a6'
+const BB = 'f3240000-0000-4000-8000-0000000000bb'
+const M1 = 'f3240000-0000-4000-8000-0000000000c1'
+
+let db: PGlite
+const one = async <T>(sql: string, params: unknown[] = []) => (await db.query<T>(sql, params)).rows[0]!
+const hash = (n: number) => n.toString(16).padStart(64, '0')
+
+async function asUser<T>(uid: string, sql: string) {
+  await db.exec(`set role authenticated;`)
+  await db.exec(`set request.jwt.claim.sub = '${uid}';`)
+  try {
+    return await db.query<T>(sql)
+  } finally {
+    await db.exec(`reset role;`)
+  }
+}
+
+beforeAll(async () => {
+  db = new PGlite()
+  await db.exec(`create schema if not exists auth;`)
+  await db.exec(`create table auth.users (id uuid primary key default gen_random_uuid(), email text unique not null, encrypted_password text);`)
+  await db.exec(
+    `create or replace function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;`,
+  )
+  for (const r of ['authenticated', 'anon', 'service_role', 'authenticator']) await db.exec(`create role ${r};`)
+  await db.exec(`grant usage on schema public to anon, authenticated, service_role;`)
+  await db.exec(`grant usage on schema auth to anon, authenticated, service_role;`)
+  await db.exec(`alter default privileges in schema public grant select, insert, update, delete on tables to authenticated, service_role;`)
+  await db.exec(`alter default privileges in schema public grant execute on functions to authenticated, service_role;`)
+  const files = readdirSync(migDir).filter((x) => x.endsWith('.sql') && !x.startsWith('0000_')).sort()
+  for (const f of files) await db.exec(readFileSync(join(migDir, f), 'utf8'))
+  // Safe to run twice.
+  await db.exec(readFileSync(join(migDir, '0324_success_tracker.sql'), 'utf8'))
+  await db.exec(`
+    insert into auth.users (id, email) values ('${UA}', 'a@st.test'), ('${UB}', 'b@st.test');
+    insert into companies (id, name, owner_user_id) values ('${A}', 'IPC', '${UA}'), ('${B}', 'Other', '${UB}');
+    insert into users (user_id, company_id, role, name, email) values
+      ('${UA}', '${A}', 'super_admin', 'Asha', 'a@st.test'), ('${UB}', '${B}', 'super_admin', 'Bala', 'b@st.test');
+    insert into st_programs (id, company_id, name, app_title) values
+      ('${PA}', '${A}', 'Wedding Photography Mastery', 'IPC Success Tracker'), ('${PB}', '${B}', 'Other course', 'Tracker');
+    insert into st_batches (id, company_id, program_id, name, status, starts_on) values
+      ('${B7}', '${A}', '${PA}', 'Batch 7', 'active', '2026-10-01'),
+      ('${B8}', '${A}', '${PA}', 'Batch 8', 'active', '2026-12-01'),
+      ('${OLD}', '${A}', '${PA}', 'Batch 2', 'finished', '2025-01-01'),
+      ('${BB}', '${B}', '${PB}', 'B batch', 'active', null);
+    insert into st_missions (company_id, batch_id, number, title, live_at) values
+      ('${A}', '${B7}', 1, 'Light', now() - interval '3 days');
+    insert into st_members (id, company_id, batch_id, name, phone_norm, paid) values
+      ('${M1}', '${A}', '${B7}', 'Priya Shah', '9876543210', true);
+    insert into st_members (company_id, batch_id, name, phone_norm, paid) values
+      ('${A}', '${B8}', 'Priya Shah', '9876543210', true),
+      ('${A}', '${OLD}', 'Old Timer', '9000000009', true),
+      ('${A}', '${B7}', 'Unpaid Uma', '9000000001', false),
+      ('${A}', '${B7}', 'Zoom Zara', '9000000002', false),
+      ('${B}', '${BB}', 'Other Student', '9000000003', true);
+    insert into st_attendance (company_id, mission_id, member_id, zoom_name, minutes)
+      select '${A}', m.id, s.id, 'Zara', 90 from st_missions m, st_members s where s.name = 'Zoom Zara';
+  `)
+})
+
+const signIn = (phone: string, batch: string | null, n: number) =>
+  one<{ r: { status: string; member_id?: string; batches?: { batch_name: string }[] } }>(`select st_sign_in($1, $2, $3) as r`, [phone, batch, hash(n)])
+
+describe('0324: a student signs in by phone', () => {
+  it('asks which batch when the number is in two running batches', async () => {
+    const r = (await signIn('+91 98765 43210', null, 1)).r
+    expect(r.status).toBe('pick')
+    expect(r.batches!.map((b) => b.batch_name).sort()).toEqual(['Batch 7', 'Batch 8'])
+    expect((await one<{ n: number }>(`select count(*)::int as n from st_sessions`)).n).toBe(0)
+  })
+
+  it('signs in to the batch picked, keeps only the hash, and marks the student linked', async () => {
+    const r = (await signIn('9876543210', B7, 2)).r
+    expect(r).toMatchObject({ status: 'ok', member_id: M1 })
+    const s = await one<{ token_hash: string; company_id: string; days: number }>(
+      `select token_hash, company_id, round(extract(epoch from expires_at - now()) / 86400)::int as days from st_sessions`,
+    )
+    expect(s).toEqual({ token_hash: hash(2), company_id: A, days: 180 })
+    expect((await one<{ linked: boolean }>(`select linked_at is not null as linked from st_members where id = '${M1}'`)).linked).toBe(true)
+    expect((await one<{ id: string }>(`select st_session_member($1) as id`, [hash(2)])).id).toBe(M1)
+  })
+
+  it('lets in someone Zoom has seen, not an unpaid stranger, a finished batch, or a bad number', async () => {
+    expect((await signIn('9000000002', null, 3)).r.status).toBe('ok')
+    expect((await signIn('9000000001', null, 4)).r.status).toBe('none')
+    expect((await signIn('9000000009', null, 5)).r.status).toBe('none')
+    expect((await signIn('12345', null, 6)).r.status).toBe('invalid')
+    expect((await signIn('9111111111', null, 7)).r.status).toBe('none')
+  })
+
+  it('stops a token that was signed out, has expired, or whose batch was archived', async () => {
+    await signIn('9876543210', B8, 8)
+    await db.query(`select st_sign_out($1)`, [hash(8)])
+    expect((await one<{ id: string | null }>(`select st_session_member($1) as id`, [hash(8)])).id).toBeNull()
+    await db.exec(`update st_sessions set expires_at = now() - interval '1 minute' where token_hash = '${hash(3)}'`)
+    expect((await one<{ id: string | null }>(`select st_session_member($1) as id`, [hash(3)])).id).toBeNull()
+    await db.exec(`update st_batches set status = 'archived' where id = '${B7}'`)
+    expect((await one<{ id: string | null }>(`select st_session_member($1) as id`, [hash(2)])).id).toBeNull()
+    await db.exec(`update st_batches set status = 'active' where id = '${B7}'`)
+    expect((await one<{ id: string | null }>(`select st_session_member($1) as id`, [hash(2)])).id).toBe(M1)
+    expect((await one<{ id: string | null }>(`select st_session_member('not-a-hash') as id`)).id).toBeNull()
+  })
+
+  it('keeps sign-ins away from signed-in staff and from the browser', async () => {
+    await expect(asUser(UA, `select count(*) from st_sessions`)).rejects.toThrow(/permission denied/)
+    await expect(asUser(UA, `select st_sign_in('9876543210', null, '${hash(9)}')`)).rejects.toThrow(/permission denied/)
+    await expect(asUser(UA, `select st_session_member('${hash(2)}')`)).rejects.toThrow(/permission denied/)
+  })
+})
+
+describe('0324: each studio sees only its own courses', () => {
+  it('reads and writes only its own programs, batches and students', async () => {
+    const mine = await asUser<{ name: string }>(UA, `select name from st_members order by name`)
+    expect(mine.rows.map((r) => r.name)).not.toContain('Other Student')
+    const theirs = await asUser<{ n: number }>(UB, `select count(*)::int as n from st_batches`)
+    expect(theirs.rows[0]!.n).toBe(1)
+    const moved = await asUser<{ id: string }>(UB, `update st_members set paid = false where id = '${M1}' returning id`)
+    expect(moved.rows).toHaveLength(0)
+    // Studio B cannot hang a batch on studio A's program.
+    await expect(
+      asUser(UB, `insert into st_batches (company_id, program_id, name) values ('${B}', '${PA}', 'Sneaky')`),
+    ).rejects.toThrow(/row-level security/)
+  })
+
+  it('keeps a number once per batch', async () => {
+    await expect(
+      db.query(`insert into st_members (company_id, batch_id, name, phone_norm) values ($1, $2, 'Dup', '9876543210')`, [A, B7]),
+    ).rejects.toThrow(/duplicate key/)
+  })
+})

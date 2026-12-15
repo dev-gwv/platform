@@ -1,0 +1,173 @@
+import { describe, expect, it } from 'vitest'
+import {
+  DEFAULT_SUCCESS_SETTINGS,
+  atRisk,
+  howPointsWork,
+  memberProgress,
+  minutesWithin,
+  missionMax,
+  phoneNorm,
+  publicName,
+  rankMembers,
+  sessionWindow,
+  stayedTillEnd,
+  successSettings,
+  type MissionInput,
+} from './success'
+
+const S = DEFAULT_SUCCESS_SETTINGS
+const at = (hhmm: string, day = '2026-12-05') => `${day}T${hhmm}:00+05:30`
+const NOW = new Date('2026-12-15T12:00:00+05:30').getTime()
+
+/** 12 weekly missions at 11 am from 24 Oct; the first 8 have run by NOW. */
+const missions: MissionInput[] = Array.from({ length: 12 }, (_, i) => ({
+  id: `m${i + 1}`,
+  number: i + 1,
+  live_at: new Date(Date.UTC(2026, 9, 24, 5, 30) + i * 7 * 86400000).toISOString(),
+  duration_min: 120,
+}))
+
+describe('settings', () => {
+  it('defaults to 1,000 points a mission: 300 live, 100 till the end, 500 assignment, 100 quality', () => {
+    expect(missionMax(S)).toBe(1000)
+    expect(missionMax(S) * 12).toBe(12000)
+    expect(S.points.streak_bonus).toBe(0)
+    expect(S.stayed).toEqual({ min_pct: 80, last_min: 10 })
+    expect(S.certificate_pct).toBe(80)
+  })
+
+  it('fills what a batch left out and refuses nonsense', () => {
+    const s = successSettings({ points: { live: '250', till_end: -5, streak_bonus: 20 }, stayed: { min_pct: 400 }, certificate_pct: 'x' })
+    expect(s.points.live).toBe(250)
+    expect(s.points.till_end).toBe(0)
+    expect(s.points.assignment).toBe(500)
+    expect(s.points.streak_bonus).toBe(20)
+    expect(s.stayed).toEqual({ min_pct: 100, last_min: 10 })
+    expect(s.certificate_pct).toBe(80)
+    expect(successSettings(null)).toEqual(S)
+  })
+})
+
+describe('stayed till the end', () => {
+  const w = sessionWindow(at('11:00'), 120, [{ joined_at: at('10:58'), left_at: at('13:00') }])!
+
+  it('needs 80% of the session and to be there when the last 10 minutes began', () => {
+    expect(stayedTillEnd([{ joined_at: at('11:02'), left_at: at('12:58') }], w, S.stayed)).toBe(true)
+    // Long enough, but gone 20 minutes before the end.
+    expect(stayedTillEnd([{ joined_at: at('10:55'), left_at: at('12:40') }], w, S.stayed)).toBe(false)
+    // Came for the last half hour only.
+    expect(stayedTillEnd([{ joined_at: at('12:30'), left_at: at('13:00') }], w, S.stayed)).toBe(false)
+  })
+
+  it('counts a rejoin once and the gap not at all', () => {
+    const visits = [
+      { joined_at: at('11:00'), left_at: at('11:50') },
+      { joined_at: at('11:45'), left_at: at('12:00') },
+      { joined_at: at('12:10'), left_at: at('13:00') },
+    ]
+    expect(minutesWithin(visits, w.start, w.end)).toBe(110)
+    expect(stayedTillEnd(visits, w, S.stayed)).toBe(true)
+    expect(stayedTillEnd(visits, w, { min_pct: 95, last_min: 10 })).toBe(false)
+  })
+
+  it('ends the session when the host ended it, not at the planned time', () => {
+    const early = sessionWindow(at('11:00'), 120, [
+      { joined_at: at('11:00'), left_at: at('12:30') },
+      { joined_at: at('11:05'), left_at: at('12:29') },
+    ])!
+    expect((early.end - early.start) / 60000).toBe(90)
+    expect(stayedTillEnd([{ joined_at: at('11:05'), left_at: at('12:29') }], early, S.stayed)).toBe(true)
+    // Nobody's leave known: the planned end.
+    const planned = sessionWindow(at('11:00'), 120, [])!
+    expect((planned.end - planned.start) / 60000).toBe(120)
+  })
+})
+
+describe('a member’s progress', () => {
+  const att = (n: number, minutes: number, stayed: boolean) => ({ mission_id: `m${n}`, minutes, stayed_to_end: stayed })
+
+  it('counts only missions whose live time has passed, and no assignment points before part 2', () => {
+    const p = memberProgress(S, missions, [att(1, 120, true), att(2, 60, false), att(4, 118, true)], NOW)
+    // 24 Oct + 7 weeks = 12 Dec is mission 8; 19 Dec is mission 9.
+    expect(p.past).toBe(8)
+    expect(p.possible).toBe(8 * 400)
+    expect(p.points).toBe(300 * 3 + 100 * 2)
+    expect(p.success_pct).toBe(Math.floor((1100 / 3200) * 100))
+    expect(p.attended).toBe(3)
+    expect(p.stayed).toBe(2)
+    expect(p.missions.map((m) => m.state)).toEqual(['done', 'left', 'missed', 'done', 'missed', 'missed', 'missed', 'missed', 'next', 'later', 'later', 'later'])
+  })
+
+  it('is 100% for someone who came to every live and stayed', () => {
+    const all = missions.slice(0, 8).map((m) => att(m.number, 120, true))
+    const p = memberProgress(S, missions, all, NOW)
+    expect(p.success_pct).toBe(100)
+    expect(p.points).toBe(3200)
+    expect(p.streak).toBe(8)
+  })
+
+  it('adds assignments into what is possible and earned once a mission has one; late is half', () => {
+    const withWork = missions.map((m) => ({ ...m, has_assignment: m.number <= 2 }))
+    const p = memberProgress(S, withWork, [att(1, 120, true), att(2, 120, true)], NOW, [
+      { mission_id: 'm1', on_time: true, quality: 0.8 },
+      { mission_id: 'm2', on_time: false },
+    ])
+    expect(p.possible).toBe(2 * 1000 + 6 * 400)
+    expect(p.points).toBe(400 + 500 + 80 + 400 + 250)
+  })
+
+  it('counts the streak back from the latest mission, and pays a streak bonus only when it is on', () => {
+    const a = [att(6, 100, true), att(7, 100, true), att(8, 100, false)]
+    expect(memberProgress(S, missions, a, NOW).streak).toBe(3)
+    expect(memberProgress(S, missions, [att(7, 100, true)], NOW).streak).toBe(0)
+    const on = successSettings({ points: { streak_bonus: 50 } })
+    expect(memberProgress(on, missions, a, NOW).points - memberProgress(S, missions, a, NOW).points).toBe(100)
+  })
+
+  it('is 0% with nothing past yet', () => {
+    expect(memberProgress(S, missions, [], new Date('2026-10-01').getTime()).success_pct).toBe(0)
+  })
+
+  it('is at risk after missing the last two lives', () => {
+    expect(atRisk(memberProgress(S, missions, [att(1, 100, true)], NOW))).toBe(true)
+    expect(atRisk(memberProgress(S, missions, [att(8, 100, true)], NOW))).toBe(false)
+    expect(atRisk(memberProgress(S, missions, [att(7, 100, false)], NOW))).toBe(false)
+  })
+})
+
+describe('ranking and what others see', () => {
+  it('ranks by points, then attendance; ties share a rank', () => {
+    const r = rankMembers([
+      { id: 'a', name: 'Aman', points: 800, attended: 3 },
+      { id: 'b', name: 'Bina', points: 900, attended: 3 },
+      { id: 'c', name: 'Chetan', points: 800, attended: 3 },
+      { id: 'd', name: 'Dev', points: 800, attended: 2 },
+    ])
+    expect(r.map((x) => [x.id, x.rank])).toEqual([['b', 1], ['a', 2], ['c', 2], ['d', 4]])
+  })
+
+  it('shows a first name and a last initial only', () => {
+    expect(publicName('Priya  Shah')).toBe('Priya S.')
+    expect(publicName('Rohan kumar Verma')).toBe('Rohan V.')
+    expect(publicName('Sneha')).toBe('Sneha')
+    expect(publicName('  ')).toBe('Student')
+  })
+
+  it('writes how points work from the batch’s own numbers', () => {
+    expect(howPointsWork(S, false)).toEqual(['Come to the live 300', 'Stay till the end +100'])
+    expect(howPointsWork(successSettings({ points: { streak_bonus: 10 } }), true)).toEqual([
+      'Come to the live 300',
+      'Stay till the end +100',
+      'Assignment on time 500 (late 250)',
+      'Quality bonus up to +100',
+      'Each week in a streak +10',
+    ])
+  })
+
+  it('keeps the last ten digits of an Indian mobile', () => {
+    expect(phoneNorm('+91 98765 43210')).toBe('9876543210')
+    expect(phoneNorm('09876543210')).toBe('9876543210')
+    expect(phoneNorm('12345')).toBeNull()
+    expect(phoneNorm('5876543210')).toBeNull()
+  })
+})

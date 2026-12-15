@@ -56,6 +56,13 @@ const AiSequencesPage = lazyRouteComponent(() => import('@/routes/ai-sequences')
 const AiCaptionsPage = lazyRouteComponent(() => import('@/routes/ai-captions'), 'AiCaptionsPage')
 const AiAdScriptsPage = lazyRouteComponent(() => import('@/routes/ai-ad-scripts'), 'AiAdScriptsPage')
 const AiReferralsPage = lazyRouteComponent(() => import('@/routes/ai-referrals'), 'AiReferralsPage')
+const SuccessAdminPage = lazyRouteComponent(() => import('@/routes/success-admin'), 'SuccessAdminPage')
+const SuccessSignInPage = lazyRouteComponent(() => import('@/routes/success'), 'SuccessSignInPage')
+const StudentHomePage = lazyRouteComponent(() => import('@/routes/success-app'), 'StudentHomePage')
+const StudentMissionsPage = lazyRouteComponent(() => import('@/routes/success-app'), 'StudentMissionsPage')
+const StudentMissionPage = lazyRouteComponent(() => import('@/routes/success-app'), 'StudentMissionPage')
+const StudentLeadersPage = lazyRouteComponent(() => import('@/routes/success-app'), 'StudentLeadersPage')
+const StudentMePage = lazyRouteComponent(() => import('@/routes/success-app'), 'StudentMePage')
 const DesignPublicPage = lazyRouteComponent(() => import('@/routes/design-public'), 'DesignPublicPage')
 const LeadSourcesPage = lazyRouteComponent(() => import('@/routes/lead-sources'), 'LeadSourcesPage')
 const ClientsListPage = lazyRouteComponent(() => import('@/routes/clients/list'), 'ClientsListPage')
@@ -266,6 +273,13 @@ const routeTree = rootRoute.addChildren([
   // "How to use Studio AutoPilot": every job, in order, with its video and
   // the steps written out, in English or Hindi. Public, for a WhatsApp link.
   publicRoute('/learn', LearnPage),
+  // The Success Tracker's student app (0324): signed in by phone, not by the studio.
+  publicRoute('/success', SuccessSignInPage),
+  publicRoute('/success/app', StudentHomePage),
+  publicRoute('/success/app/missions', StudentMissionsPage),
+  publicRoute('/success/app/missions/$n', StudentMissionPage),
+  publicRoute('/success/app/leaders', StudentLeadersPage),
+  publicRoute('/success/app/me', StudentMePage),
 
   renewalLayout.addChildren([
     createRoute({
@@ -307,6 +321,7 @@ const routeTree = rootRoute.addChildren([
   route('/ai/captions', AiCaptionsPage),
   route('/ai/ad-scripts', AiAdScriptsPage),
   route('/ai/referrals', AiReferralsPage),
+  route('/ai/success', SuccessAdminPage),
   route('/ai/designer/$id', AiDesignerEditPage),
   route('/project-documents', ProjectDocumentsPage),
   route('/team/work-preview', TeamWorkPreviewPage),

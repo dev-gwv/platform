@@ -4468,5 +4468,116 @@ if (listed) {
   )
 }
 
+// ── Success Tracker (0324): a student signs in with their number alone, sees
+//    only their own details, and the studio's screens are owner/admin only ──
+{
+  const ip = `198.51.100.${1 + Math.floor(Math.random() * 250)}`
+  const bToken = reset.json.access_token
+  const prog = await api('/success/programs', { token: aToken, method: 'POST', body: { name: 'RLS Course', app_title: 'RLS Tracker' } })
+  const firstLive = new Date(Date.now() - 15 * 86400000)
+  firstLive.setUTCHours(5, 30, 0, 0)
+  const batch = await api('/success/batches', {
+    token: aToken,
+    method: 'POST',
+    body: { program_id: prog.json.id, name: 'Batch 1', mission_count: 3, first_live_at: firstLive.toISOString() },
+  })
+  const bid = batch.json.id
+  const priya = randPhone()
+  const rohan = randPhone()
+  const addP = await api(`/success/batches/${bid}/members`, { token: aToken, method: 'POST', body: { name: 'Priya Shah', phone: `+91 ${priya}`, email: 'priya-st@madeup.test', paid: true } })
+  const addR = await api(`/success/batches/${bid}/members`, { token: aToken, method: 'POST', body: { name: 'Rohan Verma', phone: rohan, email: 'rohan-st@madeup.test', paid: true } })
+  const again = await api(`/success/batches/${bid}/members`, { token: aToken, method: 'POST', body: { name: 'Dup', phone: priya, paid: true } })
+  const missions = await api(`/success/batches/${bid}/missions`, { token: aToken })
+  check(
+    'success: the owner makes a program, a batch with its missions, and students; a number is once per batch',
+    prog.status === 201 && batch.status === 201 && addP.status === 201 && addR.status === 201 && again.status === 409 &&
+      missions.status === 200 && missions.json.length === 3,
+    { prog: prog.status, batch: batch.status, p: addP.status, r: addR.status, again: again.status, missions: missions.json },
+  )
+
+  // Zoom's participants CSV for mission 1: Priya by name, a rejoin, and a stranger.
+  const m1 = missions.json[0]
+  const d = new Date(m1.live_at)
+  const t = (min) => {
+    const x = new Date(d.getTime() + min * 60000 + 330 * 60000)
+    const h = x.getUTCHours()
+    const p2 = (n) => String(n).padStart(2, '0')
+    return `${p2(x.getUTCMonth() + 1)}/${p2(x.getUTCDate())}/${x.getUTCFullYear()} ${p2(h % 12 || 12)}:${p2(x.getUTCMinutes())}:00 ${h < 12 ? 'AM' : 'PM'}`
+  }
+  const csv = [
+    'Name (Original Name),User Email,Join Time,Leave Time,Duration (Minutes)',
+    `Priya Shah,,${t(2)},${t(50)},48`,
+    `Priya Shah,,${t(52)},${t(119)},67`,
+    `Galaxy S21,,${t(5)},${t(120)},115`,
+  ].join('\n')
+  const preview = await api(`/success/missions/${m1.id}/attendance/csv`, { token: aToken, method: 'POST', body: { csv, offset_min: 330 } })
+  const stranger = preview.json.rows?.find((r) => !r.member_id)
+  const savedCsv = await api(`/success/missions/${m1.id}/attendance/csv`, {
+    token: aToken,
+    method: 'POST',
+    body: { csv, offset_min: 330, links: { [stranger?.key ?? 'x']: addR.json.id }, save: true },
+  })
+  const overview = await api(`/success/batches/${bid}/overview`, { token: aToken })
+  check(
+    'success: a Zoom CSV is previewed, a rejoin counts once, an unknown name is linked by hand, and the overview counts it',
+    preview.status === 200 && preview.json.saved === false && preview.json.rows.length === 2 && !!stranger &&
+      savedCsv.status === 200 && savedCsv.json.saved === true && overview.status === 200 && overview.json.missions[0].came === 2 &&
+      overview.json.unmatched === 0,
+    { preview: preview.json, saved: savedCsv.status, overview: overview.json.missions?.[0] },
+  )
+
+  const unknown = await api('/public/success/sign-in', { ip, method: 'POST', body: { phone: randPhone() } })
+  const bad = await api('/public/success/sign-in', { ip, method: 'POST', body: { phone: '12345' } })
+  const signIn = await api('/public/success/sign-in', { ip, method: 'POST', body: { phone: `+91 ${priya}` } })
+  const sToken = signIn.json.token
+  const me = await api('/public/success/me', { token: sToken })
+  const leaders = await api('/public/success/leaders', { token: sToken })
+  const seen = JSON.stringify([me.json, leaders.json])
+  check(
+    'success: a student signs in by number alone and sees their own progress; an unknown or bad number is refused',
+    unknown.status === 404 && bad.status === 422 && signIn.status === 200 && signIn.json.status === 'ok' && typeof sToken === 'string' &&
+      me.status === 200 && me.json.me.name === 'Priya Shah' && me.json.progress.attended === 1 && me.json.progress.stayed === 1,
+    { unknown: unknown.status, bad: bad.status, signIn: signIn.json, me: me.json.progress ?? me.json },
+  )
+  check(
+    'success: the leaderboard is first names and numbers -- no phone or email of anyone, the student’s own masked',
+    leaders.status === 200 && leaders.json.rows.length === 2 && leaders.json.rows.some((r) => r.name === 'Rohan V.') &&
+      !seen.includes(rohan) && !seen.includes(priya) && !seen.includes('rohan-st@') && !seen.includes('priya-st@') &&
+      me.json.me.phone_masked.endsWith(priya.slice(-4)),
+    { leaders: leaders.json.rows, masked: me.json.me?.phone_masked },
+  )
+
+  const asStudio = await api('/success/batches', { token: sToken })
+  const noToken = await api('/public/success/me')
+  const fromB = await api(`/success/batches/${bid}/overview`, { token: bToken })
+  const bList = await api('/success/batches', { token: bToken })
+  const bEdit = await api(`/success/members/${addP.json.id}`, { token: bToken, method: 'PATCH', body: { paid: false } })
+  check(
+    'success: another studio cannot see or change the batch, and a student token opens nothing of the studio',
+    asStudio.status === 401 && noToken.status === 401 && fromB.status === 404 && bList.status === 200 &&
+      !bList.json.batches.some((x) => x.id === bid) && bEdit.status === 404,
+    { asStudio: asStudio.status, noToken: noToken.status, fromB: fromB.status, bList: bList.json.batches?.length, bEdit: bEdit.status },
+  )
+
+  const empEmail = `success-emp-${rand()}@example.com`
+  const inv = await api('/team/invitations', { token: aToken, method: 'POST', body: { name: 'Success Employee', email: empEmail, role: 'employee' }, ip })
+  const joined = await api('/auth/accept-invite', {
+    ip,
+    method: 'POST',
+    body: { token: /[?&]token=([^&]+)/.exec(inv.json.invite_link ?? '')?.[1] ?? '', password: 'Employee12345!' },
+  })
+  const empList = await api('/success/batches', { token: joined.json.access_token })
+  const empWrite = await api(`/success/batches/${bid}/members`, { token: joined.json.access_token, method: 'POST', body: { name: 'X', phone: randPhone() } })
+  check(
+    'success: a staff member without the Success Tracker is refused (403)',
+    joined.status === 200 && empList.status === 403 && empWrite.status === 403,
+    { joined: joined.status, list: empList.status, write: empWrite.status },
+  )
+
+  const out = await api('/public/success/sign-out', { token: sToken, method: 'POST' })
+  const after = await api('/public/success/me', { token: sToken })
+  check('success: signing out stops the token at once', out.status === 200 && after.status === 401, { out: out.status, after: after.status })
+}
+
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

@@ -1,5 +1,7 @@
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, Clapperboard, FileImage, Gift, Instagram, ListChecks, MessageSquareText, Sparkles, type LucideIcon } from 'lucide-react'
+import { ArrowRight, Clapperboard, FileImage, Gift, Instagram, ListChecks, MessageSquareText, Sparkles, Trophy, type LucideIcon } from 'lucide-react'
+import type { ModuleKey } from '@ipc/permissions'
+import { useAccess } from '@/shared/auth/useAccess'
 import { AuthedPage } from '@/shared/layout/AuthedPage'
 import { NewBadge, type NewFeature } from '@/shared/ui/new-badge'
 import { cn } from '@/shared/ui/cn'
@@ -16,12 +18,14 @@ interface Tool {
   title: string
   line: string
   icon: LucideIcon
-  to: '/ai/designer' | '/ai/sequences' | '/ai/captions' | '/ai/ad-scripts' | '/ai/referrals' | '/leads'
+  to: '/ai/designer' | '/ai/sequences' | '/ai/captions' | '/ai/ad-scripts' | '/ai/referrals' | '/ai/success' | '/leads'
   /** Where it is used, when the tool lives on another page. */
   how?: string
   /** The icon tile's colours. */
   tint: string
   fresh?: NewFeature
+  /** Shown only to people with this module (the Success Tracker: owners and admins). */
+  module?: ModuleKey
 }
 
 /**
@@ -78,9 +82,21 @@ const TOOLS: Tool[] = [
     tint: 'from-amber-500 to-rose-500',
     fresh: 'referralCards',
   },
+  {
+    // Not a writer, but where the studio's coaching lives until it needs a
+    // line of its own: the menu stays fourteen lines (0324).
+    title: 'Success Tracker',
+    line: 'Your course’s batches, weekly lives and students: attendance from Zoom, points and a leaderboard on their phones.',
+    icon: Trophy,
+    to: '/ai/success',
+    tint: 'from-indigo-600 to-violet-600',
+    module: 'success_tracker',
+  },
 ]
 
 function AiHub() {
+  const access = useAccess()
+  const tools = TOOLS.filter((t) => !t.module || access.hasModule(t.module))
   return (
     <div className="flex flex-col gap-5">
       <header className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-violet-700 via-indigo-700 to-slate-900 p-6 text-white shadow-md sm:p-8">
@@ -96,7 +112,7 @@ function AiHub() {
       </header>
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {TOOLS.map((t) => (
+        {tools.map((t) => (
           <Link
             key={t.title}
             to={t.to}
