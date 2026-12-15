@@ -22,6 +22,19 @@ website's build. Add packages with `npx expo install <name>`, never npm/bun add.
   a one-time link (`/auth/web-link` → `/handoff`).
 - "Please update" when the API says the app is too old (426).
 
+## Phase 2: the team's day (real phone screens)
+
+- **Home** is the person's day (`src/lib/day.ts`, the website's StaffHome rules,
+  tested): Attendance (check in with location, a selfie when the studio asks,
+  check out), **Today** (late first, each line with its one action: Confirm /
+  Can't make it, I've reached, I've started, Hand in work, Start / Done), and
+  **Coming up** (7 days). Whoever runs the studio also gets the studio's places.
+- **My work** (every open edit and task), **My shoots** (coming and last week,
+  Open in Maps), **Leave** (what is left, ask, what was asked) and **My payouts**.
+- Same API as the website: `/allocation`, `/projects/deliverables/mine`,
+  `/tasks/my`, `/hr/attendance/me`, `/hr/check-in|out`, `/allocation/:id/respond|arrived`,
+  `/work/submissions`, `/hr/leave`, `/me/payouts` (`src/lib/me.ts`).
+
 ## Run it
 
 ```bash

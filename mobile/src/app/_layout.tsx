@@ -44,6 +44,10 @@ function Screens() {
         <Stack.Screen name="(app)" />
         <Stack.Screen name="web" options={{ headerShown: true, title: '' }} />
         <Stack.Screen name="delete-account" options={{ headerShown: true, title: 'Delete my account' }} />
+        <Stack.Screen name="hand-in" options={{ headerShown: true, title: 'Hand in work', presentation: 'modal' }} />
+        <Stack.Screen name="decline" options={{ headerShown: true, title: "Can't make it", presentation: 'modal' }} />
+        <Stack.Screen name="leave" options={{ headerShown: true, title: 'Leave' }} />
+        <Stack.Screen name="payouts" options={{ headerShown: true, title: 'My payouts' }} />
       </Stack.Protected>
       <Stack.Protected guard={!update && !signedIn}>
         <Stack.Screen name="sign-in" />

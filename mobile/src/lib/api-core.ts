@@ -42,6 +42,8 @@ export interface ApiDeps {
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   body?: unknown
+  /** A multipart upload (POST /files): sent as it is, the phone sets the boundary. */
+  form?: FormData
   /** No Bearer token: sign-in, refresh, public reads. */
   anonymous?: boolean
 }
@@ -64,14 +66,14 @@ export function createApi(deps: ApiDeps) {
       'X-App-Platform': deps.platform,
       'X-App-Version': deps.version,
     }
-    if (opts.body !== undefined) headers['Content-Type'] = 'application/json'
+    if (opts.body !== undefined && !opts.form) headers['Content-Type'] = 'application/json'
     if (token) headers.Authorization = `Bearer ${token}`
     let res: Response
     try {
       res = await doFetch(`${deps.baseUrl}${path}`, {
         method: opts.method ?? 'GET',
         headers,
-        ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
+        ...(opts.form ? { body: opts.form } : opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
       })
     } catch {
       return { status: 0, body: null }
