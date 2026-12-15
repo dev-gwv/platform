@@ -4,8 +4,10 @@ import {
   Check,
   CheckCircle2,
   Clock3,
+  FileText,
   HardDrive,
   ImageOff,
+  Link2,
   Loader2,
   Mail,
   Play,
@@ -33,13 +35,30 @@ const sendLink = (a: StStudentAssignment) =>
 export function SentPhoto({
   id,
   who = 'student',
+  mime,
   className,
 }: {
   id: string
   who?: 'student' | 'studio'
+  /** A PDF (0330) shows as a tile that opens it. */
+  mime?: string
   className?: string
 }) {
   const { url, failed } = usePhotoUrl(id, who)
+  if (url && mime === 'application/pdf')
+    return (
+      <a
+        href={url}
+        target="_blank"
+        rel="noreferrer"
+        className={cn(
+          'flex aspect-[4/3] w-full flex-col items-center justify-center gap-1 rounded-xl border border-border bg-muted text-[13px] text-muted-foreground',
+          className,
+        )}
+      >
+        <FileText className="size-7 text-tone-rose" aria-hidden /> Open PDF
+      </a>
+    )
   if (url)
     return (
       <img
@@ -76,8 +95,10 @@ export function SentLink({ url, check }: { url: string; check?: StLinkCheck | un
     >
       {kind === 'youtube' ? (
         <Play className="size-5 shrink-0 fill-tone-rose text-tone-rose" aria-hidden />
-      ) : (
+      ) : kind === 'drive' ? (
         <HardDrive className="size-5 shrink-0 text-tone-blue" aria-hidden />
+      ) : (
+        <Link2 className="size-5 shrink-0 text-tone-teal" aria-hidden />
       )}
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[15px]">{shortLink(url)}</span>
@@ -86,7 +107,7 @@ export function SentLink({ url, check }: { url: string; check?: StLinkCheck | un
         )}
       </span>
       <span className="shrink-0 rounded-full bg-muted px-2.5 py-1 text-[13px] text-muted-foreground">
-        {kind === 'youtube' ? 'YouTube' : 'Drive'}
+        {kind === 'youtube' ? 'YouTube' : kind === 'drive' ? 'Drive' : 'Link'}
       </span>
     </a>
   )
@@ -104,11 +125,11 @@ export function proofWords(
         : a.photos_min > 0
           ? `${a.photos_min} to ${a.photos_max}`
           : `Up to ${a.photos_max}`
-    parts.push(`${n} photo${a.photos_max === 1 ? '' : 's'} or screenshots`)
+    parts.push(`${n} photo${a.photos_max === 1 ? '' : 's'}, screenshots or PDFs`)
   }
   if (a.link_rule !== 'none')
     parts.push(
-      `${a.link_rule === 'optional' ? 'a video link if you have one' : 'a video link'} (YouTube or Google Drive)`,
+      `${a.link_rule === 'optional' ? 'a link if you have one' : 'a link'} (YouTube, Google Drive or any page)`,
     )
   if (a.text_rule === 'required') parts.push('a short written answer')
   const s = parts.join(' · ')
@@ -135,7 +156,7 @@ export function AssignmentCard({ a }: { a: StStudentAssignment }) {
       {sub && sub.files.length > 0 && (
         <div className="mt-3 grid grid-cols-3 gap-2">
           {sub.files.map((f) => (
-            <SentPhoto key={f.id} id={f.id} />
+            <SentPhoto key={f.id} id={f.id} mime={f.mime} />
           ))}
         </div>
       )}

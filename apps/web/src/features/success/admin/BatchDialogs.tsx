@@ -20,6 +20,8 @@ interface Form {
   appTitle: string
   name: string
   startsOn: string
+  /** The first mission made (0330): a course already at mission 8 starts there. */
+  from: string
   missions: string
   time: string
 }
@@ -30,6 +32,7 @@ const blank = (programs: Program[]): Form => ({
   appTitle: 'IPC Success Tracker',
   name: '',
   startsOn: todayInIndia(),
+  from: '1',
   missions: '12',
   time: '11:00',
 })
@@ -62,19 +65,33 @@ function BatchForm({ programs, f, setF }: { programs: Program[]; f: Form; setF: 
         <Field label="Batch name">
           <Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Batch 7" className={!f.name.trim() ? 'border-tone-amber' : ''} />
         </Field>
-        <Field label="Missions">
-          <Input inputMode="numeric" value={f.missions} onChange={(e) => setF({ ...f, missions: e.target.value })} />
-        </Field>
-        <Field label="First live on">
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="From mission">
+            <Input inputMode="numeric" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} />
+          </Field>
+          <Field label="To mission">
+            <Input inputMode="numeric" value={f.missions} onChange={(e) => setF({ ...f, missions: e.target.value })} />
+          </Field>
+        </div>
+        <Field label={`Mission ${range(f).from} live on`}>
           <Input type="date" value={f.startsOn} onChange={(e) => setF({ ...f, startsOn: e.target.value })} />
         </Field>
         <Field label="At (India time)">
           <Input type="time" value={f.time} onChange={(e) => setF({ ...f, time: e.target.value })} />
         </Field>
       </div>
-      <p className="text-xs text-muted-foreground">The missions are made weekly from the first live. Rename and move each one on Missions.</p>
+      <p className="text-xs text-muted-foreground">
+        Missions {range(f).from} to {range(f).to}, one a week from this date. Each comes with an assignment students send from their phone.
+      </p>
     </div>
   )
+}
+
+/** "From mission 8 to 12" -> 8..12; a bad or reversed box falls back sensibly. */
+function range(f: Form): { from: number; to: number } {
+  const from = Math.min(100, Math.max(1, Math.round(Number(f.from)) || 1))
+  const to = Math.min(100, Math.max(from, Math.round(Number(f.missions)) || 12))
+  return { from, to: Math.min(to, from + 59) }
 }
 
 function useMakeBatch(onMade: (id: string) => void) {
@@ -87,7 +104,8 @@ function useMakeBatch(onMade: (id: string) => void) {
         program_id: programId,
         name: f.name.trim(),
         starts_on: f.startsOn || null,
-        mission_count: Math.min(60, Math.max(1, Number(f.missions) || 12)),
+        mission_count: range(f).to - range(f).from + 1,
+        first_number: range(f).from,
         status: 'active',
         first_live_at: istInstant(f.startsOn, f.time),
       })

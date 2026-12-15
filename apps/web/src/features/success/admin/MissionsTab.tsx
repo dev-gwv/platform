@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ClipboardCheck, Pencil, Plus, Users } from 'lucide-react'
+import { CalendarDays, ClipboardCheck, Pencil, Plus, Users } from 'lucide-react'
 import { toast } from 'sonner'
 import type { StAssignment, StBatch, StMission } from '@ipc/contracts'
 import { ApiError } from '@/shared/api/client'
@@ -13,6 +13,7 @@ import { useCreateMission, useDeleteMission, useEditMission, useOverview } from 
 import { istDay, istInstant, istParts, istTime, minutesText } from '../format'
 import { AttendanceDialog } from './AttendanceDialog'
 import { AssignmentDialog } from './AssignmentDialog'
+import { PlanDialog } from './PlanDialog'
 import { DeadlineChip, SentChip } from './work-chips'
 import { useAssignments } from '../api-work'
 
@@ -26,6 +27,7 @@ export function MissionsTab({ batch }: { batch: StBatch }) {
     assignment: StAssignment | null
     kind: 'weekly' | 'monthly'
   } | null>(null)
+  const [planning, setPlanning] = useState(false)
   const assignments = useAssignments(batch.id).data ?? []
   if (q.isPending) return <SkeletonCards count={3} />
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />
@@ -34,6 +36,12 @@ export function MissionsTab({ batch }: { batch: StBatch }) {
   const monthly = assignments.filter((a) => a.kind === 'monthly')
   return (
     <div className="flex flex-col gap-5">
+      <div className="flex justify-end">
+        <Button variant="outline" size="sm" onClick={() => setPlanning(true)}>
+          <CalendarDays aria-hidden /> Change the dates
+        </Button>
+        <PlanDialog batchId={batch.id} missions={missions} open={planning} onOpenChange={setPlanning} />
+      </div>
       <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[900px] text-sm">

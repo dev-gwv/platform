@@ -86,7 +86,25 @@ export const stBatchRequest = z.object({
   status: stBatchStatus.default('active'),
   /** Make the missions too: weekly from the first live time, "Mission 1"... */
   first_live_at: isoDateTime.nullish(),
+  /** The number of the first mission made (0330): a course already at mission 8 starts there. */
+  first_number: z.number().int().min(1).max(100).default(1),
 })
+/**
+ * Plan a batch's missions again (0330): mission `first_number` is live at
+ * `first_live_at`, then one a week up to `last_number`. Missions that already
+ * have attendance or sent work stay as they are; the rest are made again.
+ */
+export const stMissionPlan = z
+  .object({
+    first_number: z.number().int().min(1).max(100),
+    last_number: z.number().int().min(1).max(100),
+    first_live_at: isoDateTime,
+  })
+  .refine((v) => v.last_number >= v.first_number && v.last_number - v.first_number < 60, {
+    message: 'The last mission comes after the first, and a plan is at most 60 missions.',
+  })
+export type StMissionPlan = z.infer<typeof stMissionPlan>
+export const stMissionPlanResult = z.object({ made: z.number().int(), kept: z.array(z.number().int()) })
 export const stBatchPatch = z.object({
   program_id: uuid.optional(),
   name: text(120).optional(),
@@ -406,7 +424,7 @@ export const stAiCheck = z.object({ criterion: z.string(), ok: z.boolean(), note
 /** What the server found at a link. For a video it is the link and its title -- never the video itself. */
 export const stLinkCheck = z.object({
   url: z.string(),
-  kind: z.enum(['youtube', 'drive']),
+  kind: z.enum(['youtube', 'drive', 'web']),
   opens: z.boolean().nullable(),
   title: z.string().nullable(),
   note: z.string().nullable(),

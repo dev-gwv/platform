@@ -60,7 +60,7 @@ describe('when an assignment is due', () => {
 })
 
 describe('a video link', () => {
-  it('takes YouTube and Google Drive and nothing else', () => {
+  it('knows YouTube and Google Drive, and takes any other public page as a web link', () => {
     expect(videoLink('youtu.be/AbCdEf12345')).toEqual({
       kind: 'youtube',
       url: 'https://youtu.be/AbCdEf12345',
@@ -75,11 +75,20 @@ describe('a video link', () => {
       '',
       'hello',
       'https://youtube.com/',
-      'https://example.com/v.mp4',
       'javascript:alert(1)',
+      'http://localhost:8787/x',
+      'http://127.0.0.1/x',
+      'https://user:pw@example.com/',
+      'https://printer.local/x',
       'ftp://youtu.be/x',
     ])
       expect(videoLink(bad)).toBeNull()
+    expect(videoLink('https://example.com/v.mp4')).toEqual({
+      kind: 'web',
+      url: 'https://example.com/v.mp4',
+    })
+    expect(videoLink('instagram.com/p/AbC123')?.kind).toBe('web')
+    expect(videoLink('http://www.canva.com/design/x')?.url).toBe('https://www.canva.com/design/x')
     expect(shortLink('https://www.youtu.be/bts-one-flash-priya')).toBe(
       'youtu.be/bts-one-flash-priya',
     )
