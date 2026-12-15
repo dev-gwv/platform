@@ -35,6 +35,21 @@ website's build. Add packages with `npx expo install <name>`, never npm/bun add.
   `/tasks/my`, `/hr/attendance/me`, `/hr/check-in|out`, `/allocation/:id/respond|arrived`,
   `/work/submissions`, `/hr/leave`, `/me/payouts` (`src/lib/me.ts`).
 
+## Phase 3: the owner's phone
+
+- **Leads** tab (owner, admin, manager): **Today's calls** (`/crm/queue`, Everyone or
+  Mine) with Call and WhatsApp, a search over every lead, **+ Add lead** (a name or
+  a phone; a known number opens its lead), Follow-ups (the website's board).
+- **Calling**: Call opens the dialer; coming back to the app opens **How did the
+  call go?** with the call's length measured -- the website's after-call rules from
+  `@ipc/domain` (outcome, next step, lost reason, note; `/crm/leads/:id/after-call`
+  with one id per call, so a retry never counts twice).
+- **A lead**: where it stands, who has it, the next follow-up, Call, WhatsApp,
+  After the call, a note, the last calls and notes, and the full lead on the website.
+- **Payment received** from Home: a project searched as you type, the amount
+  ("1,50,000" works), how it came and the UTR (`/billing/payments`).
+- Assign team, quotations and invoices stay on the website inside the app.
+
 ## Run it
 
 ```bash

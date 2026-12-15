@@ -48,6 +48,10 @@ function Screens() {
         <Stack.Screen name="decline" options={{ headerShown: true, title: "Can't make it", presentation: 'modal' }} />
         <Stack.Screen name="leave" options={{ headerShown: true, title: 'Leave' }} />
         <Stack.Screen name="payouts" options={{ headerShown: true, title: 'My payouts' }} />
+        <Stack.Screen name="lead/[id]" options={{ headerShown: true, title: 'Lead' }} />
+        <Stack.Screen name="after-call" options={{ headerShown: true, title: 'After the call', presentation: 'modal' }} />
+        <Stack.Screen name="add-lead" options={{ headerShown: true, title: 'Add lead', presentation: 'modal' }} />
+        <Stack.Screen name="payment" options={{ headerShown: true, title: 'Payment received', presentation: 'modal' }} />
       </Stack.Protected>
       <Stack.Protected guard={!update && !signedIn}>
         <Stack.Screen name="sign-in" />

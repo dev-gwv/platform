@@ -6,7 +6,7 @@ import { useMyEdits, useMySlots, useMyTasks } from '@/lib/me'
 import { useSession } from '@/lib/session'
 import { AttendanceCard } from '@/ui/AttendanceCard'
 import { DayRow } from '@/ui/DayRow'
-import { Card, Wordmark, s } from '@/ui/kit'
+import { Button, Card, Wordmark, s } from '@/ui/kit'
 import { colors } from '@/ui/theme'
 
 /**
@@ -135,6 +135,14 @@ export default function Home() {
       {runsStudio ? (
         <>
           <Text style={s.h2}>The studio</Text>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <View style={{ flex: 1 }}>
+              <Button label="+ Add lead" tone="navy" onPress={() => router.push('/add-lead')} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Button label="Payment received" tone="teal" onPress={() => router.push('/payment')} />
+            </View>
+          </View>
           <Places items={STUDIO} />
         </>
       ) : null}
