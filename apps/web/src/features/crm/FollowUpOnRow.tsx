@@ -59,9 +59,41 @@ export function FollowUpTag({ task, showAssignee }: { task: CrmActivity; showAss
   )
 }
 
-/** Push a follow-up to tomorrow 11 am, or mark it done, from the row. */
-export function FollowUpActions({ task }: { task: CrmActivity }) {
+/**
+ * Push a follow-up to tomorrow 11 am, or mark it done, from the row.
+ * `compact` draws the two as quiet round icons, for Today's calls, where the
+ * row's own Call is the one thing to press.
+ */
+export function FollowUpActions({ task, compact = false }: { task: CrmActivity; compact?: boolean }) {
   const update = useUpdateActivity()
+  if (compact) {
+    return (
+      <>
+        <Button
+          variant="outline"
+          size="icon"
+          className="size-[40px] text-muted-foreground"
+          title="Move the follow-up to tomorrow 11 am"
+          aria-label="Move the follow-up to tomorrow 11 am"
+          disabled={update.isPending}
+          onClick={() => update.mutate({ id: task.id, patch: { due_at: presetAt('tomorrow').toISOString() } })}
+        >
+          <Moon />
+        </Button>
+        <Button
+          variant="outline"
+          size="icon"
+          className="size-[40px] text-tone-green"
+          title="Follow-up done"
+          aria-label="Follow-up done"
+          disabled={update.isPending}
+          onClick={() => update.mutate({ id: task.id, patch: { done: true } })}
+        >
+          <Check />
+        </Button>
+      </>
+    )
+  }
   return (
     <>
       <Button

@@ -145,8 +145,13 @@
   --tone-teal-soft: oklch(0.3 0.05 195);
 }
 
-* {
-  border-color: var(--color-border);
+/* In the base layer, so a border colour utility (`border-tone-rose/60`, the
+   amber dashed "No next step", a chip's tinted edge) wins over it. Unlayered,
+   this rule beat every utility and every border in the app drew grey. */
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
 }
 
 /* The project quotation's brand stripe: the studio's own colour when it set

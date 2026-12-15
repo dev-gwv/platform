@@ -14,7 +14,7 @@ import {
 } from '@dnd-kit/core'
 import type { LeadRow, PipelineStage } from '@ipc/contracts'
 import { REQUIRED_FIELD_LABEL, missingForStage, sortStages } from '@ipc/domain'
-import { TONES, TONE_BG, toneVar, type ToneName } from '@/shared/ui/tones'
+import { TONES, TONE_BG, toneOf, toneVar, type ToneName } from '@/shared/ui/tones'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
 import { Input } from '@/shared/ui/input'
 import { useConfirm } from '@/shared/ui/confirm'
@@ -22,7 +22,7 @@ import { StatusBadge } from '@/shared/ui/status-badge'
 import { Select } from '@/shared/ui/input'
 import { SkeletonCards } from '@/shared/ui/skeleton'
 import { ErrorState } from '@/shared/ui/states'
-import { useINR } from '@/shared/money/MoneyMask'
+import { useINR, useINRShort } from '@/shared/money/MoneyMask'
 import { cn } from '@/shared/ui/cn'
 import { useAccess } from '@/shared/auth/useAccess'
 import {
@@ -108,7 +108,7 @@ export function FollowUpBoardTab({
             return (
               <>
                 {shown.map((l) => (
-                  <LeadCard key={l.id} lead={l} onOpen={onOpen} />
+                  <LeadCard key={l.id} lead={l} onOpen={onOpen} now={now} />
                 ))}
                 <ShowMore more={more} onShow={() => expanded.expand(col.key)} />
               </>
@@ -190,11 +190,14 @@ export function PipelineTab({
   )
   const browserTotal = useMemo(() => inPipeline.reduce((sum, l) => sum + (l.deal_value ?? 0), 0), [inPipeline])
   const summary = useLeadsSummary(current?.id ?? null, serverCounts && !paged && !!current)
+  const closedStage = useMemo(() => new Set(stages.filter((s) => s.kind !== 'open').map((s) => s.id)), [stages])
   const counted = paged
     ? columns.data
       ? {
-          open_total: columns.data.total,
-          open_value: columns.data.value,
+          // The line above the board counts open leads; the Booked column
+          // also holds the month's bookings, which it does not add.
+          open_total: columns.data.columns.filter((c) => !closedStage.has(c.stage_id ?? '')).reduce((n, c) => n + c.total, 0),
+          open_value: columns.data.columns.filter((c) => !closedStage.has(c.stage_id ?? '')).reduce((n, c) => n + c.value, 0),
           stages: columns.data.columns.map((c) => ({ stage_id: c.stage_id, count: c.total, value: c.value })),
         }
       : undefined
@@ -289,6 +292,8 @@ export function PipelineTab({
   }
 
   const reorder = useReorderStages()
+  const inrShort = useINRShort()
+  const firstOpenId = stages.find((s) => s.kind === 'open')?.id ?? null
   const visible = useMemo(
     () => stages.filter((s) => s.is_active || inPipeline.some((l) => l.stage_id === s.id)),
     [stages, inPipeline],
@@ -403,6 +408,7 @@ export function PipelineTab({
                 count={stageCount}
                 value={value}
                 full={full}
+                sub={columnSubLine(s, firstOpenId, column, inrShort)}
                 tickAll={
                   canEdit && inStage.length > 0
                     ? {
@@ -499,6 +505,7 @@ function DroppableStage({
   count,
   value,
   full,
+  sub,
   menu,
   draggableHeader,
   tickAll,
@@ -508,13 +515,15 @@ function DroppableStage({
   count: number
   value: number
   full: boolean
+  /** One line under the name: "9 not called yet", "3 late", "₹4.6L advance received". */
+  sub?: string | null | undefined
   menu?: ReactNode
   draggableHeader?: boolean
   /** Tick every card in this column at once. */
   tickAll?: { state: 'none' | 'some' | 'all'; onToggle: () => void } | undefined
   children: ReactNode
 }) {
-  const inr = useINR()
+  const inr = useINRShort()
   const { setNodeRef, isOver } = useDroppable({ id: `stage-${stage.id}` })
   const drag = useDraggable({ id: `col-${stage.id}`, disabled: !draggableHeader })
   const shift = drag.transform ? { transform: `translate3d(${drag.transform.x}px, 0, 0)` } : undefined
@@ -530,7 +539,7 @@ function DroppableStage({
       }}
       style={shift}
       className={cn(
-        'flex w-[270px] shrink-0 flex-col rounded-md border transition-colors',
+        'flex w-[270px] shrink-0 flex-col overflow-hidden rounded-lg border transition-colors',
         drag.isDragging && 'z-20 opacity-80 shadow-lg',
         !stage.is_active && 'opacity-60',
         isOver
@@ -541,12 +550,12 @@ function DroppableStage({
       )}
     >
       <div
-        className="rounded-t-md border-b-2 px-3 pb-2 pt-3"
+        className="border-t-[3px] px-3 pb-2.5 pt-2.5"
         style={{
-          borderBottomColor: stageHue(stage),
-          // The stage's colour, used boldly: a tinted header you can find
-          // while scrolling, not only a thin rule.
-          background: `color-mix(in oklch, ${stageHue(stage)} 12%, transparent)`,
+          // The stage's own colour (owner-approved design, 12 Dec): a soft
+          // fill and a 3px rule on top, so a column is found while scrolling.
+          borderTopColor: stageHue(stage),
+          background: stageSoft(stage),
         }}
       >
         <div className="flex items-center gap-1.5">
@@ -581,7 +590,7 @@ function DroppableStage({
             <span className="size-2 shrink-0 rounded-full" style={{ background: stageHue(stage) }} aria-hidden />
           )}
           <p
-            className="min-w-0 flex-1 truncate text-xs font-semibold uppercase tracking-wider"
+            className="min-w-0 truncate text-xs font-semibold uppercase tracking-wider"
             style={{ color: stageHue(stage) }}
             title={stage.name}
           >
@@ -594,15 +603,23 @@ function DroppableStage({
               {count}/{stage.wip_limit}
             </StatusBadge>
           ) : (
-            <span className="shrink-0 rounded-full bg-card/80 px-1.5 text-xs font-medium tabular-nums">{count}</span>
+            <span
+              className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-card px-1.5 text-xs font-semibold tabular-nums shadow-sm"
+              style={{ color: stageHue(stage) }}
+            >
+              {count}
+            </span>
           )}
+          {/* What this column is worth -- the question a studio asks of a
+              pipeline before it asks anything else. */}
+          <span className="ml-auto shrink-0 text-sm font-semibold tabular-nums">{inr(value)}</span>
           {menu}
         </div>
-        {/* What this column is worth, under its name -- the question a studio
-            asks of a pipeline before it asks anything else. */}
-        <p className="mt-0.5 text-[0.7rem] tabular-nums text-muted-foreground">
-          {inr(value)}
-        </p>
+        {sub && (
+          <p className="mt-1 truncate text-xs font-medium" style={{ color: stageHue(stage) }} title={sub}>
+            {sub}
+          </p>
+        )}
         {gate && (
           <p className="mt-0.5 truncate text-[0.65rem] text-muted-foreground" title={gate}>
             {gate}
@@ -630,6 +647,35 @@ function DroppableStage({
 /** The stage's own colour (0209), which the studio can change. */
 function stageHue(stage: PipelineStage): string {
   return toneVar(stage.color)
+}
+
+/** The same colour, soft: a column header's fill. */
+function stageSoft(stage: PipelineStage): string {
+  const t = toneOf(stage.color)
+  return t === 'slate' ? 'var(--muted)' : `var(--tone-${t}-soft)`
+}
+
+/**
+ * The column's one sub-line (owner-approved design, 12 Dec), from the counts
+ * GET /crm/leads/columns sends with it: the first open stage says who nobody
+ * has rung, another open stage what is late (else what has gone quiet), a
+ * booked stage what has been paid (else how many this month).
+ */
+export function columnSubLine(
+  stage: Pick<PipelineStage, 'id' | 'kind'>,
+  firstOpenId: string | null,
+  c: { not_called: number; late: number; quiet: number; this_month: number; advance: number | null } | undefined,
+  money: (n: number) => string,
+): string | null {
+  if (!c) return null
+  if (stage.kind === 'won') {
+    if (c.advance !== null && c.advance > 0) return `${money(c.advance)} advance received`
+    return c.this_month > 0 ? `${c.this_month} this month` : null
+  }
+  if (stage.kind !== 'open') return null
+  if (stage.id === firstOpenId) return c.not_called > 0 ? `${c.not_called} not called yet` : null
+  if (c.late > 0) return `${c.late} late`
+  return c.quiet > 0 ? `${c.quiet} quiet for 3+ days` : null
 }
 
 /**

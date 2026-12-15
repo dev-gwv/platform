@@ -34,3 +34,18 @@ export function subscribeAmounts(l: () => void): () => void {
 export function screenINR(amount: number, isHidden: boolean = hidden): string {
   return isHidden ? MASK : formatINR(amount)
 }
+
+/** Rupees the short way a studio says them: ₹45K, ₹3.5L, ₹1.2Cr. */
+export function shortINR(amount: number): string {
+  const sign = amount < 0 ? '-' : ''
+  const n = Math.abs(amount)
+  if (n >= 1_00_00_000) return `${sign}₹${(n / 1_00_00_000).toFixed(1)}Cr`
+  if (n >= 1_00_000) return `${sign}₹${(n / 1_00_000).toFixed(1)}L`
+  if (n >= 1_000) return `${sign}₹${Math.round(n / 1_000)}K`
+  return `${sign}₹${Math.round(n)}`
+}
+
+/** The short form on the studio's screens: masked while amounts are hidden. */
+export function screenINRShort(amount: number, isHidden: boolean = hidden): string {
+  return isHidden ? MASK : shortINR(amount)
+}

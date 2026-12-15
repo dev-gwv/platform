@@ -201,6 +201,10 @@ services:
           curl -fsS -X POST "http://api:8787/cron/reminders" \
             --retry 10 --retry-connrefused --retry-delay 3 \
             -H "x-cron-secret: $${CRON_SECRET}" >/dev/null 2>&1 || true
+          # The Success Tracker (0324): paid lists and Zoom attendance.
+          curl -fsS -X POST "http://api:8787/cron/success" \
+            --retry 3 --retry-connrefused --retry-delay 3 \
+            -H "x-cron-secret: $${CRON_SECRET}" >/dev/null 2>&1 || true
           sleep 3600
         done
 

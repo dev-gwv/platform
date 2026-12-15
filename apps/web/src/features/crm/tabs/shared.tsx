@@ -1,6 +1,6 @@
 import { localIso } from '@/shared/ui/days-left'
 import type { ReactNode } from 'react'
-import { PartnerChip } from '../PartnerChip'
+import { CameFrom, StuckChip } from '../LeadSignals'
 import { Archive, Flame } from 'lucide-react'
 import type { LeadRow, InboxColumn, LeadStatus } from '@ipc/contracts'
 import { stageLabel } from '@ipc/domain'
@@ -192,6 +192,7 @@ export function LeadTable({
             onClick={() => onOpen(l.id)}
             className="rounded-lg border border-border bg-card p-4 text-left"
           >
+            <CameFrom lead={l} now={now} className="mb-0.5" />
             <div className="flex items-start justify-between gap-2">
               <p className="truncate font-medium">{l.name ?? l.phone ?? 'Unnamed lead'}</p>
               <StatusBadge tone={STAGE_TONE[l.status]}>{leadStageLabel(l)}</StatusBadge>
@@ -215,6 +216,7 @@ export function LeadTable({
                 </StatusBadge>
               )}
               <DueBadge lead={l} now={now} />
+              <StuckChip lead={l} />
             </div>
           </button>
         ))}
@@ -242,6 +244,7 @@ export function LeadTable({
       case 'lead':
         return (
           <td key={key} className={pad}>
+            <CameFrom lead={l} now={now} className="max-w-xs" />
             <span className="flex items-center gap-2 font-medium">
               {l.is_hot && <Flame className="size-3.5 shrink-0 text-destructive" aria-label="Hot" />}
               {l.is_archived && <Archive className="size-3.5 shrink-0 text-muted-foreground" aria-label="Archived" />}
@@ -251,7 +254,6 @@ export function LeadTable({
               {l.phone ?? '—'}
               {l.crm_company_name ? ` · ${l.crm_company_name}` : ''}
             </span>
-            {l.partner_name && <PartnerChip name={l.partner_name} kind={l.partner_kind} className="mt-1" />}
             {/*
               * What Privyr's row carries and ours did not: a line of the notes.
               * A list of names answers "who"; the question a studio actually
@@ -283,6 +285,7 @@ export function LeadTable({
               ) : (
                 <StatusBadge tone={STAGE_TONE[l.status]}>{leadStageLabel(l)}</StatusBadge>
               )}
+              <StuckChip lead={l} />
             </span>
           </td>
         )
@@ -371,19 +374,25 @@ export function LeadTable({
   )
 }
 
-export function LeadCard({ lead, onOpen }: { lead: LeadRow; onOpen: (id: string) => void }) {
+export function LeadCard({ lead, onOpen, now }: { lead: LeadRow; onOpen: (id: string) => void; now?: Date }) {
   return (
     <button
       type="button"
       onClick={() => onOpen(lead.id)}
       className="rounded-lg border border-border bg-card p-3 text-left transition-colors hover:bg-accent"
     >
+      {now && <CameFrom lead={lead} now={now} className="mb-0.5" />}
       <p className="flex items-center gap-1.5 truncate text-sm font-medium">
         {lead.is_hot && <Flame className="size-3 shrink-0 text-destructive" />}
         {lead.name ?? 'Unnamed lead'}
       </p>
       <p className="truncate text-xs text-muted-foreground">{lead.phone ?? '—'}</p>
       <p className="mt-1 truncate text-xs text-muted-foreground">{lead.assignee_name ?? 'Unassigned'}</p>
+      {(lead.stuck_days ?? 0) >= 2 && (
+        <span className="mt-1.5 flex">
+          <StuckChip lead={lead} />
+        </span>
+      )}
     </button>
   )
 }

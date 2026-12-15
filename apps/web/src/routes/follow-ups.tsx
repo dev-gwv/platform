@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate } from '@tanstack/react-router'
-import { AlarmClock, BarChart3, CalendarClock, Download, Ellipsis, FileUp, KanbanSquare, List, PhoneCall, QrCode, Search, Settings2, SlidersHorizontal } from 'lucide-react'
+import { AlarmClock, BarChart3, CalendarClock, Download, Ellipsis, FileUp, KanbanSquare, List, PhoneCall, QrCode, Search, Settings2, SlidersHorizontal, X } from 'lucide-react'
 import { AuthedPage } from '@/shared/layout/AuthedPage'
 import { LeadLimitLine } from '@/features/billing/LeadLimitLine'
 import { PageHeader } from '@/shared/layout/page-header'
@@ -12,6 +12,7 @@ import { ErrorState } from '@/shared/ui/states'
 import { SEARCH_MIN, useLateFollowUps, useLeadCards, useLeadCounts, useLeadPages, useLeadSearch, useSavedViews } from '@/features/crm/api'
 import { leadFilterParams, localDayStart, pageRows } from '@/features/crm/lead-pages'
 import { ShowMoreLeads } from '@/features/crm/ShowMoreLeads'
+import { LeadStrip } from '@/features/crm/LeadStrip'
 import { AddLeadDialog } from '@/features/crm/AddLeadDialog'
 import { LeadDrawerById } from '@/features/crm/LeadDrawerById'
 import { ViewPicker, type ViewChoice } from '@/features/crm/ViewPicker'
@@ -101,6 +102,9 @@ function Crm() {
   const [openLead, setOpenLead] = useState<string | null>(null)
   const closeLead = useCallback(() => setOpenLead(null), [])
   const [showArchived, setShowArchived] = useState(false)
+  // The strip's "Stuck leads", tapped: only leads whose stage has not moved
+  // for 2+ working days, in whichever view is showing.
+  const [stuckOnly, setStuckOnly] = useState(false)
   /*
    * Every filter this page ever had is still here -- status, owner, quality,
    * group, the seven chips, saved-view management, columns, density, archived,
@@ -221,9 +225,13 @@ function Crm() {
       showArchived,
       now,
     })
+    // The due board shows open leads; the pipeline adds the month's bookings
+    // to its Booked column (owner-approved design, 12 Dec).
     if (mode !== 'list') p.delete('outcome')
+    if (mode === 'pipeline') p.set('outcome', 'board')
+    if (stuckOnly) p.set('stuck', '1')
     return p.toString()
-  }, [current, savedQuery, facets, extras, showArchived, now, mode])
+  }, [current, savedQuery, facets, extras, showArchived, now, mode, stuckOnly])
 
   // A quarter of a second of quiet before we ask the server, so typing a phone
   // number is one request and not eleven.
@@ -315,6 +323,7 @@ function Crm() {
         * scrolled under it used to peek out between it and the top bar.
         */}
       <LeadLimitLine />
+      {!isEmptyStudio && <LeadStrip stuckOn={stuckOnly} onStuck={setStuckOnly} />}
       <div className="-mx-1 mt-3 flex flex-wrap items-center gap-2 border-b border-border bg-background px-1 pb-3 pt-1 sm:sticky sm:top-0 sm:z-20 sm:before:absolute sm:before:inset-x-0 sm:before:bottom-full sm:before:h-3 sm:before:bg-background md:mt-4 md:before:h-4">
         <Segmented
           label="How to show these leads"
@@ -344,6 +353,15 @@ function Crm() {
             className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-tone-amber/60 bg-tone-amber-soft px-2.5 py-1 text-xs font-semibold text-tone-amber hover:border-tone-amber"
           >
             {notContacted} not contacted yet
+          </button>
+        )}
+        {stuckOnly && (
+          <button
+            type="button"
+            onClick={() => setStuckOnly(false)}
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-tone-rose/40 bg-tone-rose-soft px-2.5 py-1 text-xs font-semibold text-tone-rose hover:border-tone-rose"
+          >
+            Stuck leads <X className="size-3" aria-label="Show all" />
           </button>
         )}
         <span className="relative ml-auto w-full sm:w-64">
@@ -395,6 +413,7 @@ function Crm() {
             setFacets(NO_FACETS)
             setExtras(NO_EXTRAS)
             setShowArchived(false)
+            setStuckOnly(false)
             setText('')
           }}
         />

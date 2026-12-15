@@ -4341,5 +4341,344 @@ if (listed) {
   )
 }
 
+// ── Leads strip (0322, owner-approved design 12 Dec): five numbers, scoped ──
+{
+  const ip = `203.0.113.${1 + Math.floor(Math.random() * 250)}`
+  const bToken = reset.json.access_token
+  const email = `strip-${rand()}@madeup.test`
+  const added = await api('/team/members', { token: aToken, method: 'POST', body: { name: 'Kiran Sales', phone: randPhone(), email, password: 'Strip-pass-123', create_login: true } })
+  const kiran = added.json.user_id
+  await api(`/access/${kiran}`, { token: aToken, method: 'PUT', body: { profile_key: 'crm_executive', overrides: [] } })
+  const kToken = (await api('/auth/login', { ip, method: 'POST', body: { email, password: 'Strip-pass-123' } })).json.access_token
+
+  const set = await api('/crm/settings', { token: aToken, method: 'PATCH', body: { daily_call_target: 33, monthly_booking_goal: 500000 } })
+  const staffSet = await api('/crm/settings', { token: kToken, method: 'PATCH', body: { daily_call_target: 5 } })
+  check(
+    'strip: the owner sets the daily call target and the monthly goal; nobody else can',
+    set.status === 200 && set.json.daily_call_target === 33 && set.json.monthly_booking_goal === 500000 && staffSet.status === 403,
+    { set: set.status, json: set.json, staff: staffSet.status },
+  )
+
+  const aBefore = (await api('/crm/leads/strip', { token: aToken })).json
+  const bBefore = await api('/crm/leads/strip', { token: bToken })
+  const mine = await api('/crm/leads', { token: aToken, method: 'POST', body: { name: 'Strip Kiran lead', phone: randPhone(), assigned_to: kiran } })
+  const mineId = mine.json.id ?? mine.json.lead?.id
+  const ours = await api('/crm/leads', { token: aToken, method: 'POST', body: { name: 'Strip owner lead', phone: randPhone() } })
+  const oursId = ours.json.id ?? ours.json.lead?.id
+  await api('/crm/activities', { token: aToken, method: 'POST', body: { lead_id: oursId, type: 'call', direction: 'out', outcome: 'answered' } })
+  await api('/crm/activities', { token: aToken, method: 'POST', body: { lead_id: oursId, type: 'call', direction: 'out', outcome: 'no_answer' } })
+  await api('/crm/activities', { token: kToken, method: 'POST', body: { lead_id: mineId, type: 'call', direction: 'out', outcome: 'answered' } })
+  const conv = await api(`/crm/leads/${mineId}/convert`, { token: aToken, method: 'POST', body: { project: { name: `Strip booked ${rand()}` } } })
+
+  const aAfter = await api('/crm/leads/strip', { token: aToken })
+  const k = await api('/crm/leads/strip', { token: kToken })
+  const bAfter = await api('/crm/leads/strip', { token: bToken })
+  check(
+    "strip: the owner's calls are their own, against the studio's target, and the month's booking counts",
+    aAfter.status === 200 && aAfter.json.scope === 'all' && aAfter.json.call_target === 33 &&
+      aAfter.json.calls_today === aBefore.calls_today + 2 && aAfter.json.spoke_today === aBefore.spoke_today + 1 &&
+      aAfter.json.booked_count === aBefore.booked_count + (conv.status < 300 ? 1 : 0) && aAfter.json.booking_goal === 500000 &&
+      typeof aAfter.json.booked_value === 'number',
+    { before: aBefore, after: aAfter.json, convert: conv.status },
+  )
+  check(
+    'strip: someone without every lead gets only their own numbers, and no money',
+    k.status === 200 && k.json.scope === 'mine' && k.json.calls_today === 1 && k.json.spoke_today === 1 &&
+      k.json.booked_count === (conv.status < 300 ? 1 : 0) && k.json.booked_value === null && k.json.booking_goal === null &&
+      k.json.stuck <= aAfter.json.stuck,
+    k.json,
+  )
+  check(
+    "strip: one studio's numbers and goal never reach another",
+    bBefore.status === 200 && bAfter.status === 200 && bAfter.json.call_target === 40 && bAfter.json.booking_goal === null &&
+      bAfter.json.calls_today === bBefore.json.calls_today && bAfter.json.booked_count === bBefore.json.booked_count,
+    { before: bBefore.json, after: bAfter.json },
+  )
+  const stuck = await api('/crm/leads/page?stuck=1&order=urgency', { token: aToken })
+  const cols = await api('/crm/leads/columns', { token: aToken })
+  check(
+    'strip: Stuck leads narrows the page on the server, and the columns carry their sub-line counts',
+    stuck.status === 200 && Array.isArray(stuck.json.items) && stuck.json.items.every((l) => (l.stuck_days ?? 0) >= 2) &&
+      cols.status === 200 && cols.json.columns.every((c) => typeof c.not_called === 'number' && typeof c.late === 'number'),
+    { stuck: stuck.status, cols: cols.status },
+  )
+  await api('/crm/settings', { token: aToken, method: 'PATCH', body: { daily_call_target: 40, monthly_booking_goal: null } })
+}
+
+// ── After a call, one sheet (0323, CRM step 2): one transaction, scoped ──
+{
+  const ip = `203.0.113.${1 + Math.floor(Math.random() * 250)}`
+  const bToken = reset.json.access_token
+  const email = `aftercall-${rand()}@madeup.test`
+  const added = await api('/team/members', { token: aToken, method: 'POST', body: { name: 'Tara Calls', phone: randPhone(), email, password: 'After-call-123', create_login: true } })
+  const tara = added.json.user_id
+  await api(`/access/${tara}`, { token: aToken, method: 'PUT', body: { profile_key: 'crm_executive', overrides: [] } })
+  const tToken = (await api('/auth/login', { ip, method: 'POST', body: { email, password: 'After-call-123' } })).json.access_token
+  const make = async (name, assigned_to) => {
+    const r = await api('/crm/leads', { token: aToken, method: 'POST', body: { name, phone: randPhone(), ...(assigned_to ? { assigned_to } : {}) } })
+    return r.json.id ?? r.json.lead?.id
+  }
+  const uuid = () => crypto.randomUUID()
+
+  const booked = await make('After-call booked')
+  const callId = uuid()
+  const book = await api(`/crm/leads/${booked}/after-call`, {
+    token: aToken, method: 'POST', body: { id: callId, outcome: 'booked', duration_s: 300, note: 'Both days confirmed', advance: 25000, next_at: null },
+  })
+  const again = await api(`/crm/leads/${booked}/after-call`, { token: aToken, method: 'POST', body: { id: callId, outcome: 'booked', advance: 25000 } })
+  const pays = await api(`/billing/payments?project_id=${book.json.project_id}`, { token: aToken })
+  const payList = Array.isArray(pays.json) ? pays.json : pays.json?.items ?? []
+  const advance = payList.filter((p) => p.project_id === book.json.project_id)
+  check(
+    'after-call: Booked makes the project and the advance is one paid payment; the same id again changes nothing',
+    book.status === 201 && book.json.lead?.status === 'converted' && !!book.json.project_id && again.status === 200 && again.json.replay === true &&
+      advance.length === 1 && Number(advance[0].amount) === 25000 && advance[0].status === 'paid',
+    { book: book.status, body: book.json, again: again.status, pays: pays.status, advance },
+  )
+
+  const target = await make('After-call cross studio')
+  const fromB = await api(`/crm/leads/${target}/after-call`, { token: bToken, method: 'POST', body: { id: uuid(), outcome: 'interested' } })
+  const stillNew = await api(`/crm/leads/${target}`, { token: aToken })
+  check(
+    "after-call: another studio cannot act on a lead (404), and the lead is untouched",
+    fromB.status === 404 && stillNew.json.status === 'new' && stillNew.json.last_contacted_at === null,
+    { b: fromB.status, lead: { status: stillNew.json.status, contacted: stillNew.json.last_contacted_at } },
+  )
+
+  const notTaras = await make('After-call not Tara', null)
+  const tarasOwn = await make('After-call Tara', tara)
+  const refused = await api(`/crm/leads/${notTaras}/after-call`, { token: tToken, method: 'POST', body: { id: uuid(), outcome: 'interested' } })
+  const own = await api(`/crm/leads/${tarasOwn}/after-call`, { token: tToken, method: 'POST', body: { id: uuid(), outcome: 'not_now', next_at: new Date(Date.now() + 7 * 86400000).toISOString() } })
+  const money = await api(`/crm/leads/${tarasOwn}/after-call`, { token: tToken, method: 'POST', body: { id: uuid(), outcome: 'booked', advance: 100 } })
+  check(
+    'after-call: a caller acts only on leads given to them, and cannot record money without money access',
+    refused.status === 403 && own.status === 201 && own.json.lead?.status === 'new' && !!own.json.lead?.follow_up_at && money.status === 403,
+    { refused: refused.status, own: own.status, follow: own.json.lead?.follow_up_at, money: money.status },
+  )
+
+  const noReason = await api(`/crm/leads/${target}/after-call`, { token: aToken, method: 'POST', body: { id: uuid(), outcome: 'not_interested' } })
+  const noDate = await api(`/crm/leads/${target}/after-call`, { token: aToken, method: 'POST', body: { id: uuid(), outcome: 'call_back' } })
+  const lost = await api(`/crm/leads/${target}/after-call`, { token: aToken, method: 'POST', body: { id: uuid(), outcome: 'not_interested', lost_reason: 'Budget' } })
+  const strip = await api('/crm/leads/strip', { token: aToken })
+  check(
+    'after-call: Lost needs a reason and Call back a time; the strip counts what was booked today',
+    noReason.status === 422 && noDate.status === 422 && lost.status === 201 && lost.json.lead?.status === 'lost' && lost.json.lead?.lost_reason === 'Budget' &&
+      strip.status === 200 && strip.json.booked_today >= 1 && typeof strip.json.quotes_sent_today === 'number',
+    { noReason: noReason.status, noDate: noDate.status, lost: lost.status, strip: strip.json },
+  )
+}
+
+// ── Success Tracker (0324): a student signs in with their number alone, sees
+//    only their own details, and the studio's screens are owner/admin only ──
+{
+  const ip = `198.51.100.${1 + Math.floor(Math.random() * 250)}`
+  const bToken = reset.json.access_token
+  const prog = await api('/success/programs', { token: aToken, method: 'POST', body: { name: 'RLS Course', app_title: 'RLS Tracker' } })
+  const firstLive = new Date(Date.now() - 15 * 86400000)
+  firstLive.setUTCHours(5, 30, 0, 0)
+  const batch = await api('/success/batches', {
+    token: aToken,
+    method: 'POST',
+    body: { program_id: prog.json.id, name: 'Batch 1', mission_count: 3, first_live_at: firstLive.toISOString() },
+  })
+  const bid = batch.json.id
+  const priya = randPhone()
+  const rohan = randPhone()
+  const addP = await api(`/success/batches/${bid}/members`, { token: aToken, method: 'POST', body: { name: 'Priya Shah', phone: `+91 ${priya}`, email: 'priya-st@madeup.test', paid: true } })
+  const addR = await api(`/success/batches/${bid}/members`, { token: aToken, method: 'POST', body: { name: 'Rohan Verma', phone: rohan, email: 'rohan-st@madeup.test', paid: true } })
+  const again = await api(`/success/batches/${bid}/members`, { token: aToken, method: 'POST', body: { name: 'Dup', phone: priya, paid: true } })
+  const missions = await api(`/success/batches/${bid}/missions`, { token: aToken })
+  check(
+    'success: the owner makes a program, a batch with its missions, and students; a number is once per batch',
+    prog.status === 201 && batch.status === 201 && addP.status === 201 && addR.status === 201 && again.status === 409 &&
+      missions.status === 200 && missions.json.length === 3,
+    { prog: prog.status, batch: batch.status, p: addP.status, r: addR.status, again: again.status, missions: missions.json },
+  )
+
+  // Zoom's participants CSV for mission 1: Priya by name, a rejoin, and a stranger.
+  const m1 = missions.json[0]
+  const d = new Date(m1.live_at)
+  const t = (min) => {
+    const x = new Date(d.getTime() + min * 60000 + 330 * 60000)
+    const h = x.getUTCHours()
+    const p2 = (n) => String(n).padStart(2, '0')
+    return `${p2(x.getUTCMonth() + 1)}/${p2(x.getUTCDate())}/${x.getUTCFullYear()} ${p2(h % 12 || 12)}:${p2(x.getUTCMinutes())}:00 ${h < 12 ? 'AM' : 'PM'}`
+  }
+  const csv = [
+    'Name (Original Name),User Email,Join Time,Leave Time,Duration (Minutes)',
+    `Priya Shah,,${t(2)},${t(50)},48`,
+    `Priya Shah,,${t(52)},${t(119)},67`,
+    `Galaxy S21,,${t(5)},${t(120)},115`,
+  ].join('\n')
+  const preview = await api(`/success/missions/${m1.id}/attendance/csv`, { token: aToken, method: 'POST', body: { csv, offset_min: 330 } })
+  const stranger = preview.json.rows?.find((r) => !r.member_id)
+  const savedCsv = await api(`/success/missions/${m1.id}/attendance/csv`, {
+    token: aToken,
+    method: 'POST',
+    body: { csv, offset_min: 330, links: { [stranger?.key ?? 'x']: addR.json.id }, save: true },
+  })
+  const overview = await api(`/success/batches/${bid}/overview`, { token: aToken })
+  check(
+    'success: a Zoom CSV is previewed, a rejoin counts once, an unknown name is linked by hand, and the overview counts it',
+    preview.status === 200 && preview.json.saved === false && preview.json.rows.length === 2 && !!stranger &&
+      savedCsv.status === 200 && savedCsv.json.saved === true && overview.status === 200 && overview.json.missions[0].came === 2 &&
+      overview.json.unmatched === 0,
+    { preview: preview.json, saved: savedCsv.status, overview: overview.json.missions?.[0] },
+  )
+
+  const unknown = await api('/public/success/sign-in', { ip, method: 'POST', body: { phone: randPhone() } })
+  const bad = await api('/public/success/sign-in', { ip, method: 'POST', body: { phone: '12345' } })
+  const signIn = await api('/public/success/sign-in', { ip, method: 'POST', body: { phone: `+91 ${priya}` } })
+  const sToken = signIn.json.token
+  const me = await api('/public/success/me', { token: sToken })
+  const leaders = await api('/public/success/leaders', { token: sToken })
+  const seen = JSON.stringify([me.json, leaders.json])
+  check(
+    'success: a student signs in by number alone and sees their own progress; an unknown or bad number is refused',
+    unknown.status === 404 && bad.status === 422 && signIn.status === 200 && signIn.json.status === 'ok' && typeof sToken === 'string' &&
+      me.status === 200 && me.json.me.name === 'Priya Shah' && me.json.progress.attended === 1 && me.json.progress.stayed === 1,
+    { unknown: unknown.status, bad: bad.status, signIn: signIn.json, me: me.json.progress ?? me.json },
+  )
+  check(
+    'success: the leaderboard is first names and numbers -- no phone or email of anyone, the student’s own masked',
+    leaders.status === 200 && leaders.json.rows.length === 2 && leaders.json.rows.some((r) => r.name === 'Rohan V.') &&
+      !seen.includes(rohan) && !seen.includes(priya) && !seen.includes('rohan-st@') && !seen.includes('priya-st@') &&
+      me.json.me.phone_masked.endsWith(priya.slice(-4)),
+    { leaders: leaders.json.rows, masked: me.json.me?.phone_masked },
+  )
+
+  const asStudio = await api('/success/batches', { token: sToken })
+  const noToken = await api('/public/success/me')
+  const fromB = await api(`/success/batches/${bid}/overview`, { token: bToken })
+  const bList = await api('/success/batches', { token: bToken })
+  const bEdit = await api(`/success/members/${addP.json.id}`, { token: bToken, method: 'PATCH', body: { paid: false } })
+  check(
+    'success: another studio cannot see or change the batch, and a student token opens nothing of the studio',
+    asStudio.status === 401 && noToken.status === 401 && fromB.status === 404 && bList.status === 200 &&
+      !bList.json.batches.some((x) => x.id === bid) && bEdit.status === 404,
+    { asStudio: asStudio.status, noToken: noToken.status, fromB: fromB.status, bList: bList.json.batches?.length, bEdit: bEdit.status },
+  )
+
+  const empEmail = `success-emp-${rand()}@example.com`
+  const inv = await api('/team/invitations', { token: aToken, method: 'POST', body: { name: 'Success Employee', email: empEmail, role: 'employee' }, ip })
+  const joined = await api('/auth/accept-invite', {
+    ip,
+    method: 'POST',
+    body: { token: /[?&]token=([^&]+)/.exec(inv.json.invite_link ?? '')?.[1] ?? '', password: 'Employee12345!' },
+  })
+  const empList = await api('/success/batches', { token: joined.json.access_token })
+  const empWrite = await api(`/success/batches/${bid}/members`, { token: joined.json.access_token, method: 'POST', body: { name: 'X', phone: randPhone() } })
+  check(
+    'success: a staff member without the Success Tracker is refused (403)',
+    joined.status === 200 && empList.status === 403 && empWrite.status === 403,
+    { joined: joined.status, list: empList.status, write: empWrite.status },
+  )
+
+  // ── 0326: assignments, a student's send, and the "To check" queue ──
+  {
+    const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), (ch) => ch.charCodeAt(0))
+    const sendWork = async (id, token, { photos = 2, links = ['https://youtu.be/AbCdEf12345'], note = 'My three portraits' } = {}) => {
+      const form = new FormData()
+      for (let i = 0; i < photos; i++) form.append('photos', new Blob([png], { type: 'image/png' }), `p${i}.png`)
+      for (const l of links) form.append('links', l)
+      if (note) form.append('note', note)
+      const res = await fetch(`${API}/public/success/assignments/${id}/submit`, {
+        method: 'POST',
+        headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), 'X-Forwarded-For': ip },
+        body: form,
+      })
+      return { status: res.status, json: await res.json().catch(() => ({})) }
+    }
+    const made = await api(`/success/batches/${bid}/assignments`, {
+      token: aToken,
+      method: 'POST',
+      body: { kind: 'weekly', mission_id: m1.id, title: 'Three one-flash portraits', photos_min: 2, photos_max: 3, link_rule: 'optional', text_rule: 'optional', criteria: ['3 portraits, all indoors'] },
+    })
+    const monthly = await api(`/success/batches/${bid}/assignments`, {
+      token: aToken,
+      method: 'POST',
+      body: { kind: 'monthly', title: 'Mock album', photos_min: 0, photos_max: 0, link_rule: 'required', text_rule: 'none', due_at: new Date(Date.now() + 20 * 86400000).toISOString() },
+    })
+    const twice = await api(`/success/batches/${bid}/assignments`, { token: aToken, method: 'POST', body: { kind: 'weekly', mission_id: m1.id, title: 'Again', photos_max: 1 } })
+    const bMake = await api(`/success/batches/${bid}/assignments`, { token: bToken, method: 'POST', body: { kind: 'monthly', title: 'x', photos_max: 1, due_at: new Date().toISOString() } })
+    const edited = await api(`/success/assignments/${made.json.id}`, {
+      token: aToken,
+      method: 'PATCH',
+      body: { kind: 'weekly', mission_id: m1.id, title: 'Three one-flash portraits', photos_min: 2, photos_max: 3, link_rule: 'optional', text_rule: 'optional', criteria: ['3 portraits, all indoors', 'One light source'] },
+    })
+    check(
+      'success 0326: the owner adds a weekly and a monthly assignment and edits it; one a mission; another studio cannot add to the batch',
+      made.status === 201 && monthly.status === 201 && twice.status === 409 && bMake.status === 404 && edited.status === 200 && edited.json.criteria.length === 2 &&
+        typeof made.json.due_at === 'string',
+      { monthly: monthly.status, twice: twice.status, bMake: bMake.status, edited: edited.status, made: made.status },
+    )
+
+    const noToken = await sendWork(made.json.id, null)
+    const tooFew = await sendWork(made.json.id, sToken, { photos: 1 })
+    const badLink = await sendWork(made.json.id, sToken, { links: ['https://example.com/v.mp4'] })
+    const sent = await sendWork(made.json.id, sToken)
+    const again = await sendWork(made.json.id, sToken, { photos: 3, note: 'Better light this time' })
+    const linkOnly = await sendWork(monthly.json.id, sToken, { photos: 0, links: ['https://drive.google.com/file/d/1abcDEF/view'], note: null })
+    const me = await api('/public/success/me', { token: sToken })
+    const mine = me.json.assignments?.find((a) => a.id === made.json.id)
+    check(
+      'success 0326: a student sends photos and a link (no AI key: it waits for a mentor), sends again, and the rules hold',
+      noToken.status === 401 && tooFew.status === 422 && badLink.status === 422 && sent.status === 201 && sent.json.status === 'needs_review' &&
+        again.status === 201 && linkOnly.status === 201 && mine?.submission?.attempts === 2 && mine.submission.files.length === 3 &&
+        mine.submission.status === 'needs_review' && mine.submission.note === 'Better light this time',
+      { noToken: noToken.status, tooFew: tooFew.json, badLink: badLink.status, sent: sent.json, again: again.status, linkOnly: linkOnly.json, mine: mine?.submission },
+    )
+
+    const photo = await fetch(`${API}/public/success/files/${mine?.submission?.files?.[0]?.id}`, { headers: { Authorization: `Bearer ${sToken}` } })
+    const rSign = await api('/public/success/sign-in', { ip, method: 'POST', body: { phone: rohan } })
+    const rMe = await api('/public/success/me', { token: rSign.json.token })
+    const rPhoto = await fetch(`${API}/public/success/files/${mine?.submission?.files?.[0]?.id}`, { headers: { Authorization: `Bearer ${rSign.json.token}` } })
+    const rSeen = JSON.stringify(rMe.json)
+    check(
+      'success 0326: a student sees their own photos and sends only -- never another student’s',
+      photo.status === 200 && (photo.headers.get('content-type') ?? '').startsWith('image/png') && rSign.status === 200 && rMe.status === 200 &&
+        rMe.json.assignments.every((a) => a.submission === null) && !rSeen.includes('Better light') && rPhoto.status === 404,
+      { photo: photo.status, rSign: rSign.status, rPhoto: rPhoto.status },
+    )
+
+    const queue = await api(`/success/batches/${bid}/submissions`, { token: aToken })
+    const item = queue.json.find?.((x) => x.assignment_id === made.json.id)
+    const adminPhoto = await fetch(`${API}/success/files/${item?.files?.[0]?.id}`, { headers: { Authorization: `Bearer ${aToken}` } })
+    const bQueue = await api(`/success/batches/${bid}/submissions`, { token: bToken })
+    const bReview = await api(`/success/submissions/${item?.id}/review`, { token: bToken, method: 'POST', body: { decision: 'pass' } })
+    const bPhoto = await fetch(`${API}/success/files/${item?.files?.[0]?.id}`, { headers: { Authorization: `Bearer ${bToken}` } })
+    const empQueue = await api(`/success/batches/${bid}/submissions`, { token: joined.json.access_token })
+    const empReview = await api(`/success/submissions/${item?.id}/review`, { token: joined.json.access_token, method: 'POST', body: { decision: 'pass' } })
+    check(
+      'success 0326: the queue is the studio’s own -- another studio and staff without the module are refused',
+      queue.status === 200 && queue.json.length === 2 && item?.member_name === 'Priya Shah' && item.ai_error?.includes('No AI key') && adminPhoto.status === 200 &&
+        bQueue.status === 404 && bReview.status === 404 && bPhoto.status === 404 && empQueue.status === 403 && empReview.status === 403,
+      { queue: queue.status, n: queue.json.length, item: item?.member_name, admin: adminPhoto.status, bQueue: bQueue.status, bReview: bReview.status, bPhoto: bPhoto.status, emp: [empQueue.status, empReview.status] },
+    )
+
+    const noNote = await api(`/success/submissions/${item?.id}/review`, { token: aToken, method: 'POST', body: { decision: 'redo' } })
+    const redo = await api(`/success/submissions/${item?.id}/review`, { token: aToken, method: 'POST', body: { decision: 'redo', note: 'Show the shadow side' } })
+    const afterRedo = (await api('/public/success/me', { token: sToken })).json.assignments.find((a) => a.id === made.json.id)
+    const resent = await sendWork(made.json.id, sToken)
+    const pass1 = await api(`/success/submissions/${item?.id}/review`, { token: aToken, method: 'POST', body: { decision: 'pass', score: 9 } })
+    const final = (await api('/public/success/me', { token: sToken })).json
+    const done = final.assignments.find((a) => a.id === made.json.id)
+    const locked = await sendWork(made.json.id, sToken)
+    const ov = await api(`/success/batches/${bid}/overview`, { token: aToken })
+    check(
+      'success 0326: a mentor asks for a redo, then passes it; the student sees "Mentor <name> confirmed" and earns the points; a pass is final',
+      noNote.status === 422 && redo.status === 200 && afterRedo?.submission?.status === 'needs_redo' && afterRedo.submission.review_note === 'Show the shadow side' &&
+        resent.status === 201 && pass1.status === 200 && done?.submission?.status === 'passed' && done.submission.ai_score === 9 &&
+        typeof done.submission.reviewed_by_name === 'string' && final.progress.work_passed === 1 && locked.status === 409 &&
+        ov.json.to_check === 1 && ov.json.missions[0].work.passed === 1 && ov.json.monthly.length === 1,
+      { noNote: noNote.status, redo: redo.status, afterRedo: afterRedo?.submission?.status, resent: resent.status, pass: pass1.status, done: done?.submission, progress: final.progress, locked: locked.status, ov: ov.json.to_check },
+    )
+  }
+
+  const out = await api('/public/success/sign-out', { token: sToken, method: 'POST' })
+  const after = await api('/public/success/me', { token: sToken })
+  check('success: signing out stops the token at once', out.status === 200 && after.status === 401, { out: out.status, after: after.status })
+}
+
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

@@ -142,6 +142,14 @@ export interface Env {
   /** 'on' lifts "one email a day" (lib/email.ts emailOneADay). Unset in production for now. */
   EMAIL_EVERY_KIND?: string
   GOOGLE_SA_PRIVATE_KEY?: string
+  /**
+   * The Success Tracker's Zoom app (Server-to-Server OAuth, 0324): reads the
+   * participants report of each live mission. Optional: without them the
+   * admin uploads Zoom's CSV instead.
+   */
+  ZOOM_ACCOUNT_ID: string
+  ZOOM_CLIENT_ID: string
+  ZOOM_CLIENT_SECRET: string
 }
 
 /**

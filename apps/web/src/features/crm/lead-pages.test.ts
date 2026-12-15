@@ -60,13 +60,14 @@ describe('leadFilterParams', () => {
   })
 })
 
+const SUB = { not_called: 0, late: 0, quiet: 0, this_month: 0, advance: null }
 const card = (id: string, stage: string, value = 0) => ({ id, stage_id: stage, deal_value: value }) as never
 
 describe('the paged board in the cache', () => {
   const cols = (): LeadColumns => ({
     columns: [
-      { stage_id: 's1', total: 40, value: 300, items: [card('a', 's1', 100), card('b', 's1', 200)], next_cursor: 'c1' },
-      { stage_id: 's2', total: 1, value: 0, items: [card('c', 's2')], next_cursor: null },
+      { stage_id: 's1', total: 40, value: 300, items: [card('a', 's1', 100), card('b', 's1', 200)], next_cursor: 'c1', ...SUB },
+      { stage_id: 's2', total: 1, value: 0, items: [card('c', 's2')], next_cursor: null, ...SUB },
     ],
     total: 41,
     value: 300,

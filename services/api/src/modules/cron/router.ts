@@ -28,6 +28,7 @@ import { runTicketAssistant } from '../../lib/support-ticket-store'
 import { drainSheet } from '../../lib/sheet-sync-store'
 import { autoCloseTickets, queueWeeklySummary } from '../../lib/support-ticket-followups'
 import { sweepSupportChats } from '../../lib/support-chat-store'
+import { runSuccessSync } from '../success/sync'
 
 /**
  * Cron ingress. Authenticated ONLY by a shared secret compared in constant
@@ -376,6 +377,21 @@ export const cronRouter = new Hono<AppEnv>()
     })
     log.info({ path: c.req.path, ...result, attendance_reminders: nudged, follow_ups_soon: followUps, daily_tasks: dailyTasks, plans_started: plansStarted, support_calls: supportCalls }, 'cron messages ran')
     return c.json(messagesCronResult.parse({ ok: true, ...result }))
+  })
+
+  /**
+   * The Success Tracker (0324), hourly: each active batch's paid list from its
+   * Google Sheet, every live mission Zoom has a report for (30+ minutes after
+   * it ended) that is not synced yet, and old student sign-ins cleared.
+   */
+  .post('/success', async (c) => {
+    const provided = c.req.header('x-cron-secret') ?? ''
+    const expected = c.env.CRON_SECRET ?? ''
+    if (!expected || !timingSafeEqual(provided, expected)) fail(401, 'Unauthorized.')
+    const result = await attempt(c, 'cron.success', () => runSuccessSync(c.env))
+    if (!result) throw new Error('cron.success failed')
+    log.info({ path: c.req.path, ...result }, 'cron success ran')
+    return c.json({ ok: true, ...result })
   })
 
   .get('/runs', requireAuth, async (c) => {

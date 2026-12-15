@@ -28,6 +28,8 @@ export const NEW_UNTIL = {
   /** Daily tasks that come back by themselves, and Crew payouts under Money (14 Nov). */
   dailyTasks: '2026-11-21',
   crewPayouts: '2026-11-21',
+  /** Today's calls one after another, and the after-call sheet (CRM step 2, 12 Dec). */
+  afterCallSheet: '2026-12-19',
 } as const
 export type NewFeature = keyof typeof NEW_UNTIL
 

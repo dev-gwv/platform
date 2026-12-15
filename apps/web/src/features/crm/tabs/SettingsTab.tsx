@@ -43,6 +43,7 @@ import {
   useUpdateTag,
 } from '../api'
 import { DEFAULT_INBOX_COLUMNS } from './shared'
+import { GoalsCard } from './GoalsCard'
 import { TagChip } from '../TagChip'
 import { TONES, TONE_BG, type ToneName } from '@/shared/ui/tones'
 
@@ -73,6 +74,7 @@ export function CrmSettingsTab({ leads, archived }: { leads: readonly CrmLead[];
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
+      <GoalsCard />
       <PipelinesCard />
       <LostReasonsCard />
       <TagsCard />
