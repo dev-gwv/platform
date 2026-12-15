@@ -26,6 +26,8 @@ import { summarizeCrewOwed } from '@ipc/domain'
 import { leadMessagedRequest } from '@ipc/contracts'
 import { loadReplyData, recordReply } from '../../lib/lead-reply'
 import { writeLeadReply } from '../crm/routes-ai'
+import { forgetDeviceRequest, registerDeviceRequest } from '@ipc/contracts'
+import { forgetDevice, registerDevice } from '../../lib/push-store'
 
 /**
  * A person's own things that live in other people's areas -- today, the CRM
@@ -58,6 +60,24 @@ const selectMyLead = (sql: TransactionSql, detail = false) => sql`
 
 export const meRouter = new Hono<AppEnv>()
   .use('*', requireAuth)
+
+  // 0328: a phone app registers its Firebase token after sign-in (and when
+  // Firebase gives it a new one), and forgets it on sign-out.
+  .post('/devices', async (c) => {
+    const parsed = registerDeviceRequest.safeParse(await c.req.json().catch(() => ({})))
+    if (!parsed.success) fail(422, parsed.error.issues[0]?.message ?? 'Send the phone token and platform.')
+    const auth = c.get('auth')
+    const done = await attempt(c, 'me.device', () => registerDevice(c.env, { userId: auth.userId, companyId: auth.companyId }, parsed.data).then(() => true))
+    if (!done) fail(503, 'The phone could not be registered. Try again in a moment.')
+    return c.json({ ok: true })
+  })
+
+  .delete('/devices', async (c) => {
+    const parsed = forgetDeviceRequest.safeParse(await c.req.json().catch(() => ({})))
+    if (!parsed.success) fail(422, 'Send the phone token.')
+    const gone = await attempt(c, 'me.device_forget', () => forgetDevice(c.env, c.get('auth').userId, parsed.data.token))
+    return c.json({ ok: true, removed: !!gone })
+  })
 
   .get('/follow-ups', async (c) => {
     const auth = c.get('auth')

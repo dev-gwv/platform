@@ -8,6 +8,7 @@ import { callApi } from '@/shared/api/client'
 import { useAuth } from '@/shared/auth/AuthProvider'
 import { AssistantHealthCard } from '@/features/assistant/AssistantHealthCard'
 import { AssistantSettingsCard } from '@/features/assistant/AssistantSettingsCard'
+import { MobileAppsCard } from '@/features/platform/MobileAppsCard'
 import { PlatformPage } from '@/shared/layout/PlatformPage'
 import { PageHeader } from '@/shared/layout/page-header'
 import { Button } from '@/shared/ui/button'
@@ -46,6 +47,7 @@ function HelpConsole() {
           <Contacts whatsapp={help.data.support_whatsapp} email={help.data.support_email} />
           <AssistantSettingsCard />
           <AssistantHealthCard />
+          <MobileAppsCard />
           <Faqs faqs={help.data.faqs} />
           <Videos videos={help.data.videos} />
         </div>

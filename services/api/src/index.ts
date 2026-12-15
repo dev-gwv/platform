@@ -26,6 +26,9 @@ import { crmRouter } from './modules/crm/router'
 import { webhooksRouter, metaRouter } from './modules/webhooks/router'
 import { framelineWebhookRouter } from './modules/webhooks/frameline'
 import { platformSupportCallsRouter, supportRequestRouter } from './modules/support-calls/router'
+import { platformMobileRouter, publicMobileRouter } from './modules/mobile/router'
+import { ALWAYS_OPEN, APP_PLATFORM_HEADER, APP_VERSION_HEADER, tooOld } from './lib/push'
+import { appMinimums } from './lib/push-store'
 import { galleriesRouter } from './modules/galleries/router'
 import { designsRouter, publicDesignsRouter } from './modules/designs/router'
 import { hrRouter } from './modules/hr/router'
@@ -75,6 +78,17 @@ app.use('*', async (c, next) => {
 })
 app.use('*', requestId)
 app.use('*', securityHeaders)
+// 0328: a phone app older than the oldest version allowed is told to update
+// (426) instead of meeting an API it no longer matches. Only requests that name
+// an app platform and version are ever checked; the website sends neither.
+app.use('*', async (c, next) => {
+  const platform = c.req.header(APP_PLATFORM_HEADER)
+  if (!platform || ALWAYS_OPEN.has(c.req.path)) return next()
+  const min = await appMinimums(c.env).catch(() => null)
+  const old = min ? tooOld(platform, c.req.header(APP_VERSION_HEADER), min) : null
+  if (!old) return next()
+  return c.json({ error: 'This version of the app is too old. Please update it to keep going.', code: 'app_update_required', min_version: old.min, update_url: old.updateUrl }, 426)
+})
 // Registered below with app.onError, not here: Hono resolves a thrown error
 // at the depth it was thrown, so an enclosing try/catch never sees it.
 // CORS from an env allowlist. Fail-closed in production.
@@ -304,6 +318,8 @@ app.route('/assistant', assistantRouter)
 app.route('/platform', platformHelpRouter)
 app.route('/platform', platformSupportCallsRouter)
 app.route('/support', supportRequestRouter)
+app.route('/public', publicMobileRouter)
+app.route('/platform', platformMobileRouter)
 app.route('/platform', platformAssistantRouter)
 app.route('/platform', platformStudioReferralsRouter)
 app.route('/studio-referrals', studioReferralsRouter)

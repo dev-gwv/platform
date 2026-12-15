@@ -139,6 +139,15 @@ export interface Env {
    * a public "anyone with the link" CSV.
    */
   GOOGLE_SA_EMAIL?: string
+  /**
+   * 0328: more Google client ids whose sign-in tokens are accepted beside
+   * GOOGLE_CLIENT_ID -- the phone apps' Android and iOS clients. Comma-separated.
+   */
+  GOOGLE_MOBILE_CLIENT_IDS?: string
+  /** 0328: a Firebase service account for phone push (FCM HTTP v1). All three, or no push. */
+  FCM_PROJECT_ID?: string
+  FCM_CLIENT_EMAIL?: string
+  FCM_PRIVATE_KEY?: string
   /** 'on' lifts "one email a day" (lib/email.ts emailOneADay). Unset in production for now. */
   EMAIL_EVERY_KIND?: string
   GOOGLE_SA_PRIVATE_KEY?: string

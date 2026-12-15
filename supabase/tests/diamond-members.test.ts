@@ -168,3 +168,29 @@ describe('paying from a brand (0321)', () => {
     ])
   })
 })
+
+describe('phone push (0328)', () => {
+  it('queues a bell notification for push only when the person has a phone registered', async () => {
+    await as(null)
+    const ring = (key: string) =>
+      db.exec(`insert into notifications (company_id, recipient_uid, title, dedupe_key) values ('${STUDIO}', '${OWNER}', 'Hello', '${key}')`)
+    const queued = async () => (await one<{ n: number }>(`select count(*)::int as n from push_outbox`)).n
+
+    await ring('push-test-1')
+    expect(await queued()).toBe(0)
+
+    await db.exec(`insert into device_tokens (user_uid, company_id, platform, token) values ('${OWNER}', '${STUDIO}', 'android', '${'t'.repeat(40)}')`)
+    await ring('push-test-2')
+    expect(await queued()).toBe(1)
+
+    // A phone that was switched off (Firebase said it is gone) is not a reason to queue.
+    await db.exec(`update device_tokens set disabled_at = now()`)
+    await ring('push-test-3')
+    expect(await queued()).toBe(1)
+  })
+
+  it('refuses a minimum version that is not a version', async () => {
+    await expect(db.exec(`update platform_settings set app_min_version_android = 'latest'`)).rejects.toThrow()
+    await db.exec(`update platform_settings set app_min_version_android = '1.4.0'`)
+  })
+})

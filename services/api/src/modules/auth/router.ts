@@ -409,6 +409,8 @@ export const authRouter = new Hono<AppEnv>()
     const token = typeof body.id_token === 'string' ? body.id_token.trim() : ''
     if (!token) fail(422, 'Missing Google token.')
     if (!c.env.GOOGLE_CLIENT_ID) fail(503, 'Google login is not configured on this server.')
+    // 0328: the phone apps' own Google clients sign in too (GOOGLE_MOBILE_CLIENT_IDS).
+    const audiences = [c.env.GOOGLE_CLIENT_ID, ...(c.env.GOOGLE_MOBILE_CLIENT_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean)]
 
     // Verify via Google tokeninfo (no secret needed for GIS id_token)
     let info: Record<string, string>
@@ -421,7 +423,7 @@ export const authRouter = new Hono<AppEnv>()
     } catch {
       fail(401, 'Could not verify Google token. Please try again.')
     }
-    if (info.aud !== c.env.GOOGLE_CLIENT_ID) fail(401, 'Google token audience mismatch.')
+    if (!audiences.includes(info.aud ?? '')) fail(401, 'Google token audience mismatch.')
     if (info.iss !== 'https://accounts.google.com' && info.iss !== 'accounts.google.com') {
       fail(401, 'Invalid Google token issuer.')
     }

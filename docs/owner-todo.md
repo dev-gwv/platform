@@ -27,6 +27,11 @@ What is waiting, and on whom. Update this file when an item is done.
 11. **First real Razorpay payment (0320, live keys, switched on 8 Dec)**: tell Claude when one comes
     in, to check the plan started, the webhook arrived and the order is paid. Optional: off-box
     backups -- `BACKUP_S3_BUCKET` is unset, so backups live only on the VPS.
+12. **Phone app push and Google sign-in (0328), ready on the API, waiting for keys** (only if a
+    native app is built): a Firebase project → Service accounts → new private key → put
+    `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY` in the VPS `.env`; the apps' Google
+    client ids in `GOOGLE_MOBILE_CLIENT_IDS`; then `sh deploy/deploy.sh`. Platform → Help console
+    → **Phone apps** says when each is ready. Guide for the app: `docs/mobile-api.md`.
 
 The AI key (`AI_API_KEY`) is already on the server (owner, 10 Nov): the assistant, the designer's
 Write it for me, Reply with AI and the sequence maker all use that one key. To confirm, Platform →
