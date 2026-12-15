@@ -1,3 +1,4 @@
+import Constants from 'expo-constants'
 import * as Device from 'expo-device'
 import * as Notifications from 'expo-notifications'
 import { Platform } from 'react-native'
@@ -5,13 +6,12 @@ import { api } from './api'
 import { APP_VERSION } from './config'
 
 /**
- * Phone push (0328, docs/mobile-api.md). The server sends through Firebase
- * Cloud Messaging, so it needs this phone's FCM token:
- *   - Android: expo-notifications' device token *is* the FCM token.
- *   - iPhone: it is an Apple (APNs) token, which FCM cannot use. iPhone push
- *     waits for Firebase's iOS setup (@react-native-firebase/messaging and
- *     GoogleService-Info.plist), Phase 1's one open item; until then an
- *     iPhone does not register, and alerts stay in the app's bell.
+ * Phone push (0328, docs/mobile-api.md):
+ *   - Android: expo-notifications' device token *is* the FCM token; the
+ *     server sends to Firebase directly.
+ *   - iPhone: an Expo push token (needs the Expo project id from `eas init`);
+ *     the server sends through Expo's push service, which holds the Apple
+ *     push key (uploaded with `eas credentials`). No Firebase on iOS.
  */
 
 // A notification that arrives while the app is open shows as a banner too.
@@ -28,17 +28,31 @@ async function makeChannels() {
   await Notifications.setNotificationChannelAsync('urgent', { name: 'Urgent', importance: Notifications.AndroidImportance.MAX })
 }
 
+/** The Expo project id written by `eas init` (app.json extra.eas.projectId). */
+const projectId = (): string | null =>
+  ((Constants.expoConfig?.extra as { eas?: { projectId?: string } } | undefined)?.eas?.projectId ?? Constants.easConfig?.projectId ?? null) || null
+
+/** This phone's token for the server: FCM on Android, Expo's on iPhone. */
+async function tokenForServer(): Promise<string | null> {
+  if (Platform.OS === 'android') {
+    const { data } = await Notifications.getDevicePushTokenAsync()
+    return typeof data === 'string' ? data : null
+  }
+  const id = projectId()
+  if (!id) return null
+  return (await Notifications.getExpoPushTokenAsync({ projectId: id })).data
+}
+
 /** Ask once, then register this phone's token for the signed-in person and studio. */
 export async function registerForPush(): Promise<'registered' | 'denied' | 'unsupported'> {
-  if (!Device.isDevice || Platform.OS !== 'android') return 'unsupported'
+  if (!Device.isDevice || (Platform.OS !== 'android' && Platform.OS !== 'ios')) return 'unsupported'
   await makeChannels()
   const now = await Notifications.getPermissionsAsync()
   const granted = now.granted || (await Notifications.requestPermissionsAsync()).granted
   if (!granted) return 'denied'
-  const { data } = await Notifications.getDevicePushTokenAsync()
-  const token = typeof data === 'string' ? data : null
+  const token = await tokenForServer()
   if (!token) return 'unsupported'
-  await api.request('/me/devices', { method: 'POST', body: { token, platform: 'android', app_version: APP_VERSION } })
+  await api.request('/me/devices', { method: 'POST', body: { token, platform: Platform.OS === 'ios' ? 'ios' : 'android', app_version: APP_VERSION } })
   registered = token
   return 'registered'
 }

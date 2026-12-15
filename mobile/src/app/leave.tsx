@@ -5,11 +5,11 @@ import { indiaDate } from '@/lib/day'
 import { useAskLeave, useMyLeave, useMyLeaveBalance } from '@/lib/me'
 import { Button, Card, Field, s } from '@/ui/kit'
 import { colors } from '@/ui/theme'
+import { DateField } from '@/ui/DateField'
 
 /**
  * Leave on the phone (0228): what is left of each kind, ask for leave, and
- * what was asked. Dates are typed as 2026-12-20 for now; a date picker comes
- * with the next build.
+ * what was asked.
  */
 const KINDS: { key: LeaveKind; label: string }[] = [
   { key: 'casual', label: 'Casual' },
@@ -56,8 +56,8 @@ export default function Leave() {
             </Pressable>
           ))}
         </View>
-        <Field label="From (YYYY-MM-DD)" value={from} onChangeText={setFrom} autoCapitalize="none" />
-        {!half ? <Field label="To (YYYY-MM-DD)" value={to} onChangeText={setTo} autoCapitalize="none" /> : null}
+        <DateField label="From" value={from} onChange={(d) => { setFrom(d); if (to < d) setTo(d) }} minimum={today} required />
+        {!half ? <DateField label="To" value={to} onChange={setTo} minimum={from} required /> : null}
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <Text style={s.body}>Half a day</Text>
           <Switch value={half} onValueChange={setHalf} />

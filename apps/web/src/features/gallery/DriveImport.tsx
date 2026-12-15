@@ -16,6 +16,7 @@ import { expandDrive, readDrivePicker, useDriveImports, useOpenFramelineHome, us
 import { albumGroups, finishedLine, importLine, importRequest, importShare, leftOut, LOOSE, photosLabel } from './drive-import'
 import { pickFromDrive } from './drive-picker'
 import { GoogleDriveIcon } from './GoogleDriveIcon'
+import { upgradeWord } from '@/shared/platform/store-app'
 
 type Quality = 'web' | 'original'
 
@@ -70,7 +71,7 @@ export function DriveImportButton({
   const press = () => {
     if (!allowed) {
       return void toast.error('Import from Google Drive comes with Pro and Studio Max.', {
-        action: { label: 'Upgrade', onClick: () => void navigate({ to: '/settings/subscription' }) },
+        action: { label: upgradeWord(), onClick: () => void navigate({ to: '/settings/subscription' }) },
         duration: 10_000,
       })
     }

@@ -8,6 +8,7 @@ import { cn } from '@/shared/ui/cn'
 import { isLifetime, planLine } from './plan-line'
 import { usePlanUsage } from './UsageCard'
 import { nearestLimit } from './usage'
+import { inStoreApp, upgradeWord } from '@/shared/platform/store-app'
 
 /**
  * The studio's plan, pinned at the foot of the sidebar: which plan, how long
@@ -35,7 +36,7 @@ export function PlanCard({ collapsed }: { collapsed: boolean }) {
   const lifetime = isLifetime(left)
   const title = !s ? 'Your plan' : trial ? 'Free trial' : lifetime ? 'Studio AutoPilot' : (s.plan_name ?? 'Your plan')
   const line = planLine(left, s?.access_until)
-  const cta = !lifetime && (trial || ended || !s?.plan_name) ? 'Upgrade' : 'Manage'
+  const cta = !lifetime && (trial || ended || !s?.plan_name) ? upgradeWord() : 'Manage'
 
   if (collapsed) {
     return (
@@ -84,7 +85,7 @@ export function PlanCard({ collapsed }: { collapsed: boolean }) {
         {cta}
       </Link>
       {/* The other door: an IPC Diamond member checks their number and gets 30 days and member prices (0262). */}
-      {s?.member_tier === 'outsider' && trial && (
+      {s?.member_tier === 'outsider' && trial && !inStoreApp() && (
         <Link
           to="/settings/subscription"
           hash="diamond-trial"

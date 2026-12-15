@@ -50,6 +50,28 @@ website's build. Add packages with `npx expo install <name>`, never npm/bun add.
   ("1,50,000" works), how it came and the UTR (`/billing/payments`).
 - Assign team, quotations and invoices stay on the website inside the app.
 
+## Phase 4 build items (before the stores)
+
+- **Nothing is sold in the app.** The website inside the app adds
+  `StudioAutoPilotApp/<version>` to its user agent; the website then shows no
+  prices, offers or Pay buttons, says plans are managed on studioautopilot.in,
+  and "Upgrade" reads "Your plan" (`apps/web/src/shared/platform/store-app.ts`).
+- **iPhone push** through Expo's push service (an Expo push token; Expo holds
+  the Apple push key, uploaded with `eas credentials`). Android stays on FCM.
+- **Date pickers** (`src/ui/DateField.tsx`) for leave, "pick a day" after a call
+  and the event date.
+- **Crash reports** with Sentry when the build has `EXPO_PUBLIC_SENTRY_DSN`
+  (source-map upload is off: `SENTRY_DISABLE_AUTO_UPLOAD` in eas.json).
+- **Google sign-in** when the build has `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`
+  (and on iPhone `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` + `GOOGLE_IOS_URL_SCHEME`,
+  which also switches on its config plugin in `app.config.js`).
+- **Delete my account** is on the website's My profile too (Google asks for a
+  web way in).
+
+Build-time settings (EAS environment variables, never in git):
+`EXPO_PUBLIC_SENTRY_DSN`, `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`,
+`EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`, `GOOGLE_IOS_URL_SCHEME`.
+
 ## Run it
 
 ```bash

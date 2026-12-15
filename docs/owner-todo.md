@@ -38,7 +38,13 @@ What is waiting, and on whom. Update this file when an item is done.
     (c) a **Firebase project** with the Android app `com.studioautopilot.app` (push; item 12's keys) and,
     for iPhone push, the iOS app too;
     (d) `APPLE_CLIENT_IDS=com.studioautopilot.app` in the VPS `.env` for Sign in with Apple, then
-    `sh deploy/deploy.sh`. Then Claude: iPhone push (Firebase iOS), Google sign-in in the app, Phase 2.
+    `sh deploy/deploy.sh`.
+14. **Phone app build settings (Phase 4 built)**, set as EAS environment variables in the Expo project:
+    `EXPO_PUBLIC_SENTRY_DSN` (crash reports; a new Sentry project for the app),
+    `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` (the website's Google client id), and for iPhone
+    `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` + `GOOGLE_IOS_URL_SCHEME`. iPhone push: upload the Apple
+    push key with `npx eas-cli@latest credentials` (Expo sends iPhone pushes; no Firebase on iOS).
+    Android Google sign-in needs an Android OAuth client with the release key's SHA-1.
 
 The AI key (`AI_API_KEY`) is already on the server (owner, 10 Nov): the assistant, the designer's
 Write it for me, Reply with AI and the sequence maker all use that one key. To confirm, Platform →

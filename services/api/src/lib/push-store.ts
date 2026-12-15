@@ -2,13 +2,14 @@ import { createSign } from 'node:crypto'
 import type { Env } from '../context'
 import { db, withService } from './db'
 import { describeError, log } from './log'
-import { fcmMessage, fcmVerdict, pemOf, type AppMinimums, type AppPlatform, type PushNotice } from './push'
+import { EXPO_PUSH_URL, expoMessage, expoVerdict, fcmMessage, fcmVerdict, isExpoToken, pemOf, type AppMinimums, type AppPlatform, type PushNotice } from './push'
 
 /**
  * Phone push notifications (0328): the phones people register, the queue the
- * bell feeds, and the sending through Firebase Cloud Messaging. Off until the
- * server has FCM_PROJECT_ID, FCM_CLIENT_EMAIL and FCM_PRIVATE_KEY (a Firebase
- * service account); until then phones still register and nothing is sent.
+ * bell feeds, and the sending. Android tokens go to Firebase Cloud Messaging
+ * (FCM_PROJECT_ID, FCM_CLIENT_EMAIL, FCM_PRIVATE_KEY on the server); iPhone
+ * tokens (ExponentPushToken[...]) go through Expo's push service, which holds
+ * the Apple push key (EXPO_ACCESS_TOKEN optional, for Expo's enhanced security).
  */
 
 export const pushConfigured = (env: Env): boolean => !!env.FCM_PROJECT_ID && !!env.FCM_CLIENT_EMAIL && !!env.FCM_PRIVATE_KEY
@@ -67,6 +68,28 @@ async function fcmAccessToken(env: Env): Promise<string | null> {
   return j.access_token
 }
 
+async function sendExpo(env: Env, token: string, n: PushNotice, unread: number | null): Promise<'ok' | 'gone' | 'retry'> {
+  try {
+    const res = await fetch(EXPO_PUSH_URL, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json',
+        ...(env.EXPO_ACCESS_TOKEN ? { Authorization: `Bearer ${env.EXPO_ACCESS_TOKEN}` } : {}),
+      },
+      body: JSON.stringify(expoMessage(token, n, unread)),
+      signal: AbortSignal.timeout(15_000),
+    })
+    const body = (await res.json().catch(() => ({}))) as { data?: { status?: string; details?: { error?: string } } }
+    const verdict = expoVerdict(res.status, body.data)
+    if (verdict === 'retry') log.warn({ status: res.status }, 'push: Expo did not take a message')
+    return verdict
+  } catch (err) {
+    log.warn({ err: describeError(err) }, 'push: Expo could not be reached')
+    return 'retry'
+  }
+}
+
 async function sendOne(env: Env, access: string, message: unknown): Promise<'ok' | 'gone' | 'retry'> {
   try {
     const res = await fetch(`https://fcm.googleapis.com/v1/projects/${env.FCM_PROJECT_ID}/messages:send`, {
@@ -92,7 +115,6 @@ async function sendOne(env: Env, access: string, message: unknown): Promise<'ok'
  * failed tries mark it failed. A gone token is switched off for good.
  */
 export async function drainPush(env: Env): Promise<{ sent: number; skipped: number; failed: number } | null> {
-  if (!pushConfigured(env)) return null
   const rows = await withService(env, (sql) => sql<(PushNotice & { outbox_id: string; user_uid: string; company_id: string })[]>`
     with taken as (
       update push_outbox set attempts = attempts + 1, tried_at = now()
@@ -104,8 +126,8 @@ export async function drainPush(env: Env): Promise<{ sent: number; skipped: numb
            n.recipient_uid as user_uid, n.company_id
       from taken t join notifications n on n.id = t.notification_id`)
   if (!rows.length) return { sent: 0, skipped: 0, failed: 0 }
-  const access = await fcmAccessToken(env)
-  if (!access) return { sent: 0, skipped: 0, failed: 0 }
+  // FCM only when the server has its keys; iPhone (Expo) tokens need none of ours.
+  const access = pushConfigured(env) ? await fcmAccessToken(env) : null
 
   let sent = 0
   let skipped = 0
@@ -123,7 +145,13 @@ export async function drainPush(env: Env): Promise<{ sent: number; skipped: numb
       skipped++
       continue
     }
-    const verdicts = await Promise.all(tokens.map(async (t) => [t.token, await sendOne(env, access, fcmMessage(t.token, r, unread))] as const))
+    const verdicts = await Promise.all(
+      tokens.map(async (t) => {
+        if (isExpoToken(t.token)) return [t.token, await sendExpo(env, t.token, r, unread)] as const
+        // An Android token waits (retry) while the server has no Firebase keys.
+        return [t.token, access ? await sendOne(env, access, fcmMessage(t.token, r, unread)) : ('retry' as const)] as const
+      }),
+    )
     const gone = verdicts.filter(([, v]) => v === 'gone').map(([t]) => t)
     const ok = verdicts.some(([, v]) => v === 'ok')
     const retry = verdicts.some(([, v]) => v === 'retry')
@@ -171,10 +199,7 @@ export function drainPushSoon(env: Env): void {
  * backstop for anything missed while the API was restarting.
  */
 export async function listenForPush(env: Env): Promise<void> {
-  if (!pushConfigured(env)) {
-    log.info({}, 'push: Firebase is not set up (FCM_* unset), phones register but nothing is sent')
-    return
-  }
+  if (!pushConfigured(env)) log.info({}, 'push: Firebase is not set up (FCM_* unset): Android push waits; iPhone push goes through Expo')
   try {
     await db(env).listen('push_outbox', () => drainPushSoon(env), () => drainPushSoon(env))
     log.info({}, 'push: listening for new notifications')

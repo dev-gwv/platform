@@ -21,6 +21,7 @@ import { registerPwa } from '@/shared/pwa/install'
 import { watchForNewRelease } from '@/shared/pwa/update'
 import { setQueryClient } from '@/shared/api/query-client-ref'
 import { persistCache, restoreCache } from '@/shared/api/persist-cache'
+import { upgradeWord } from '@/shared/platform/store-app'
 
 /** "Check the email: Invalid email" from a form's ZodError. */
 function checkMessage(error: z.ZodError): string {
@@ -44,7 +45,7 @@ const queryClient = new QueryClient({
         // Drive gallery photos used up: the import's own toast offers WhatsApp us (features/gallery/api.ts).
         if (/photos in Google Drive galleries/i.test(error.message)) return
         toast.error(error.message, {
-          action: { label: 'Upgrade', onClick: () => void router.navigate({ to: '/settings/subscription' }) },
+          action: { label: upgradeWord(), onClick: () => void router.navigate({ to: '/settings/subscription' }) },
           duration: 10_000,
         })
         return

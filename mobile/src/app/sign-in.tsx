@@ -5,6 +5,7 @@ import * as AppleAuthentication from 'expo-apple-authentication'
 import * as WebBrowser from 'expo-web-browser'
 import { useSession } from '@/lib/session'
 import { SITE_URL } from '@/lib/config'
+import { googleIdToken, googleReady } from '@/lib/google'
 import { Button, Field, Wordmark, s } from '@/ui/kit'
 import { colors } from '@/ui/theme'
 
@@ -14,10 +15,10 @@ import { colors } from '@/ui/theme'
  * project are taught there), then signs in here.
  */
 export default function SignIn() {
-  const { signInWithPassword, signInWithApple } = useSession()
+  const { signInWithPassword, signInWithApple, signInWithGoogle } = useSession()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [busy, setBusy] = useState<'password' | 'apple' | null>(null)
+  const [busy, setBusy] = useState<'password' | 'apple' | 'google' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [apple, setApple] = useState(false)
 
@@ -57,6 +58,20 @@ export default function SignIn() {
     }
   }
 
+  async function withGoogle() {
+    setBusy('google')
+    setError(null)
+    try {
+      const token = await googleIdToken()
+      if (token) await signInWithGoogle(token)
+    } catch (e) {
+      const code = (e as { code?: string }).code
+      if (code !== 'SIGN_IN_CANCELLED' && code !== '-5' && code !== '12501') setError(e instanceof Error ? e.message : 'Could not sign in with Google.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
   return (
     <SafeAreaView style={s.screen}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
@@ -68,6 +83,7 @@ export default function SignIn() {
           <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" textContentType="password" placeholder="Your password" onSubmitEditing={() => void withPassword()} />
           {error ? <Text style={s.error}>{error}</Text> : null}
           <Button label="Sign in" onPress={() => void withPassword()} busy={busy === 'password'} disabled={!!busy} />
+          {googleReady() ? <Button label="Continue with Google" tone="outline" busy={busy === 'google'} disabled={!!busy} onPress={() => void withGoogle()} /> : null}
           {apple ? (
             <AppleAuthentication.AppleAuthenticationButton
               buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}

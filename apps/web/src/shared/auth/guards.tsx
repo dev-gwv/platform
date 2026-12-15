@@ -4,6 +4,7 @@ import { useAuth } from './AuthProvider'
 import { Button } from '../ui/button'
 import { Skeleton } from '../ui/skeleton'
 import { ErrorState } from '../ui/states'
+import { inStoreApp } from '@/shared/platform/store-app'
 
 /**
  * Blocks children until a studio session exists; bounces to /login otherwise.
@@ -102,12 +103,12 @@ function PlanExpired() {
         <h1 className="text-xl font-semibold">Subscription expired</h1>
         <p className="mt-1 text-sm text-muted-foreground">
           {isOwner
-            ? 'Your studio’s plan has lapsed. Renew to regain access.'
+            ? inStoreApp() ? 'Your studio’s plan has lapsed. Plans are managed on studioautopilot.in in a web browser.' : 'Your studio’s plan has lapsed. Renew to regain access.'
             : "Your studio’s plan has lapsed. Contact your studio’s owner to renew."}
         </p>
         {isOwner ? (
           <Button className="mt-4" onClick={() => void navigate({ to: '/settings/subscription' })}>
-            Renew plan
+            {inStoreApp() ? 'See your plan' : 'Renew plan'}
           </Button>
         ) : (
           <Button className="mt-4" variant="outline" onClick={() => void signOut()}>

@@ -99,3 +99,34 @@ export function fcmVerdict(status: number, body: string): 'ok' | 'gone' | 'retry
 export function pemOf(raw: string): string {
   return raw.replace(/\\n/g, '\n').trim()
 }
+
+// ── iPhone push through Expo's push service (0328 follow-up) ─────────────
+// An iPhone registers an Expo push token (ExponentPushToken[...]); Expo holds
+// the studio's Apple push key and delivers through APNs. Android keeps going
+// straight to FCM.
+
+export const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send'
+
+export const isExpoToken = (token: string): boolean => /^Expo(nent)?PushToken\[[^\]]+\]$/.test(token)
+
+/** One Expo push message: the same words and data as the FCM one. */
+export function expoMessage(token: string, n: PushNotice, unread: number | null) {
+  const m = fcmMessage(token, n, unread).message
+  return {
+    to: token,
+    title: m.notification.title,
+    ...(m.notification.body ? { body: m.notification.body } : {}),
+    data: m.data,
+    sound: 'default',
+    priority: 'high',
+    channelId: m.android.notification.channel_id,
+    ...(unread !== null ? { badge: unread } : {}),
+  }
+}
+
+/** Expo's ticket for one message: a token gone for good is DeviceNotRegistered. */
+export function expoVerdict(status: number, ticket: { status?: string; details?: { error?: string } } | undefined): 'ok' | 'gone' | 'retry' {
+  if (status < 200 || status >= 300 || !ticket) return 'retry'
+  if (ticket.status === 'ok') return 'ok'
+  return ticket.details?.error === 'DeviceNotRegistered' ? 'gone' : 'retry'
+}

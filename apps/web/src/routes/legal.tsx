@@ -298,6 +298,10 @@ export function DataDeletionPage() {
       </LegalSection>
       <LegalSection n={4} title="Delete your data">
         <p>
+          Signed in, open My profile (or Account in the phone app) and press Delete my account. Your login stops at once and
+          your data is removed within 30 days; if you own the studio, its data goes too.
+        </p>
+        <p>
           Email <Email /> from the address you signed up with, and say what to delete: the Facebook leads, or your whole account.
           We confirm within {LEGAL.responseTime.toLowerCase()} and finish within 30 days, apart from what the law requires us to
           keep, such as payment records.

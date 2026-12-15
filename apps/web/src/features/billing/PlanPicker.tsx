@@ -27,6 +27,7 @@ import { COMPARE, INCLUDED, quoteWords, tierPlans, type Cell } from './plan-feat
 import { bestSaving, monthlyOf, percentOff, savingWords, sectionOrder, twinOf, withGst } from './price-lists'
 import { perDay } from './usage'
 import { offerFor, offerPrice } from './offer'
+import { inStoreApp, STORE_APP_PLAN_LINE } from '@/shared/platform/store-app'
 
 export { withGst } from './price-lists'
 
@@ -105,6 +106,8 @@ export function PlanPicker({
   offer?: MyOffer | undefined
 }) {
   const [payEvery, setPayEvery] = useState<'yearly' | 'monthly'>('yearly')
+  // The store app sells nothing: no prices, no buttons (shared/platform/store-app.ts).
+  if (inStoreApp()) return <p className="rounded-xl border bg-card p-4 text-center text-sm">{STORE_APP_PLAN_LINE}</p>
   const reg = tierPlans(regular, payEvery)
   const mem = tierPlans(member, payEvery)
   if (reg.length === 0 && mem.length === 0) return null

@@ -3,6 +3,7 @@ import { AlertTriangle } from 'lucide-react'
 import { useAuth } from '@/shared/auth/AuthProvider'
 import { StatusBadge } from '@/shared/ui/status-badge'
 import { humanize } from '@/shared/ui/format'
+import { inStoreApp } from '@/shared/platform/store-app'
 
 /**
  * Lovable parity: plan-expiry banner. Owners (and the admin billing allowlist:
@@ -20,13 +21,13 @@ export function PlanExpiryBanner() {
         <AlertTriangle className="size-4 shrink-0" />
         <span>
           {session.plan_gate === 'grace'
-            ? `Your plan is in grace${session.plan_expiry ? ` until ${new Date(session.plan_expiry).toLocaleDateString('en-IN')}` : ''}. Renew to keep everything running.`
-            : 'Your plan has expired. Renew to restore full access.'}
+            ? `Your plan is in grace${session.plan_expiry ? ` until ${new Date(session.plan_expiry).toLocaleDateString('en-IN')}` : ''}.${inStoreApp() ? '' : ' Renew to keep everything running.'}`
+            : inStoreApp() ? 'Your plan has expired.' : 'Your plan has expired. Renew to restore full access.'}
         </span>
       </p>
       {session.is_owner && (
         <Link to="/settings/subscription" className="font-medium text-primary hover:underline">
-          <StatusBadge tone={tone}>{humanize(session.plan_gate)}</StatusBadge> Renew now
+          <StatusBadge tone={tone}>{humanize(session.plan_gate)}</StatusBadge> {inStoreApp() ? 'Your plan' : 'Renew now'}
         </Link>
       )}
     </div>

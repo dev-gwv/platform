@@ -40,8 +40,9 @@ GET /public/app-config
 
 ## Push notifications
 
-Every bell notification also goes to the person's phones, through Firebase Cloud
-Messaging (which reaches iPhones through APNs, set up in the Firebase project).
+Every bell notification also goes to the person's phones: Android through
+Firebase Cloud Messaging (the phone's FCM token), iPhone through Expo's push
+service (an `ExponentPushToken[...]`; Expo holds the Apple push key).
 
 1. After sign-in, and whenever Firebase hands the app a new token:
    `POST /me/devices` `{ token, platform: "android"|"ios", app_version }`.
@@ -69,3 +70,5 @@ critical ones -- create both on first start.
   the three values are `project_id`, `client_email`, `private_key` from that file).
   Without them phones still register and nothing is sent.
 - `GOOGLE_MOBILE_CLIENT_IDS` -- the apps' Google OAuth client ids, comma-separated.
+- `EXPO_ACCESS_TOKEN` -- only if the Expo project turns on enhanced push security.
+- `APPLE_CLIENT_IDS` -- the iPhone app's bundle id, for Sign in with Apple.

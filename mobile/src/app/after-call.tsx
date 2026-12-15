@@ -16,6 +16,7 @@ import {
 import { useAfterCall } from '@/lib/leads'
 import { Button, Card, Field, s } from '@/ui/kit'
 import { colors } from '@/ui/theme'
+import { DateField } from '@/ui/DateField'
 
 /**
  * "How did the call go?" -- the website's after-call sheet, by the same rules
@@ -82,7 +83,7 @@ export default function AfterCall() {
               <Chip key={n.key} on={next === n.key} label={n.label} onPress={() => setNext(n.key)} />
             ))}
           </View>
-          {next === 'pick' ? <Field label="Day (YYYY-MM-DD), at 11 am" value={day} onChangeText={setDay} autoCapitalize="none" /> : null}
+          {next === 'pick' ? <DateField label="Which day? (at 11 am)" value={day} onChange={setDay} required /> : null}
         </Card>
       ) : null}
       <Field label="Note (optional)" value={note} onChangeText={setNote} multiline maxLength={8000} style={{ minHeight: 70, textAlignVertical: 'top', paddingTop: 12 }} />

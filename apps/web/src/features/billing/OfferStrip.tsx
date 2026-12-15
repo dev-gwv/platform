@@ -3,6 +3,7 @@ import { Gift } from 'lucide-react'
 import { Button } from '@/shared/ui/button'
 import { useMarkOfferSeen, useMyOffer } from './offer-api'
 import { offerLastDay, offerPlansWords } from './offer'
+import { inStoreApp } from '@/shared/platform/store-app'
 
 /**
  * The owner's personal offer from Studio AutoPilot (0268), in one gold strip:
@@ -14,7 +15,8 @@ import { offerLastDay, offerPlansWords } from './offer'
 export function OfferStrip({ withLink = false }: { withLink?: boolean }) {
   const offer = useMyOffer().data
   useMarkOfferSeen(offer?.id)
-  if (!offer) return null
+  // The store app shows no offers or prices (shared/platform/store-app.ts).
+  if (!offer || inStoreApp()) return null
   return (
     <div className="mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-tone-amber/50 bg-tone-amber-soft px-4 py-3">
       <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-tone-amber text-card">

@@ -52,7 +52,9 @@
           "cameraPermission": "Studio AutoPilot uses the camera for the attendance selfie your studio asks for.",
           "photosPermission": false
         }
-      ]
+      ],
+      "@react-native-community/datetimepicker",
+      "@sentry/react-native"
     ],
     "experiments": {
       "typedRoutes": true

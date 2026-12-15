@@ -5,6 +5,9 @@ import * as Notifications from 'expo-notifications'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { SessionProvider, useSession } from '@/lib/session'
 import { pathOfResponse } from '@/lib/push'
+import { startCrashReports, wrapRoot } from '@/lib/crash'
+
+startCrashReports()
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: 1 } } })
 
@@ -12,7 +15,7 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30
  * The app's root: who is signed in decides which screens exist. Too old an
  * app sees only the update screen; signed out, only sign-in.
  */
-export default function Root() {
+function Root() {
   return (
     <QueryClientProvider client={queryClient}>
       <SessionProvider>
@@ -59,3 +62,5 @@ function Screens() {
     </Stack>
   )
 }
+
+export default wrapRoot(Root)
