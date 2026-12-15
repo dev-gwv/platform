@@ -26,6 +26,7 @@ import { drainSupportCalls, queueDailySummary } from '../../lib/support-call-sto
 import { syncSupportCalendar } from '../../lib/support-calendar-sync'
 import { runTicketAssistant } from '../../lib/support-ticket-store'
 import { drainSheet } from '../../lib/sheet-sync-store'
+import { drainPush } from '../../lib/push-store'
 import { autoCloseTickets, queueWeeklySummary } from '../../lib/support-ticket-followups'
 import { sweepSupportChats } from '../../lib/support-chat-store'
 import { runSuccessSync } from '../success/sync'
@@ -373,7 +374,9 @@ export const cronRouter = new Hono<AppEnv>()
       const chats = await sweepSupportChats(c.env).catch((err: unknown) => ({ error: String(err instanceof Error ? err.message : err) }))
       // 0319: the owner's Google Sheet of sales, access and support calls.
       const sheet = await drainSheet(c.env).catch((err: unknown) => ({ error: String(err instanceof Error ? err.message : err) }))
-      return { calendar, summary, tickets, selfClosed, weekly, chats, sheet, ...(await drainSupportCalls(c.env)) }
+      // 0328: phone pushes the API missed hearing (a restart), sent here instead.
+      const push = await drainPush(c.env).catch((err: unknown) => ({ error: String(err instanceof Error ? err.message : err) }))
+      return { calendar, summary, tickets, selfClosed, weekly, chats, sheet, push, ...(await drainSupportCalls(c.env)) }
     })
     log.info({ path: c.req.path, ...result, attendance_reminders: nudged, follow_ups_soon: followUps, daily_tasks: dailyTasks, plans_started: plansStarted, support_calls: supportCalls }, 'cron messages ran')
     return c.json(messagesCronResult.parse({ ok: true, ...result }))

@@ -13,6 +13,7 @@ import './instrument'
 import app from './index'
 import { describeError, log } from './lib/log'
 import { missingRequiredEnv } from './lib/startup'
+import { listenForPush } from './lib/push-store'
 
 // ── Refuse to start half-configured ──────────────────────────
 // In production a missing secret means a container that is "healthy" and
@@ -47,6 +48,9 @@ const server = Bun.serve({
 })
 
 console.log(`ipc-api listening on :${port}`)
+
+// 0328: phone push goes out the moment a bell notification is made.
+void listenForPush(process.env as never)
 
 // ── Stop gracefully ──────────────────────────────────────────
 // Docker sends SIGTERM on a deploy and SIGKILLs 10 s later. Stop accepting new
