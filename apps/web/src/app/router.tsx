@@ -27,6 +27,8 @@ const MyProfilePage = lazyRouteComponent(() => import('@/routes/my-profile'), 'M
 const LeavePage = lazyRouteComponent(() => import('@/routes/leave'), 'LeavePage')
 const ContactPage = lazyRouteComponent(() => import('@/routes/legal'), 'ContactPage')
 const DataDeletionPage = lazyRouteComponent(() => import('@/routes/legal'), 'DataDeletionPage')
+// 0329: the phone app opens the website signed in through a one-time code.
+const HandoffPage = lazyRouteComponent(() => import('@/routes/handoff'), 'HandoffPage')
 const PrivacyPage = lazyRouteComponent(() => import('@/routes/legal'), 'PrivacyPage')
 const RefundPage = lazyRouteComponent(() => import('@/routes/legal'), 'RefundPage')
 const TermsPage = lazyRouteComponent(() => import('@/routes/legal'), 'TermsPage')
@@ -265,6 +267,7 @@ const routeTree = rootRoute.addChildren([
   publicRoute('/refund-policy', RefundPage),
   publicRoute('/contact-us', ContactPage),
   publicRoute('/data-deletion', DataDeletionPage),
+  publicRoute('/handoff', HandoffPage),
   // Setup tutorials; the setup emails link here, often opened signed out.
   publicRoute('/help/setup', HelpSetupPage),
   // The short link to share: the same setup videos.

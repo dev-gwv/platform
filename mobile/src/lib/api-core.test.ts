@@ -1,0 +1,88 @@
+import { describe, expect, it, vi } from 'vitest'
+import { ApiError, createApi, type Tokens } from './api-core'
+
+function setup(replies: Record<string, Array<[number, unknown]>>) {
+  let tokens: Tokens | null = { access_token: 'a1', refresh_token: 'r1' }
+  const calls: { path: string; auth: string | null; headers: Record<string, string>; body: unknown }[] = []
+  const fetch = vi.fn(async (url: string, init: RequestInit) => {
+    const path = url.replace('https://api.test', '')
+    const headers = init.headers as Record<string, string>
+    calls.push({ path, auth: headers.Authorization ?? null, headers, body: init.body ? JSON.parse(String(init.body)) : null })
+    const queue = replies[path] ?? []
+    const [status, body] = queue.length > 1 ? queue.shift()! : (queue[0] ?? [404, { error: 'Not here.' }])
+    return new Response(JSON.stringify(body), { status })
+  }) as unknown as typeof globalThis.fetch
+  const signedOut = vi.fn()
+  const update = vi.fn()
+  const api = createApi({
+    baseUrl: 'https://api.test',
+    platform: 'android',
+    version: '1.0.0',
+    getTokens: async () => tokens,
+    setTokens: async (t) => {
+      tokens = t
+    },
+    onSignedOut: signedOut,
+    onUpdateRequired: update,
+    fetch,
+    sleep: async () => undefined,
+  })
+  return { api, calls, signedOut, update, tokens: () => tokens }
+}
+
+describe('the app API client', () => {
+  it('sends the token and says which app and version is asking', async () => {
+    const t = setup({ '/auth/session': [[200, { ok: 1 }]] })
+    expect(await t.api.request('/auth/session')).toEqual({ ok: 1 })
+    expect(t.calls[0]!.auth).toBe('Bearer a1')
+    expect(t.calls[0]!.headers['X-App-Platform']).toBe('android')
+    expect(t.calls[0]!.headers['X-App-Version']).toBe('1.0.0')
+  })
+
+  it('refreshes once on a 401 and tries again with the new token', async () => {
+    const t = setup({
+      '/me/due': [[401, { error: 'expired' }], [200, { late: 0 }]],
+      '/auth/refresh': [[200, { access_token: 'a2', refresh_token: 'r2' }]],
+    })
+    expect(await t.api.request('/me/due')).toEqual({ late: 0 })
+    expect(t.calls.map((c) => c.path)).toEqual(['/me/due', '/auth/refresh', '/me/due'])
+    expect(t.calls[1]!.body).toEqual({ refresh_token: 'r1' })
+    expect(t.calls[2]!.auth).toBe('Bearer a2')
+    expect(t.tokens()).toEqual({ access_token: 'a2', refresh_token: 'r2' })
+  })
+
+  it('shares one refresh between requests that fail together', async () => {
+    const t = setup({
+      '/a': [[401, {}], [200, 'A']],
+      '/b': [[401, {}], [200, 'B']],
+      '/auth/refresh': [[200, { access_token: 'a2', refresh_token: 'r2' }]],
+    })
+    expect(await Promise.all([t.api.request('/a'), t.api.request('/b')])).toEqual(['A', 'B'])
+    expect(t.calls.filter((c) => c.path === '/auth/refresh')).toHaveLength(1)
+  })
+
+  it('signs out only when the refresh itself is refused', async () => {
+    const t = setup({ '/x': [[401, {}]], '/auth/refresh': [[401, { error: 'gone' }]] })
+    await expect(t.api.request('/x')).rejects.toBeInstanceOf(ApiError)
+    expect(t.signedOut).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the session when the refresh fails for the network or the server', async () => {
+    const t = setup({ '/x': [[401, {}]], '/auth/refresh': [[503, {}]] })
+    await expect(t.api.request('/x')).rejects.toThrow()
+    expect(t.signedOut).not.toHaveBeenCalled()
+    expect(t.tokens()).toEqual({ access_token: 'a1', refresh_token: 'r1' })
+  })
+
+  it('asks for an update on 426 and passes the server words through', async () => {
+    const t = setup({ '/x': [[426, { error: 'Too old.', min_version: '1.4.0', update_url: 'https://up' }]] })
+    await expect(t.api.request('/x')).rejects.toThrow('Too old.')
+    expect(t.update).toHaveBeenCalledWith({ minVersion: '1.4.0', updateUrl: 'https://up' })
+  })
+
+  it('sends no token on an anonymous request', async () => {
+    const t = setup({ '/auth/login': [[200, { access_token: 'n', refresh_token: 'm' }]] })
+    await t.api.request('/auth/login', { method: 'POST', body: { email: 'a@b.c', password: 'x' }, anonymous: true })
+    expect(t.calls[0]!.auth).toBeNull()
+  })
+})

@@ -1,0 +1,46 @@
+name: Mobile app
+
+# The React Native (Expo) phone app in mobile/. It shares its request and
+# reply shapes with the API (packages/contracts), so a change to either is
+# checked here: types, Expo's own health check, and a real Android and iOS
+# bundle. Store builds are made with EAS (mobile/README.md), not here.
+
+on:
+  push:
+    paths:
+      - 'mobile/**'
+      - 'packages/contracts/**'
+      - 'packages/domain/**'
+      - '.github/workflows/mobile.yml'
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - 'packages/contracts/**'
+      - 'packages/domain/**'
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Types
+        run: npx tsc --noEmit
+      - name: Tests
+        run: npx --yes vitest@3 run src --root .
+      - name: Expo health check
+        run: npx --yes expo-doctor
+      - name: Android bundle
+        run: npx expo export --platform android --output-dir /tmp/export-android
+      - name: iOS bundle
+        run: npx expo export --platform ios --output-dir /tmp/export-ios

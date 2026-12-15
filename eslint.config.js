@@ -48,6 +48,9 @@ export default tseslint.config(
       // these in reports thousands of errors from code we do not own.
       'twenty-orbitcrew-main/**',
       'ipc-control-center-main/**',
+      // The phone app's Metro config is CommonJS, as Expo asks; .expo is Expo's own cache.
+      'mobile/metro.config.js',
+      'mobile/.expo/**',
     ],
   },
   js.configs.recommended,

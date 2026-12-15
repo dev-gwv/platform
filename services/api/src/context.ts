@@ -144,6 +144,8 @@ export interface Env {
    * GOOGLE_CLIENT_ID -- the phone apps' Android and iOS clients. Comma-separated.
    */
   GOOGLE_MOBILE_CLIENT_IDS?: string
+  /** 0329: Sign in with Apple -- the iOS app's bundle id (and a Services ID for the web, if any). Comma-separated. */
+  APPLE_CLIENT_IDS?: string
   /** 0328: a Firebase service account for phone push (FCM HTTP v1). All three, or no push. */
   FCM_PROJECT_ID?: string
   FCM_CLIENT_EMAIL?: string

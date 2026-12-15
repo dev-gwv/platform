@@ -47,6 +47,9 @@ import { originAllowed } from '../../lib/allowed-origins'
 import { sendVerificationEmail, sendPasswordResetEmail } from '../../lib/email'
 import { sendWelcomeFor } from '../../lib/onboarding'
 import { inviteAcceptPath, NO_PASSWORD_MESSAGE } from '../../lib/invite-safety'
+import { deletionPost, makeHandoff, redeemHandoff, requestAccountDeletion, verifyAppleToken } from '../../lib/app-auth'
+import { postToGroup } from '../../lib/support-ticket-store'
+import { drainSupportCalls } from '../../lib/support-call-store'
 
 /**
  * A throwaway hash to verify against when no account matches, so a miss costs
@@ -222,8 +225,151 @@ const resetLink = (env: AppEnv['Bindings'], raw: string) => `${env.APP_URL}/rese
  * Auth router (self-issued, no GoTrue). Register creates the auth user + studio
  * and emails a verification link; sign-in is refused until the email is verified.
  */
+/**
+ * After a provider proved the email (Google, or Apple since 0328): sign in the
+ * login with that email, or make one and send it to name its studio. The same
+ * steps Google sign-in always took, shared so Apple takes them too.
+ */
+async function providerSignIn(c: Context<AppEnv>, email: string, via: 'google' | 'apple') {
+  const rows = await attempt(c, `auth.${via}.lookup`, () =>
+    withService(c.env, (sql) => sql<{ id: string; email_verified: boolean }[]>`select id, email_verified from auth.users where lower(email) = ${email}`),
+  )
+  if (!rows) fail(503, 'The service is temporarily unavailable. Please try again in a moment.')
+  const row = rows[0]
+
+  // No account with this email at all: Google already proved mailbox control,
+  // so this is a first-time sign-in, not a dead end -- create the identity and
+  // send them to /complete-setup to name their studio, the same as the original
+  // app's Google flow. No company exists yet, so nothing else is created here.
+  if (!row) {
+    const created = await attempt(c, `auth.${via}.create`, () =>
+      withService(c.env, async (sql) => {
+        const [u] = await sql<{ id: string }[]>`
+          insert into auth.users (email, encrypted_password, email_verified, email_verified_at)
+          values (${email}, null, true, now())
+          returning id`
+        return u!.id
+      }),
+    )
+    if (!created) fail(503, 'The service is temporarily unavailable. Please try again in a moment.')
+    await markInboxProven(c, created)
+    await claimPlatformAdmin(c, created)
+    return c.json({ ...(await signIn(c, created)), needs_setup: true })
+  }
+
+  // Google proves mailbox control: auto-verify if still pending, and an
+  // email the owner named a platform admin (0291) becomes one.
+  //
+  // A login whose inbox was never proven may have been made by a studio,
+  // with a password that studio chose: once the real owner of the mailbox
+  // arrives, that password stops working and its sessions end (0294), so
+  // nobody else holds a way in.
+  await attempt(c, `auth.${via}.adopt`, () =>
+    withService(c.env, async (sql) => {
+      const [u] = await sql<{ proven: boolean; has_pw: boolean }[]>`
+        select email_proven_at is not null as proven, encrypted_password is not null as has_pw
+          from auth.users where id = ${row.id}`
+      if (u && !u.proven && u.has_pw) {
+        await sql`update auth.users set encrypted_password = null where id = ${row.id}`
+        await sql`select revoke_all_sessions(${row.id})`
+      }
+      return true
+    }),
+  )
+  await markInboxProven(c, row.id)
+  await claimPlatformAdmin(c, row.id)
+  if (!row.email_verified) {
+    await attempt(c, `auth.${via}.verify`, () =>
+      withService(c.env, (sql) => sql`update auth.users set email_verified = true where id = ${row.id}`),
+    )
+  }
+
+  // Someone who signed in with Google once but never named their studio has a
+  // login and no studio. Without needs_setup the app took them as signed in,
+  // found nothing to open and sent them back to sign in, every time.
+  // Someone whose every studio has turned them off is told so, as /login does.
+  const access = await attempt(c, `auth.${via}.access`, () =>
+    withService(c.env, async (sql) => {
+      const [r] = await sql<{ active: number; studios: number; studio: string | null }[]>`
+        select (select count(*)::int from list_login_profiles(${row.id})) as active,
+               (select count(*)::int
+                  from users u
+                  join auth.users p on p.id = u.user_id
+                 where p.id = ${row.id} or p.identity_id = ${row.id}) as studios,
+               (select c.name
+                  from users u
+                  join auth.users p on p.id = u.user_id
+                  join companies c on c.id = u.company_id
+                 where p.id = ${row.id} or p.identity_id = ${row.id}
+                 order by u.deleted_at desc nulls first
+                 limit 1) as studio`
+      return r ?? null
+    }),
+  )
+  if (access && access.studios === 0) {
+    return c.json({ ...(await signIn(c, row.id)), needs_setup: true })
+  }
+  if (access && access.active === 0 && access.studio) {
+    fail(403, `Your sign-in for ${access.studio} has been turned off. Ask ${access.studio} to turn it back on.`)
+  }
+
+  return c.json(await signIn(c, row.id))
+}
+
 export const authRouter = new Hono<AppEnv>()
   .route('/', welcomeRoutes)
+
+  // 0329: Sign in with Apple, from the iPhone app (Apple requires it beside
+  // Google). Apple proves the email; then the same steps as Google.
+  .post('/apple', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { identity_token?: unknown }
+    const token = typeof body.identity_token === 'string' ? body.identity_token.trim() : ''
+    if (!token) fail(422, 'Missing Apple token.')
+    const audiences = (c.env.APPLE_CLIENT_IDS ?? '').split(',').map((s) => s.trim()).filter(Boolean)
+    if (!audiences.length) fail(503, 'Sign in with Apple is not set up on this server.')
+    const claims = await verifyAppleToken(token, audiences)
+    if (!claims) fail(401, 'Could not verify the Apple sign-in. Please try again.')
+    if (!claims.emailVerified) fail(401, 'Your Apple email is not verified.')
+    return providerSignIn(c, claims.email, 'apple')
+  })
+
+  // 0329: open the website signed in from the app (the screens it shows as
+  // the website). The code works once, within two minutes, for this login.
+  .post('/web-link', requireAuth, async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { next?: unknown }
+    const link = await attempt(c, 'auth.web_link', () => makeHandoff(c.env, c.get('auth').userId, typeof body.next === 'string' ? body.next : null))
+    if (!link) fail(503, 'Try again in a moment.')
+    return c.json({ url: link.url, expires_at: link.expiresAt })
+  })
+
+  .post('/handoff', async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { code?: unknown }
+    const got = await attempt(c, 'auth.handoff', () => redeemHandoff(c.env, typeof body.code === 'string' ? body.code : ''))
+    if (!got) fail(401, 'This sign-in link has already been used or has run out. Open it again from the app.')
+    // The same studio the app is signed into: the code was made for that login.
+    return c.json({ ...(await signIn(c, got.userId, got.userId)), next: got.next })
+  })
+
+  // 0329: Delete my account (the stores require it in the app). The login stops
+  // working now; the data goes within 30 days (the Data Deletion page).
+  .post('/delete-account', requireAuth, async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { confirm?: unknown; reason?: unknown }
+    if (body.confirm !== 'DELETE') fail(422, 'Type DELETE to confirm.')
+    const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 500) || null : null
+    const auth = c.get('auth')
+    await audit(c, { action: 'account.deletion_requested', entityType: 'user', entityId: auth.userId, after: { owner: auth.isOwner } })
+    const done = await attempt(c, 'auth.delete_account', () =>
+      requestAccountDeletion(c.env, { userId: auth.userId, companyId: auth.companyId, email: auth.email, isOwner: auth.isOwner }, reason, c.req.header('x-app-platform') ? 'app' : 'web'),
+    )
+    if (!done) fail(503, 'That could not be done just now. Try again, or email us from the Data Deletion page.')
+    const site = (c.env.APP_URL ?? '').replace(/\/+$/, '')
+    await attempt(c, 'auth.delete_account_post', () =>
+      postToGroup(c.env, null, deletionPost({ email: auth.email, studio: done.studio, isOwner: auth.isOwner, reason }, `${site}/platform/studios`), `deletion:${done.id}`),
+    )
+    void drainSupportCalls(c.env).catch(() => undefined)
+    clearRefreshCookie(c)
+    return c.json({ ok: true })
+  })
   .post('/register', async (c) => {
     const parsed = registerRequest.safeParse(await c.req.json().catch(() => ({})))
     if (!parsed.success) fail(422, 'Please check the form and try again.')
@@ -431,89 +577,7 @@ export const authRouter = new Hono<AppEnv>()
     const email = (info.email ?? '').toLowerCase().trim()
     if (!email) fail(401, 'No email in Google token.')
 
-    const rows = await attempt(c, 'auth.google.lookup', () =>
-      withService(c.env, (sql) => sql<{ id: string; email_verified: boolean }[]>`select id, email_verified from auth.users where lower(email) = ${email}`),
-    )
-    if (!rows) fail(503, 'The service is temporarily unavailable. Please try again in a moment.')
-    const row = rows[0]
-
-    // No account with this email at all: Google already proved mailbox control,
-    // so this is a first-time sign-in, not a dead end -- create the identity and
-    // send them to /complete-setup to name their studio, the same as the original
-    // app's Google flow. No company exists yet, so nothing else is created here.
-    if (!row) {
-      const created = await attempt(c, 'auth.google.create', () =>
-        withService(c.env, async (sql) => {
-          const [u] = await sql<{ id: string }[]>`
-            insert into auth.users (email, encrypted_password, email_verified, email_verified_at)
-            values (${email}, null, true, now())
-            returning id`
-          return u!.id
-        }),
-      )
-      if (!created) fail(503, 'The service is temporarily unavailable. Please try again in a moment.')
-      await markInboxProven(c, created)
-      await claimPlatformAdmin(c, created)
-      return c.json({ ...(await signIn(c, created)), needs_setup: true })
-    }
-
-    // Google proves mailbox control: auto-verify if still pending, and an
-    // email the owner named a platform admin (0291) becomes one.
-    //
-    // A login whose inbox was never proven may have been made by a studio,
-    // with a password that studio chose: once the real owner of the mailbox
-    // arrives, that password stops working and its sessions end (0294), so
-    // nobody else holds a way in.
-    await attempt(c, 'auth.google.adopt', () =>
-      withService(c.env, async (sql) => {
-        const [u] = await sql<{ proven: boolean; has_pw: boolean }[]>`
-          select email_proven_at is not null as proven, encrypted_password is not null as has_pw
-            from auth.users where id = ${row.id}`
-        if (u && !u.proven && u.has_pw) {
-          await sql`update auth.users set encrypted_password = null where id = ${row.id}`
-          await sql`select revoke_all_sessions(${row.id})`
-        }
-        return true
-      }),
-    )
-    await markInboxProven(c, row.id)
-    await claimPlatformAdmin(c, row.id)
-    if (!row.email_verified) {
-      await attempt(c, 'auth.google.verify', () =>
-        withService(c.env, (sql) => sql`update auth.users set email_verified = true where id = ${row.id}`),
-      )
-    }
-
-    // Someone who signed in with Google once but never named their studio has a
-    // login and no studio. Without needs_setup the app took them as signed in,
-    // found nothing to open and sent them back to sign in, every time.
-    // Someone whose every studio has turned them off is told so, as /login does.
-    const access = await attempt(c, 'auth.google.access', () =>
-      withService(c.env, async (sql) => {
-        const [r] = await sql<{ active: number; studios: number; studio: string | null }[]>`
-          select (select count(*)::int from list_login_profiles(${row.id})) as active,
-                 (select count(*)::int
-                    from users u
-                    join auth.users p on p.id = u.user_id
-                   where p.id = ${row.id} or p.identity_id = ${row.id}) as studios,
-                 (select c.name
-                    from users u
-                    join auth.users p on p.id = u.user_id
-                    join companies c on c.id = u.company_id
-                   where p.id = ${row.id} or p.identity_id = ${row.id}
-                   order by u.deleted_at desc nulls first
-                   limit 1) as studio`
-        return r ?? null
-      }),
-    )
-    if (access && access.studios === 0) {
-      return c.json({ ...(await signIn(c, row.id)), needs_setup: true })
-    }
-    if (access && access.active === 0 && access.studio) {
-      fail(403, `Your sign-in for ${access.studio} has been turned off. Ask ${access.studio} to turn it back on.`)
-    }
-
-    return c.json(await signIn(c, row.id))
+    return providerSignIn(c, email, 'google')
   })
 
   // A login with no studio that was invited to one -- a team member who pressed

@@ -1,0 +1,53 @@
+import { useEffect } from 'react'
+import { Stack, router } from 'expo-router'
+import { StatusBar } from 'expo-status-bar'
+import * as Notifications from 'expo-notifications'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { SessionProvider, useSession } from '@/lib/session'
+import { pathOfResponse } from '@/lib/push'
+
+const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: 1 } } })
+
+/**
+ * The app's root: who is signed in decides which screens exist. Too old an
+ * app sees only the update screen; signed out, only sign-in.
+ */
+export default function Root() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <SessionProvider>
+        <StatusBar style="dark" />
+        <Screens />
+      </SessionProvider>
+    </QueryClientProvider>
+  )
+}
+
+function Screens() {
+  const { status, update } = useSession()
+  const signedIn = status === 'signedIn'
+
+  // A tapped alert opens what the bell would open, as the website inside the app.
+  const lastResponse = Notifications.useLastNotificationResponse()
+  useEffect(() => {
+    const path = pathOfResponse(lastResponse ?? null)
+    if (signedIn && path) router.push({ pathname: '/web', params: { next: path } })
+  }, [lastResponse, signedIn])
+
+  if (status === 'loading') return null
+  return (
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Protected guard={!!update}>
+        <Stack.Screen name="update-required" />
+      </Stack.Protected>
+      <Stack.Protected guard={!update && signedIn}>
+        <Stack.Screen name="(app)" />
+        <Stack.Screen name="web" options={{ headerShown: true, title: '' }} />
+        <Stack.Screen name="delete-account" options={{ headerShown: true, title: 'Delete my account' }} />
+      </Stack.Protected>
+      <Stack.Protected guard={!update && !signedIn}>
+        <Stack.Screen name="sign-in" />
+      </Stack.Protected>
+    </Stack>
+  )
+}
