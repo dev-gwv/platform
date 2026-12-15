@@ -120,6 +120,7 @@ export const batchesRoutes = new Hono<AppEnv>()
             status = coalesce(${d.status ?? null}, status),
             settings = case when ${has('settings')} then ${d.settings ? sql.json(d.settings) : null}::jsonb else settings end,
             paid_sheet_url = case when ${has('paid_sheet_url')} then ${d.paid_sheet_url ?? null} else paid_sheet_url end,
+            open_signin = coalesce(${d.open_signin ?? null}, open_signin),
             paid_sheet_map = case when ${has('paid_sheet_map')} then ${d.paid_sheet_map ? sql.json(d.paid_sheet_map) : null}::jsonb else paid_sheet_map end
            where id = ${id} and company_id = ${auth.companyId}
           returning id`

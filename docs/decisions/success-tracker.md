@@ -19,13 +19,22 @@ its title to the index in CLAUDE.md.
   `/success/app/missions`, `/success/app/missions/:n`, `/success/app/leaders`, `/success/app/me`, with
   its own "Add to Home Screen" manifest (`public/success.webmanifest`).
 
-- **Students sign in with their mobile number alone** (the owner's explicit choice: no OTP, no password).
-  The mitigations that come with it: the number must be on an **active** batch, as paid or seen by Zoom at
-  a mission; per address 20 tries in 15 minutes and 8 unknown numbers an hour; per number 10 tries an hour;
-  the reply to an unknown number names nobody; the session is a random token kept on the phone, the server
-  keeps only its sha-256 (`st_sessions`, 180 days, Sign out ends it at once); a student sees only their own
-  details -- everyone else is a first name, a last initial and numbers, never a phone or an email; their own
-  number shows masked but for the last four digits. A number in two running batches picks one.
+- **Students sign in with their mobile number alone, and any number can join (owner, 15 Dec, 0327):** "For
+  the time being, let any number go in. Any number does not have to be tallied with the database." No OTP, no
+  password. Each batch has **Settings → Sign-in → "Anyone with a mobile number can join"**, on by default
+  (existing batches too). A number already in a running batch signs in as before (in an open batch whether
+  paid or not). A number no batch knows types **Your name** (first and last, one box, 2-60 letters) and
+  **Join**: it becomes a student of that batch's studio, unpaid, shown on Students as **Joined
+  themselves**, where the admin can edit the name, mark paid or remove them. Several open running batches
+  → the "Which batch?" picker first (program · batch). No open batch → "We could not find this number in a
+  running batch". **Switch it off** and the old rule is back: only numbers on the student list, as paid or
+  seen by Zoom at a mission. A removed (archived) student cannot sign in, nor join that batch again.
+  The limits that stay: per address 20 tries in 15 minutes, 8 unknown numbers an hour and **10 new joins an
+  hour**; per number 10 tries an hour; the reply to an unknown number names nobody; the session is a random
+  token kept on the phone, the server keeps only its sha-256 (`st_sessions`, 180 days, Sign out ends it at
+  once); a student sees only their own details -- everyone else is a first name, a last initial and
+  numbers, never a phone or an email; their own number shows masked but for the last four digits. A number
+  in two running batches picks one.
 
 - **1,000 points a mission** by default (12,000 for 12): came to the live 300, stayed till the end 100,
   assignment on time 500 (late = half), up to 100 more for the assignment's quality (part 2). A streak bonus

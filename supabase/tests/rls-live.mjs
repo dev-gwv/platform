@@ -4526,6 +4526,11 @@ if (listed) {
     { preview: preview.json, saved: savedCsv.status, overview: overview.json.missions?.[0] },
   )
 
+  // Open sign-in (0327) is on by default; closed, the 0324 rule: only the student list.
+  const startsOpen = (await api('/success/batches', { token: aToken })).json.batches?.find((x) => x.id === bid)?.open_signin
+  const closeIt = await api(`/success/batches/${bid}`, { token: aToken, method: 'PATCH', body: { open_signin: false } })
+  const nowClosed = (await api('/success/batches', { token: aToken })).json.batches?.find((x) => x.id === bid)?.open_signin
+  check('success: a batch starts open to any number, and the owner can close it', startsOpen === true && closeIt.status === 200 && nowClosed === false, { startsOpen, close: closeIt.status, nowClosed })
   const unknown = await api('/public/success/sign-in', { ip, method: 'POST', body: { phone: randPhone() } })
   const bad = await api('/public/success/sign-in', { ip, method: 'POST', body: { phone: '12345' } })
   const signIn = await api('/public/success/sign-in', { ip, method: 'POST', body: { phone: `+91 ${priya}` } })
@@ -4557,6 +4562,39 @@ if (listed) {
     asStudio.status === 401 && noToken.status === 401 && fromB.status === 404 && bList.status === 200 &&
       !bList.json.batches.some((x) => x.id === bid) && bEdit.status === 404,
     { asStudio: asStudio.status, noToken: noToken.status, fromB: fromB.status, bList: bList.json.batches?.length, bEdit: bEdit.status },
+  )
+
+  // Open again: a number nobody knows gives a name and joins (0327).
+  await api(`/success/batches/${bid}`, { token: aToken, method: 'PATCH', body: { open_signin: true } })
+  const newcomer = randPhone()
+  const jip = '198.51.100.77'
+  let stAsk = await api('/public/success/sign-in', { ip: jip, method: 'POST', body: { phone: newcomer } })
+  // Other open batches on this database? Pick ours.
+  if (stAsk.json.status === 'pick') stAsk = await api('/public/success/sign-in', { ip: jip, method: 'POST', body: { phone: newcomer, batch_id: bid } })
+  const stBadName = await api('/public/success/sign-in', { ip: jip, method: 'POST', body: { phone: newcomer, batch_id: bid, name: 'N' } })
+  const stJoined = await api('/public/success/sign-in', { ip: jip, method: 'POST', body: { phone: newcomer, batch_id: bid, name: '  Neha   Joiner ' } })
+  const stTwice = await api('/public/success/sign-in', { ip: jip, method: 'POST', body: { phone: newcomer, batch_id: bid, name: 'Neha Joiner' } })
+  const stJMe = await api('/public/success/me', { token: stJoined.json.token })
+  const stJLeaders = await api('/public/success/leaders', { token: stJoined.json.token })
+  const stRoster = await api(`/success/batches/${bid}/members`, { token: aToken })
+  const stSelf = Array.isArray(stRoster.json) ? stRoster.json.filter((m) => m.phone === newcomer) : []
+  const stJSeen = JSON.stringify(stJLeaders.json)
+  check(
+    'success: open sign-in -- a new number is asked its name, joins once as "Joined themselves" (unpaid), and sees the board without anyone\'s phone',
+    stAsk.status === 200 && stAsk.json.status === 'name' && stAsk.json.batch_id === bid && stBadName.status === 422 &&
+      stJoined.status === 200 && stJoined.json.status === 'ok' && stTwice.status === 200 && stTwice.json.status === 'ok' &&
+      stJMe.status === 200 && stJMe.json.me.name === 'Neha Joiner' && stJLeaders.status === 200 &&
+      stSelf.length === 1 && stSelf[0].source === 'self' && stSelf[0].paid === false &&
+      !stJSeen.includes(priya) && !stJSeen.includes(rohan) && !stJSeen.includes(newcomer),
+    { ask: stAsk.json, badName: stBadName.status, joined: stJoined.json.status, twice: stTwice.json.status, me: stJMe.json.me, self: stSelf },
+  )
+  const stArchive = await api(`/success/members/${stSelf[0]?.id}`, { token: aToken, method: 'PATCH', body: { archived: true } })
+  const stAfterArchive = await api('/public/success/me', { token: stJoined.json.token })
+  const stRejoin = await api('/public/success/sign-in', { ip: jip, method: 'POST', body: { phone: newcomer, batch_id: bid, name: 'Neha Joiner' } })
+  check(
+    'success: a removed student is signed out and cannot join that batch again',
+    stArchive.status === 200 && stAfterArchive.status === 401 && stRejoin.status === 404,
+    { archive: stArchive.status, me: stAfterArchive.status, rejoin: stRejoin.status },
   )
 
   const empEmail = `success-emp-${rand()}@example.com`

@@ -1,12 +1,13 @@
 import { describe, expect, it, beforeEach } from 'vitest'
 import { resolveAccess } from '@ipc/permissions'
-import { stLeaders, stStudentState } from '@ipc/contracts'
+import { stLeaders, stSignInResponse, stStudentState } from '@ipc/contracts'
 import app from '../../index'
 import { leaderInputs, leadersOf, overviewOf, studentStateOf } from './shared'
 import { batch, live, NOW } from './fixture'
 import { prepareAttendance, fetchSheetRows, sheetCsvUrl, SheetError } from './sync'
 import { zoomClient, zoomConfigured } from './zoom'
-import { resetSignInLimits, signInLimits } from './routes-student'
+import { addressKey } from '../../middleware/security'
+import { joinName, recordJoin, resetSignInLimits, signInLimits } from './routes-student'
 
 describe('what a student sees', () => {
   it('is their own progress, rank and missions, and no one else’s details', () => {
@@ -314,5 +315,33 @@ describe('the student API', () => {
     const r = await post({ phone: '+91 98765 43210' }, '203.0.113.9')
     expect(r.status).toBe(429)
     expect(((await r.json()) as { error: string }).error).toMatch(/Too many tries/)
+  })
+
+  // Open sign-in (0327): a new number joins an open batch with a name.
+  it('takes a name of 2 to 60 letters, spaces tidied, and refuses a bad one before looking anything up', async () => {
+    expect(joinName('  Neha   Rao ')).toBe('Neha Rao')
+    expect(joinName('N')).toBeNull()
+    expect(joinName('x'.repeat(61))).toBeNull()
+    const r = await post({ phone: '9876543210', name: 'N' })
+    expect(r.status).toBe(422)
+    expect(((await r.json()) as { error: string }).error).toMatch(/your name/)
+  })
+
+  it('lets an address make 10 new members an hour, then stops it', async () => {
+    const ip = '203.0.113.20'
+    for (let i = 0; i < 10; i++) recordJoin(addressKey(ip), Date.now())
+    const r = await post({ phone: '9876543211', name: 'Neha Rao' }, ip)
+    expect(r.status).toBe(429)
+  })
+
+  it('answers "what is your name?" with the batch it will join, and nothing about anyone', () => {
+    const ask = stSignInResponse.parse({
+      status: 'name',
+      batch_id: 'f3240000-0000-4000-8000-0000000000a7',
+      batch_name: 'Batch 7',
+      program_name: 'Wedding Photography Mastery',
+      member_id: 'f3240000-0000-4000-8000-0000000000c1',
+    })
+    expect(Object.keys(ask).sort()).toEqual(['batch_id', 'batch_name', 'program_name', 'status'])
   })
 })

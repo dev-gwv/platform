@@ -66,7 +66,14 @@ export function StudentsTab({ batch }: { batch: StBatch }) {
                 <tr key={m.id} className="border-b border-border last:border-b-0">
                   <td className="px-4 py-2.5 text-muted-foreground">{m.rank}</td>
                   <td className="py-2.5">
-                    <p className="font-semibold">{m.name}</p>
+                    <p className="flex flex-wrap items-center gap-1.5 font-semibold">
+                      {m.name}
+                      {m.source === 'self' && (
+                        <span className="rounded-full border border-tone-violet/40 bg-tone-violet-soft px-2 py-0.5 text-[11px] font-medium text-tone-violet">
+                          Joined themselves
+                        </span>
+                      )}
+                    </p>
                     {m.email && <p className="text-xs text-muted-foreground">{m.email}</p>}
                   </td>
                   <td className="px-3 py-2.5 tabular-nums">{m.phone ?? '—'}</td>
@@ -139,7 +146,7 @@ function StudentDialog({ open, member, batchId, onClose }: { open: boolean; memb
           <Field label="Email (optional)">
             <Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
           </Field>
-          <Switch checked={f.paid} onChange={(paid) => setF({ ...f, paid })} label="Paid" description="Only paid students can sign in before Zoom has seen them." />
+          <Switch checked={f.paid} onChange={(paid) => setF({ ...f, paid })} label="Paid" description="With the student list only (Settings → Sign-in), unpaid students cannot sign in before Zoom has seen them." />
         </div>
         <DialogFooter className="mt-4">
           {member && (

@@ -52,6 +52,7 @@ export interface BatchRow {
   paid_sheet_map: StBatch['paid_sheet_map']
   paid_synced_at: string | null
   paid_sync_error: string | null
+  open_signin: boolean
   zoom_ignore: string[]
   members: number
 }
@@ -63,7 +64,7 @@ export interface MemberRow {
   name: string
   phone_norm: string | null
   email: string | null
-  source: 'sheet' | 'zoom' | 'manual' | 'csv'
+  source: 'sheet' | 'zoom' | 'manual' | 'csv' | 'self'
   paid: boolean
   zoom_aliases: string[]
   linked_at: string | null
@@ -99,7 +100,7 @@ export interface BatchData {
 export const BATCH_COLUMNS = (sql: TransactionSql) => sql`
   b.id, b.company_id, b.program_id, p.name as program_name, p.app_title, b.name,
   to_char(b.starts_on, 'YYYY-MM-DD') as starts_on, b.mission_count, b.status, b.settings,
-  b.paid_sheet_url, b.paid_sheet_map, b.paid_synced_at, b.paid_sync_error, b.zoom_ignore,
+  b.paid_sheet_url, b.paid_sheet_map, b.paid_synced_at, b.paid_sync_error, b.open_signin, b.zoom_ignore,
   (select count(*)::int from st_members m where m.batch_id = b.id and m.archived_at is null) as members`
 
 export const MISSION_COLUMNS = (sql: TransactionSql) => sql`
@@ -148,6 +149,7 @@ export function batchOut(b: BatchRow): StBatch {
     paid_sheet_map: b.paid_sheet_map,
     paid_synced_at: b.paid_synced_at,
     paid_sync_error: b.paid_sync_error,
+    open_signin: b.open_signin,
     members: b.members,
   }
 }

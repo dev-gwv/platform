@@ -73,6 +73,7 @@ export function batch(): BatchData {
       paid_sheet_map: null,
       paid_synced_at: null,
       paid_sync_error: null,
+      open_signin: true,
       zoom_ignore: ['ipc host'],
       members: 3,
     },

@@ -70,6 +70,8 @@ export const stBatch = z.object({
   paid_sheet_map: stSheetMap.nullable(),
   paid_synced_at: isoDateTime.nullable(),
   paid_sync_error: z.string().nullable(),
+  /** Anyone with a mobile number can join (0327, on by default); off: only the student list. */
+  open_signin: z.boolean(),
   members: z.number().int(),
 })
 export type StBatch = z.infer<typeof stBatch>
@@ -94,6 +96,7 @@ export const stBatchPatch = z.object({
   settings: stSettings.optional(),
   paid_sheet_url: optUrl,
   paid_sheet_map: stSheetMap.nullish(),
+  open_signin: z.boolean().optional(),
 })
 
 // ── Admin: missions ────────────────────────────────────────────────────
@@ -135,7 +138,8 @@ export const stMember = z.object({
   name: z.string(),
   phone: z.string().nullable(),
   email: z.string().nullable(),
-  source: z.enum(['sheet', 'zoom', 'manual', 'csv']),
+  /** 'self': joined themselves through open sign-in (0327). */
+  source: z.enum(['sheet', 'zoom', 'manual', 'csv', 'self']),
   paid: z.boolean(),
   linked_at: isoDateTime.nullable(),
   last_seen_at: isoDateTime.nullable(),
@@ -293,6 +297,8 @@ export const stSyncResult = z.object({ ok: z.boolean(), message: z.string() })
 export const stSignInRequest = z.object({
   phone: z.string().trim().min(10).max(20),
   batch_id: uuid.nullish(),
+  /** Their name, when a new number joins an open batch (0327). */
+  name: z.string().max(200).nullish(),
 })
 export const stSignInResponse = z.discriminatedUnion('status', [
   z.object({ status: z.literal('ok'), token: z.string() }),
@@ -301,6 +307,13 @@ export const stSignInResponse = z.discriminatedUnion('status', [
     batches: z.array(
       z.object({ batch_id: uuid, batch_name: z.string(), program_name: z.string() }),
     ),
+  }),
+  /** A new number and an open batch: ask their name, then send it with this batch (0327). */
+  z.object({
+    status: z.literal('name'),
+    batch_id: uuid,
+    batch_name: z.string(),
+    program_name: z.string(),
   }),
 ])
 

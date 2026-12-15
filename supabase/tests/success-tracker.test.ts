@@ -63,6 +63,7 @@ beforeAll(async () => {
   // Safe to run twice.
   await db.exec(readFileSync(join(migDir, '0324_success_tracker.sql'), 'utf8'))
   await db.exec(readFileSync(join(migDir, '0326_success_assignments.sql'), 'utf8'))
+  await db.exec(readFileSync(join(migDir, '0327_success_open_signin.sql'), 'utf8'))
   await db.exec(`
     insert into auth.users (id, email) values ('${UA}', 'a@st.test'), ('${UB}', 'b@st.test');
     insert into companies (id, name, owner_user_id) values ('${A}', 'IPC', '${UA}'), ('${B}', 'Other', '${UB}');
@@ -87,14 +88,21 @@ beforeAll(async () => {
       ('${B}', '${BB}', 'Other Student', '9000000003', true);
     insert into st_attendance (company_id, mission_id, member_id, zoom_name, minutes)
       select '${A}', m.id, s.id, 'Zara', 90 from st_missions m, st_members s where s.name = 'Zoom Zara';
+    -- The 0324 tests are the closed rule; 0327's open batches come last.
+    update st_batches set open_signin = false;
   `)
 })
 
-const signIn = (phone: string, batch: string | null, n: number) =>
-  one<{ r: { status: string; member_id?: string; batches?: { batch_name: string }[] } }>(
-    `select st_sign_in($1, $2, $3) as r`,
-    [phone, batch, hash(n)],
-  )
+type SignIn = {
+  status: string
+  member_id?: string
+  batch_id?: string
+  batch_name?: string
+  joined?: boolean
+  batches?: { batch_id: string; batch_name: string }[]
+}
+const signIn = (phone: string, batch: string | null, n: number, name: string | null = null) =>
+  one<{ r: SignIn }>(`select st_sign_in($1, $2, $3, $4) as r`, [phone, batch, hash(n), name])
 
 describe('0324: a student signs in by phone', () => {
   it('asks which batch when the number is in two running batches', async () => {
@@ -158,7 +166,7 @@ describe('0324: a student signs in by phone', () => {
     await expect(asUser(UA, `select count(*) from st_sessions`)).rejects.toThrow(
       /permission denied/,
     )
-    await expect(asUser(UA, `select st_sign_in('9876543210', null, '${hash(9)}')`)).rejects.toThrow(
+    await expect(asUser(UA, `select st_sign_in('9876543210', null, '${hash(9)}', null)`)).rejects.toThrow(
       /permission denied/,
     )
     await expect(asUser(UA, `select st_session_member('${hash(2)}')`)).rejects.toThrow(
@@ -276,6 +284,82 @@ describe('0326: assignments and sends', () => {
     await db.exec(`update st_submissions set status = 'needs_redo' where assignment_id = '${AS}'`)
     expect((await db.query(`select * from st_assignment_pending('${AS}')`)).rows).toHaveLength(3)
     await expect(asUser(UA, `select * from st_assignment_pending('${AS}')`)).rejects.toThrow(
+      /permission denied/,
+    )
+  })
+})
+
+describe('0327: open sign-in -- any number joins an open batch', () => {
+  const open = (...ids: string[]) =>
+    db.exec(
+      `update st_batches set open_signin = coalesce(id in (${ids.map((i) => `'${i}'`).join(', ') || 'null'}), false)`,
+    )
+
+  it('is on by default for every batch', async () => {
+    const r = await one<{ d: string }>(
+      `select column_default as d from information_schema.columns where table_name = 'st_batches' and column_name = 'open_signin'`,
+    )
+    expect(r.d).toBe('true')
+  })
+
+  it('refuses a number nobody knows while every batch is closed', async () => {
+    await open()
+    expect((await signIn('9222222222', null, 101, 'Neha Rao')).r.status).toBe('none')
+    expect((await signIn('9000000001', null, 102)).r.status).toBe('none')
+  })
+
+  it('asks a new number for a name, then adds them to the open batch and signs in', async () => {
+    await open(B8)
+    const ask = (await signIn('9222222222', null, 103)).r
+    expect(ask).toMatchObject({ status: 'name', batch_id: B8, batch_name: 'Batch 8' })
+    expect((await one<{ n: number }>(`select count(*)::int as n from st_members where phone_norm = '9222222222'`)).n).toBe(0)
+    const r = (await signIn('9222222222', null, 104, '  Neha   Rao ')).r
+    expect(r).toMatchObject({ status: 'ok', batch_id: B8, joined: true })
+    const m = await one<{ name: string; source: string; paid: boolean; company_id: string }>(
+      `select name, source, paid, company_id from st_members where id = $1`,
+      [r.member_id],
+    )
+    expect(m).toEqual({ name: 'Neha Rao', source: 'self', paid: false, company_id: A })
+    expect((await one<{ id: string }>(`select st_session_member($1) as id`, [hash(104)])).id).toBe(r.member_id)
+  })
+
+  it('lets a member of an open batch in even when unpaid, and a second join makes no duplicate', async () => {
+    await open(B7, B8)
+    expect((await signIn('9000000001', null, 105)).r.status).toBe('ok')
+    const again = (await signIn('9222222222', B8, 106, 'Neha Rao')).r
+    expect(again).toMatchObject({ status: 'ok', joined: false })
+    expect((await one<{ n: number }>(`select count(*)::int as n from st_members where phone_norm = '9222222222'`)).n).toBe(1)
+    await expect(signIn('9333333333', B8, 107, 'N')).rejects.toThrow(/2 to 60/)
+  })
+
+  it('shows the picker when several batches are open, and the member joins the picked batch’s studio', async () => {
+    await open(B7, B8, BB)
+    const pick = (await signIn('9444444444', null, 108)).r
+    expect(pick.status).toBe('pick')
+    expect(pick.batches!.map((b) => b.batch_name).sort()).toEqual(['B batch', 'Batch 7', 'Batch 8'])
+    expect((await signIn('9444444444', BB, 109)).r.status).toBe('name')
+    const r = (await signIn('9444444444', BB, 110, 'Kiran Das')).r
+    expect(r).toMatchObject({ status: 'ok', batch_id: BB, joined: true })
+    expect(
+      (await one<{ c: string }>(`select company_id as c from st_members where id = $1`, [r.member_id])).c,
+    ).toBe(B)
+    // A closed batch cannot be picked by hand.
+    await open(B8)
+    expect((await signIn('9555555555', BB, 111, 'Sneaky Sam')).r.status).toBe('none')
+  })
+
+  it('keeps an archived member out: no sign-in, and no joining that batch again', async () => {
+    await open(B8)
+    await db.exec(`update st_members set archived_at = now() where phone_norm = '9222222222' and batch_id = '${B8}'`)
+    expect((await one<{ id: string | null }>(`select st_session_member($1) as id`, [hash(104)])).id).toBeNull()
+    expect((await signIn('9222222222', null, 112, 'Neha Rao')).r.status).toBe('none')
+    expect((await one<{ n: number }>(`select count(*)::int as n from st_members where phone_norm = '9222222222'`)).n).toBe(1)
+  })
+
+  it('keeps the open list to the server', async () => {
+    expect((await one<{ b: unknown[] }>(`select st_open_batches(null) as b`)).b).toHaveLength(1)
+    await expect(asUser(UA, `select st_open_batches(null)`)).rejects.toThrow(/permission denied/)
+    await expect(asUser(UA, `select st_sign_in('9666666666', null, '${hash(113)}', 'X Y')`)).rejects.toThrow(
       /permission denied/,
     )
   })
