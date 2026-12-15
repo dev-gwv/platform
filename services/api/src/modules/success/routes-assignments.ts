@@ -48,6 +48,12 @@ export const assignmentsRoutes = new Hono<AppEnv>()
             const [m] =
               await sql`select 1 from st_missions where id = ${v.mission_id} and batch_id = ${batchId}`
             if (!m) return 'no_mission' as const
+            // 0330 made the mission an assignment nobody has touched or sent to:
+            // the one written now takes its place.
+            await sql`
+              delete from st_assignments a
+               where a.mission_id = ${v.mission_id} and a.auto
+                 and not exists (select 1 from st_submissions s where s.assignment_id = a.id)`
           }
           const [row] = await sql<AssignmentRow[]>`
             insert into st_assignments (company_id, batch_id, mission_id, kind, title, instructions, photos_min, photos_max,
@@ -85,7 +91,7 @@ export const assignmentsRoutes = new Hono<AppEnv>()
                set mission_id = ${v.mission_id ?? null}, kind = ${v.kind}, title = ${v.title}, instructions = ${v.instructions},
                    photos_min = ${v.photos_min}, photos_max = ${v.photos_max}, link_rule = ${v.link_rule}, text_rule = ${v.text_rule},
                    criteria = ${v.criteria}, opens_at = ${v.opens_at ?? null}, due_at = ${v.due_at ?? null},
-                   how_to_url = ${v.how_to_url}, help_email = ${v.help_email}, updated_at = now()
+                   how_to_url = ${v.how_to_url}, help_email = ${v.help_email}, auto = false, updated_at = now()
              where a.id = ${id} and a.company_id = ${auth.companyId}
                and (${v.mission_id ?? null}::uuid is null
                     or exists (select 1 from st_missions m where m.id = ${v.mission_id ?? null} and m.batch_id = a.batch_id))

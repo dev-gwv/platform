@@ -49,12 +49,15 @@ export function istDaysBetween(fromIso: string | number, toIso: string): number 
 
 // ── Links ───────────────────────────────────────────────────────────────
 
-export type LinkKind = 'youtube' | 'drive'
+export type LinkKind = 'youtube' | 'drive' | 'web'
 
 /**
- * A video link a student may send: YouTube (watch, youtu.be, shorts, live)
- * or Google Drive (a file or a folder). Anything else is refused at once, on
- * the phone and again on the server. Returns the cleaned https link.
+ * A link a student may send: YouTube (watch, youtu.be, shorts, live), Google
+ * Drive (a file or a folder, a Doc, Slides or Sheet) or, since 0330, any other
+ * public web page (Instagram, a website, Canva...) as kind 'web'. A YouTube
+ * link with no video in it, an address with no real host (localhost, an IP)
+ * and anything not http(s) are refused, on the phone and again on the server.
+ * Returns the cleaned https link.
  */
 export function videoLink(raw: string): { kind: LinkKind; url: string } | null {
   const text = raw.trim()
@@ -86,7 +89,11 @@ export function videoLink(raw: string): { kind: LinkKind; url: string } | null {
     return { kind: 'drive', url: u.toString() }
   if (host === 'docs.google.com' && /^\/(document|presentation|spreadsheets)\/d\//.test(u.pathname))
     return { kind: 'drive', url: u.toString() }
-  return null
+  // Any other public page: a real name with a word for its last part, never
+  // localhost, an IP address or a login inside the link.
+  if (u.username || u.password || u.port) return null
+  if (!/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(host) || /\.(local|internal|localhost)$/.test(host)) return null
+  return { kind: 'web', url: u.toString() }
 }
 
 /** "youtu.be/bts-one-flash" -- a link as a phone shows it. */

@@ -7,6 +7,7 @@ import {
   stLeaders,
   stMember,
   stMission,
+  stMissionPlanResult,
   stOverview,
   stProgram,
   stSheetPreview,
@@ -15,6 +16,7 @@ import {
   stSyncResult,
   z,
 } from '@ipc/contracts'
+import type { StMissionPlan } from '@ipc/contracts'
 import { ApiError, callApi } from '@/shared/api/client'
 import { config } from '@/shared/config'
 
@@ -247,6 +249,14 @@ export const useEditMission = () =>
     (v: { id: string } & Record<string, unknown>) => `/success/missions/${v.id}`,
     stMission,
     ({ id: _id, ...v }) => v,
+  )
+/** Plan the missions again (0330): "mission 8 on 15 Dec, weekly to 12". */
+export const usePlanMissions = () =>
+  useWrite(
+    'POST',
+    (v: { batchId: string } & StMissionPlan) => `/success/batches/${v.batchId}/missions/plan`,
+    stMissionPlanResult,
+    ({ batchId: _b, ...v }) => v,
   )
 export const useDeleteMission = () =>
   useWrite('DELETE', (id: string) => `/success/missions/${id}`, ok)

@@ -15,6 +15,7 @@ import { cn } from '@/shared/ui/cn'
 import { istDay, istTime, istWhen, minutesText } from '../format'
 import { STATE_WORD } from './HomePage'
 import { AiCheckCard, AssignmentCard } from './WorkCards'
+import { PointsCard } from './PointsCard'
 import { dueWords } from '../format'
 
 const CHIP: Record<StStudentMission['state'], string> = {
@@ -212,6 +213,7 @@ export function StudentMission({ s, n }: { s: StStudentState; n: number }) {
       </section>
 
       {work && <AssignmentCard a={work} />}
+      <PointsCard lines={s.how_points} title={`Points for mission ${m.number}`} />
       {work?.submission && work.submission.status !== 'submitted' && (
         <AiCheckCard sub={work.submission} criteria={work.criteria} />
       )}

@@ -5,6 +5,7 @@ import { cn } from '@/shared/ui/cn'
 import { dueWords, istWhen } from '../format'
 import { Initials, TrackerTitle } from './StudentShell'
 import { DueCard, homeAssignment } from './WorkCards'
+import { PointsCard } from './PointsCard'
 
 /** The student's Home (0324): how they are doing, their weeks, and the next live. */
 export function StudentHome({ s }: { s: StStudentState }) {
@@ -60,18 +61,15 @@ export function StudentHome({ s }: { s: StStudentState }) {
         </div>
       </section>
 
-      <div className="grid grid-cols-3 gap-2.5">
+      <div className="grid grid-cols-2 gap-2.5">
+        <Tile value={p.points.toLocaleString('en-IN')} label="Points" tone="text-tone-amber" />
         <Tile value={`${p.attended}/${p.past}`} label="Attended" tone="text-tone-green" />
         <Tile value={`${p.stayed}/${p.attended}`} label="Stayed till end" tone="text-tone-teal" />
-        {s.assignments.length > 0 ? (
-          <Tile
-            value={`${p.work_passed}/${p.work_due}`}
-            label="Assignments"
-            tone="text-tone-amber"
-          />
-        ) : (
-          <Tile value={p.points.toLocaleString('en-IN')} label="Points" tone="text-tone-amber" />
-        )}
+        <Tile
+          value={`${p.work_passed}/${p.work_due}`}
+          label="Assignments"
+          tone="text-tone-violet"
+        />
       </div>
 
       {due && <DueCard a={due} />}
@@ -80,6 +78,8 @@ export function StudentHome({ s }: { s: StStudentState }) {
       <Weeks missions={s.missions} />
 
       {next && <NextLive m={next} />}
+
+      <PointsCard lines={s.how_points} />
     </div>
   )
 }
@@ -214,7 +214,7 @@ function NextLive({ m }: { m: StStudentMission }) {
       >
         <p className="text-[15px] font-semibold">Next live: {istWhen(m.live_at)}</p>
         <p className="text-[14px] leading-snug text-muted-foreground">
-          Mission {m.number} · {m.title}
+          {m.title === `Mission ${m.number}` ? m.title : `Mission ${m.number} · ${m.title}`}
         </p>
       </Link>
       {m.join_url && (

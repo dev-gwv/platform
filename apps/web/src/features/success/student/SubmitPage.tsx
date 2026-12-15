@@ -9,6 +9,7 @@ import {
   PartyPopper,
   Send,
   X,
+  FileText,
 } from 'lucide-react'
 import { videoLink } from '@ipc/domain'
 import type { StStudentAssignment, StStudentState } from '@ipc/contracts'
@@ -21,8 +22,8 @@ import { AiCheckCard, AssignmentCard, proofWords } from './WorkCards'
 
 /**
  * Sending an assignment from the phone (0326): add photos or screenshots
- * (camera or gallery, several at once, made small before they go), paste a
- * YouTube or Google Drive link (checked as it is typed), an optional note,
+ * (camera or gallery, several at once, made small before they go) or a PDF,
+ * paste a link -- YouTube, Google Drive or any page (0330) -- an optional note,
  * and one big Send with its progress. Then: "Sent! The AI is checking it".
  */
 
@@ -125,13 +126,17 @@ function SubmitForm({ a }: { a: StStudentAssignment }) {
     setError(null)
     const files = [...list].slice(0, Math.max(0, room))
     if (list.length > files.length)
-      setError(`At most ${a.photos_max} photos — the first ${files.length} were added.`)
+      setError(`At most ${a.photos_max} files — the first ${files.length} were added.`)
     setShrinking((n) => n + files.length)
     for (const f of files) {
       try {
         const small = f.type.startsWith('image/') ? (await shrinkPhoto(f)).file : f
         if (small.size > MAX_BYTES) {
-          setError('One photo is larger than 8 MB even after making it smaller. Pick another.')
+          setError(
+            f.type === 'application/pdf'
+              ? 'That PDF is larger than 8 MB. Put it on Google Drive and paste the link below.'
+              : 'One photo is larger than 8 MB even after making it smaller. Pick another.',
+          )
           continue
         }
         const url = URL.createObjectURL(small)
@@ -201,7 +206,7 @@ function SubmitForm({ a }: { a: StStudentAssignment }) {
           <input
             ref={input}
             type="file"
-            accept="image/*"
+            accept="image/*,application/pdf"
             multiple
             className="sr-only"
             tabIndex={-1}
@@ -223,7 +228,7 @@ function SubmitForm({ a }: { a: StStudentAssignment }) {
             )}
           >
             <span className="inline-flex items-center gap-2">
-              <Camera className="size-6" aria-hidden /> Add photos / screenshots
+              <Camera className="size-6" aria-hidden /> Add photos, screenshots or a PDF
             </span>
             <span className="text-[14px] font-medium">
               {shrinking > 0 ? (
@@ -239,11 +244,20 @@ function SubmitForm({ a }: { a: StStudentAssignment }) {
             <ul className="grid grid-cols-3 gap-2">
               {photos.map((p, i) => (
                 <li key={p.key} className="relative">
-                  <img
-                    src={p.url}
-                    alt={`Photo ${i + 1}`}
-                    className="aspect-square w-full rounded-xl object-cover"
-                  />
+                  {p.file.type === 'application/pdf' ? (
+                    <span className="flex aspect-square w-full flex-col items-center justify-center gap-1 rounded-xl border border-border bg-muted px-2 text-center">
+                      <FileText className="size-8 text-tone-rose" aria-hidden />
+                      <span className="line-clamp-2 break-all text-[12px] text-muted-foreground">
+                        {p.file.name || `File ${i + 1}`}
+                      </span>
+                    </span>
+                  ) : (
+                    <img
+                      src={p.url}
+                      alt={`Photo ${i + 1}`}
+                      className="aspect-square w-full rounded-xl object-cover"
+                    />
+                  )}
                   <button
                     type="button"
                     aria-label={`Remove photo ${i + 1}`}
@@ -265,7 +279,7 @@ function SubmitForm({ a }: { a: StStudentAssignment }) {
       {a.link_rule !== 'none' && (
         <section className="space-y-1.5">
           <label htmlFor="st-link" className="text-[15px] font-semibold">
-            Add a YouTube or Google Drive link
+            Add a link (YouTube, Google Drive or any page)
             {a.link_rule === 'optional' ? ' (if you have one)' : ''}
           </label>
           <div className="flex gap-2">
@@ -275,7 +289,7 @@ function SubmitForm({ a }: { a: StStudentAssignment }) {
               autoComplete="off"
               value={link}
               onChange={(e) => setLink(e.target.value)}
-              placeholder="youtu.be/… or drive.google.com/…"
+              placeholder="Paste any link"
               className={cn(
                 'h-[52px] min-w-0 flex-1 rounded-xl border-2 bg-card px-3.5 text-[16px] outline-none focus:border-tone-blue',
                 linkBad
@@ -297,7 +311,7 @@ function SubmitForm({ a }: { a: StStudentAssignment }) {
           </div>
           {linkBad && (
             <p className="text-[14px] text-tone-rose">
-              That is not a YouTube or Google Drive link. Copy the video’s Share link.
+              That does not look like a web link. Copy it from the Share button or the address bar.
             </p>
           )}
           {linkCheck && (
@@ -305,7 +319,9 @@ function SubmitForm({ a }: { a: StStudentAssignment }) {
               <Check className="size-4" aria-hidden />{' '}
               {linkCheck.kind === 'youtube'
                 ? 'YouTube link'
-                : 'Google Drive link — share it as “Anyone with the link”'}
+                : linkCheck.kind === 'drive'
+                  ? 'Google Drive link — share it as “Anyone with the link”'
+                  : 'Web link — make sure anyone can open it'}
             </p>
           )}
         </section>
@@ -375,7 +391,7 @@ function SubmitForm({ a }: { a: StStudentAssignment }) {
           {!enoughPhotos
             ? `Add ${a.photos_min - photos.length} more photo${a.photos_min - photos.length === 1 ? '' : 's'} to send.`
             : a.link_rule === 'required' && !linkCheck
-              ? 'Add your video link to send.'
+              ? 'Add your link to send.'
               : a.text_rule === 'required' && !note.trim()
                 ? 'Write your answer to send.'
                 : shrinking

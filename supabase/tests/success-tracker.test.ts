@@ -210,6 +210,8 @@ describe('0326: assignments and sends', () => {
   const ABB = 'f3250000-0000-4000-8000-0000000000b1'
 
   it('takes one weekly assignment a mission, needs a deadline on a monthly one, and keeps it in its studio', async () => {
+    // 0330 gives every mission its assignment; these tests write their own.
+    await db.exec(`delete from st_assignments where mission_id is not null`)
     await db.exec(`
       insert into st_assignments (id, company_id, batch_id, mission_id, kind, title, photos_min, photos_max, criteria)
         select '${AS}', '${A}', '${B7}', m.id, 'weekly', 'Three portraits', 1, 3, array['3 portraits, all indoors']
@@ -362,5 +364,37 @@ describe('0327: open sign-in -- any number joins an open batch', () => {
     await expect(asUser(UA, `select st_sign_in('9666666666', null, '${hash(113)}', 'X Y')`)).rejects.toThrow(
       /permission denied/,
     )
+  })
+})
+
+describe('0330: every mission carries an assignment', () => {
+  it('makes one with a new mission, open to files, a link and a note', async () => {
+    const m = await one<{ id: string }>(
+      `insert into st_missions (company_id, batch_id, number, title) values ('${A}', '${B8}', 50, 'Mission 50') returning id`,
+    )
+    const a = await one<{ title: string; kind: string; photos_max: number; link_rule: string; text_rule: string; company_id: string }>(
+      `select title, kind, photos_max, link_rule, text_rule, company_id from st_assignments where mission_id = $1`,
+      [m.id],
+    )
+    expect(a).toEqual({
+      title: 'Mission 50 assignment',
+      kind: 'weekly',
+      photos_max: 10,
+      link_rule: 'optional',
+      text_rule: 'optional',
+      company_id: A,
+    })
+  })
+
+  it('leaves an assignment someone already wrote alone', async () => {
+    await expect(
+      db.exec(`insert into st_assignments (company_id, batch_id, mission_id, kind, title)
+                 select '${A}', '${B8}', m.id, 'weekly', 'Second' from st_missions m where m.batch_id = '${B8}' and m.number = 50`),
+    ).rejects.toThrow(/st_assignments_mission_key/)
+    expect(
+      (await one<{ n: number }>(
+        `select count(*)::int as n from st_assignments a join st_missions m on m.id = a.mission_id where m.batch_id = '${B8}' and m.number = 50`,
+      )).n,
+    ).toBe(1)
   })
 })

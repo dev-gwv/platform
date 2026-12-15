@@ -22,6 +22,9 @@ import { studentMember } from './routes-student'
 
 export const PHOTO_MAX_BYTES = 8 * 1024 * 1024
 const PHOTO_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
+// Since 0330 a PDF counts as one of the "photos" too (a worksheet, a plan, a design).
+const FILE_MIMES = new Set([...PHOTO_MIMES, 'application/pdf'])
+const EXT: Record<string, string> = { 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'application/pdf': 'pdf' }
 const sent = z.object({ ok: z.boolean(), status: z.enum(['ai_checking', 'needs_review']) })
 
 const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : v === undefined ? [] : [v])
@@ -41,16 +44,17 @@ export const studentWorkRoutes = new Hono<AppEnv>()
 
     for (const p of photos) {
       const mime = (p.type || '').split(';')[0]!.trim().toLowerCase()
-      if (!PHOTO_MIMES.has(mime)) fail(422, 'Send photos as JPG or PNG. (A screenshot works too.)')
-      if (p.size > PHOTO_MAX_BYTES) fail(422, 'One photo is larger than 8 MB. Pick a smaller one.')
+      if (!FILE_MIMES.has(mime))
+        fail(422, 'Send photos, screenshots or a PDF. For a video or any other file, paste a Google Drive link.')
+      if (p.size > PHOTO_MAX_BYTES) fail(422, 'One file is larger than 8 MB. Pick a smaller one, or paste a Google Drive link.')
     }
     const links: string[] = []
     for (const l of rawLinks) {
       const ok = videoLink(l)
-      if (!ok) fail(422, 'That link is not YouTube or Google Drive. Paste the video’s share link.')
+      if (!ok) fail(422, 'That does not look like a web link. Copy it from the address bar or the Share button.')
       if (!links.includes(ok.url)) links.push(ok.url)
     }
-    if (links.length > 2) fail(422, 'Send one video link (two at most).')
+    if (links.length > 3) fail(422, 'Send three links at most.')
 
     const now = Date.now()
     const ctx = await attempt(c, 'success.submit_load', () =>
@@ -71,16 +75,16 @@ export const studentWorkRoutes = new Hono<AppEnv>()
     if (prev?.status === 'passed') fail(409, 'This one has passed already. Well done!')
 
     if (a.photos_max === 0 && photos.length)
-      fail(422, 'This assignment asks for a link, not photos.')
+      fail(422, 'This assignment asks for a link, not files.')
     if (photos.length > a.photos_max && a.photos_max > 0)
-      fail(422, `Send at most ${a.photos_max} photos.`)
+      fail(422, `Send at most ${a.photos_max} files.`)
     if (photos.length < a.photos_min)
       fail(422, `Add ${a.photos_min} photo${a.photos_min === 1 ? '' : 's'} at least.`)
     if (a.link_rule === 'none' && links.length) fail(422, 'This assignment does not take a link.')
     if (a.link_rule === 'required' && !links.length)
-      fail(422, 'Add your YouTube or Google Drive link.')
+      fail(422, 'Add your link.')
     if (a.text_rule === 'required' && !note) fail(422, 'Write your answer in the note.')
-    if (!photos.length && !links.length && !note) fail(422, 'Add your photos, your link or a note.')
+    if (!photos.length && !links.length && !note) fail(422, 'Add your files, your link or a note.')
 
     const sentAt = new Date(now).toISOString()
     const onTime = prev ? prev.on_time : isOnTime(sentAt, dueOf(ctx.d, a))
@@ -88,22 +92,19 @@ export const studentWorkRoutes = new Hono<AppEnv>()
     const buffers = await Promise.all(
       photos.map(async (p) => ({ p, bytes: Buffer.from(await p.arrayBuffer()) })),
     )
+    // A "PDF" must be one: the bytes start %PDF.
+    for (const { p, bytes } of buffers)
+      if (p.type.toLowerCase().startsWith('application/pdf') && bytes.subarray(0, 4).toString('latin1') !== '%PDF')
+        fail(422, 'That PDF could not be read. Save it again and send it.')
     const subId = await attempt(c, 'success.submit', () =>
       withService(c.env, async (sql) => {
         const ids: string[] = []
         for (const [n, { p, bytes }] of buffers.entries()) {
           const mime = p.type.split(';')[0]!.trim().toLowerCase()
-          const ext =
-            mime === 'image/png'
-              ? 'png'
-              : mime === 'image/webp'
-                ? 'webp'
-                : mime === 'image/gif'
-                  ? 'gif'
-                  : 'jpg'
+          const ext = EXT[mime] ?? 'jpg'
           const [f] = await sql<{ id: string }[]>`
             insert into files (company_id, name, mime, size_bytes, bytes, is_public)
-            values (${ctx.company}, ${`photo-${n + 1}.${ext}`}, ${mime}, ${bytes.length}, ${bytes}, false) returning id`
+            values (${ctx.company}, ${`${ext === 'pdf' ? 'file' : 'photo'}-${n + 1}.${ext}`}, ${mime}, ${bytes.length}, ${bytes}, false) returning id`
           ids.push(f!.id)
         }
         const [row] = await sql<{ id: string }[]>`
