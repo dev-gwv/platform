@@ -1,0 +1,52 @@
+# Studio AutoPilot phone app (Expo, React Native)
+
+The store app for Android and iPhone (owner, 15 Dec). It runs on the same API
+as the website (`https://api.studioautopilot.in`, docs/mobile-api.md) and uses
+the same request and reply shapes (`packages/contracts`, resolved by
+`metro.config.js` and `tsconfig.json`). It is **not** a bun workspace: it has
+its own `package-lock.json`, so its React Native packages never touch the
+website's build. Add packages with `npx expo install <name>`, never npm/bun add.
+
+## What is in it (Phase 1)
+
+- Sign in with email and password, Sign in with Apple on iPhone. Google sign-in
+  follows once the app's Google client ids exist (`GOOGLE_MOBILE_CLIENT_IDS`).
+- The session in secure storage; one refresh at a time; signed out only when
+  the refresh itself is refused (`src/lib/api-core.ts`, tested).
+- Push on Android (Firebase token via expo-notifications, `POST /me/devices`);
+  a tapped alert opens what the bell opens. **iPhone push is the open item**:
+  it needs Firebase's iOS library and `GoogleService-Info.plist`.
+- Home (the studio's places, or a team member's own), Alerts (the bell),
+  Account (profile, help, sign out, **Delete my account**).
+- Everything not rebuilt yet opens as the website inside the app, signed in by
+  a one-time link (`/auth/web-link` → `/handoff`).
+- "Please update" when the API says the app is too old (426).
+
+## Run it
+
+```bash
+cd mobile
+npm ci
+npx expo start            # Expo Go works for screens; push needs a development build
+npx tsc --noEmit          # types
+npx expo-doctor           # Expo's health check
+```
+
+## Build and ship (EAS)
+
+One-time, with the owner's Expo account:
+
+```bash
+npx eas-cli@latest login
+npx eas-cli@latest init          # writes the project id into app.json
+npx eas-cli@latest update:configure
+```
+
+Then `npx eas-cli@latest build --profile preview --platform android` makes an
+APK to try on phones; `--profile production` makes the store builds, and
+`npx eas-cli@latest submit` sends them to Google Play and the App Store.
+`eas update --channel production` ships a JavaScript-only change to installed
+apps without a store review.
+
+Android keeps the id `com.studioautopilot.app` and the owner's release key, so
+it installs as an update over the current Android app.

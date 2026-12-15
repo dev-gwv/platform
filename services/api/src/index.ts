@@ -177,6 +177,10 @@ const CREDENTIAL_PATHS = [
   '/auth/login',
   // Sign-in like the rest, and each call makes an outbound request to Google.
   '/auth/google',
+  // 0329: Sign in with Apple and the website's one-time sign-in code.
+  '/auth/apple',
+  '/auth/handoff',
+  '/auth/delete-account',
   '/auth/register',
   '/auth/verify',
   '/auth/resend-verification',
