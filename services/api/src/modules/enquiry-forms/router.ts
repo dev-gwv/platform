@@ -42,7 +42,7 @@ const base = (appUrl: string | undefined) => (appUrl ?? '').replace(/\/+$/, '')
 const selectForms = (sql: TransactionSql) => sql`
   select f.id, f.name, f.kind, f.phone, f.notes, f.code, f.source_id, f.show_phone, f.is_active,
          f.archived_at, f.created_at, f.scans, f.page_views, f.page_viewed_at, f.view_token,
-         f.purpose, f.title, f.intro, f.thank_you, f.accent, f.show_logo, f.fields,
+         f.purpose, f.title, f.intro, f.thank_you, f.accent, f.show_logo, f.fields, f.brand_name,
          f.is_main, f.slug, f.after_submit, f.whatsapp_phone, f.whatsapp_text, f.redirect_url,
          f.wedding_after_submit, f.wedding_whatsapp_phone, f.wedding_whatsapp_text, f.wedding_redirect_url, f.wedding_thank_you,
          coalesce(st.enquiries, 0)::int as enquiries, coalesce(st.booked, 0)::int as booked,
@@ -174,6 +174,8 @@ export const enquiryFormsRouter = new Hono<AppEnv>()
     const { archived, ...fields } = parsed.data
     const patch: Record<string, unknown> = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined))
     if (archived !== undefined) patch.archived_at = archived ? new Date().toISOString() : null
+    // 0331: an emptied brand name goes back to the studio's own.
+    if (patch.brand_name !== undefined) patch.brand_name = (patch.brand_name as string | null)?.trim() || null
     // After sending (0274): a number to chat with, or an https:// link to open.
     if (patch.whatsapp_phone !== undefined) {
       const raw = (patch.whatsapp_phone as string | null) ?? ''

@@ -388,3 +388,25 @@ describe('every wedding QR asks its own questions and sends guests its own way (
     ])
   })
 })
+
+describe("a form's brand name, and every QR's own brand name, heading and intro (0331)", () => {
+  it('shows the studio name until changed, then the form brand, then the QR its own', async () => {
+    const look = async (code: string | null) =>
+      (await q<{ doc: { studio: string; title: string | null; intro: string | null } }>(`select enquiry_public($1, $2, false) as doc`, [main.slug, code]))[0]!.doc
+    const studioName = (await look(null)).studio
+    await asUser(OWNER, () => q(`update enquiry_forms set brand_name = 'Shutter Tales', title = 'Book your shoot' where id = $1`, [main.id]))
+    expect((await look(null)).studio).toBe('Shutter Tales')
+    expect(studioName).not.toBe('Shutter Tales')
+
+    const w = await asUser(OWNER, async () => (await q<{ id: string; code: string }>(`select id, code from create_wedding_qr_named($1)`, ['Meera & Arjun']))[0]!)
+    const before = await look(w.code)
+    expect(before.studio).toBe('Shutter Tales')
+    expect(before.title).toBe('Loved our work? Tell us about your wedding')
+    await asUser(OWNER, () =>
+      q(`update enquiry_partners set brand_name = 'Shutter Tales Weddings', form_title = 'Meera & Arjun loved us', form_intro = 'Your turn next?' where id = $1`, [w.id]),
+    )
+    expect(await look(w.code)).toMatchObject({ studio: 'Shutter Tales Weddings', title: 'Meera & Arjun loved us', intro: 'Your turn next?' })
+    await expect(asUser(OWNER, () => q(`update enquiry_partners set form_title = '   ' where id = $1`, [w.id]))).rejects.toThrow()
+    await asUser(OWNER, () => q(`update enquiry_forms set brand_name = null, title = null where id = $1`, [main.id]))
+  })
+})
