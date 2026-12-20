@@ -150,6 +150,8 @@ export interface Env {
   FCM_PROJECT_ID?: string
   FCM_CLIENT_EMAIL?: string
   FCM_PRIVATE_KEY?: string
+  /** Expo's access token, only if the Expo project turns on enhanced push security (iPhone push, 0328). */
+  EXPO_ACCESS_TOKEN?: string
   /** 'on' lifts "one email a day" (lib/email.ts emailOneADay). Unset in production for now. */
   EMAIL_EVERY_KIND?: string
   GOOGLE_SA_PRIVATE_KEY?: string

@@ -26,6 +26,7 @@ import { DiamondTrialBanner } from '@/features/billing/DiamondTrialBanner'
 import { markOffer, useMyOffer } from '@/features/billing/offer-api'
 import { offerFor, offerLastDay } from '@/features/billing/offer'
 import { isLifetime } from '@/features/billing/plan-line'
+import { inStoreApp } from '@/shared/platform/store-app'
 
 const plans = plan.array()
 const WHATSAPP = 'border-0 bg-[#25D366] text-white hover:bg-[#1ebe5b] hover:text-white'
@@ -142,7 +143,7 @@ function Subscription() {
               </strong>
               .{' '}
               {status.data.plan_source === 'trial'
-                ? 'Pick a plan below to keep everything running after that.'
+                ? inStoreApp() ? '' : 'Pick a plan below to keep everything running after that.'
                 : 'Paying again extends from that date, so nothing is lost by renewing early.'}
             </p>
             )}
@@ -216,11 +217,11 @@ function Subscription() {
         </div>
       )}
       {/* Never a timer (owner, 14 Oct): one honest sentence. */}
-      {!lifetime && <p className="mx-auto mt-6 flex max-w-2xl items-start justify-center gap-2 rounded-xl border border-tone-amber/40 bg-tone-amber-soft px-4 py-3 text-center text-sm font-medium">
+      {!lifetime && !inStoreApp() && <p className="mx-auto mt-6 flex max-w-2xl items-start justify-center gap-2 rounded-xl border border-tone-amber/40 bg-tone-amber-soft px-4 py-3 text-center text-sm font-medium">
         <TrendingUp className="mt-0.5 size-4 shrink-0 text-tone-amber" aria-hidden />
         Prices will go up as we add servers and grow our technical team. Buy now and today's price is yours.
       </p>}
-      <p className="mt-3 text-center text-xs text-muted-foreground">
+      {!inStoreApp() && <p className="mt-3 text-center text-xs text-muted-foreground">
         Every price is plus 18% GST.{' '}
         {payOnline ? (
           <>
@@ -236,7 +237,7 @@ function Subscription() {
         Paying means you agree to the{' '}
         <Link to="/terms-and-conditions" className="text-primary hover:underline">Terms</Link> and the{' '}
         <Link to="/refund-policy" className="text-primary hover:underline">Refund Policy</Link>.
-      </p>
+      </p>}
 
       {status.data?.history && status.data.history.length > 0 && (
         <Card className="mt-6">

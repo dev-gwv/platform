@@ -35,11 +35,13 @@ import { useConfirm } from '@/shared/ui/confirm'
 import { useAuth } from '@/shared/auth/AuthProvider'
 import { MorningEmailCard } from '@/features/settings/MorningEmailCard'
 import { AlertEmailCard } from '@/features/account/AlertEmailCard'
+import { DeleteAccountCard } from '@/features/profile/DeleteAccountCard'
 
 export function MyProfilePage() {
   return (
     <AuthedPage module="dashboard">
       <MyProfileForm />
+      <DeleteAccountCard />
     </AuthedPage>
   )
 }

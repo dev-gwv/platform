@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compareVersions, fcmMessage, fcmVerdict, pemOf, tooOld, type AppMinimums } from './push'
+import { compareVersions, expoMessage, expoVerdict, fcmMessage, fcmVerdict, isExpoToken, pemOf, tooOld, type AppMinimums } from './push'
 
 const min: AppMinimums = { android: '1.4.0', ios: '2.0', updateUrlAndroid: 'https://studioautopilot.in/app', updateUrlIos: null }
 
@@ -53,5 +53,24 @@ describe('phone push (0328)', () => {
 
   it('reads a private key written on one line', () => {
     expect(pemOf('-----BEGIN PRIVATE KEY-----\\nabc\\n-----END PRIVATE KEY-----\\n')).toBe('-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----')
+  })
+})
+
+describe('iPhone push through Expo', () => {
+  const n = { id: 'n1', title: 'Hello', body: 'World', type: 't', entity_type: null, entity_id: null, deep_link: '/my-work?d=1', severity: 'info' }
+  it('knows an Expo token from an FCM one', () => {
+    expect(isExpoToken('ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx]')).toBe(true)
+    expect(isExpoToken('ExpoPushToken[abc]')).toBe(true)
+    expect(isExpoToken('dQw4w9WgXcQ:APA91bH-some-fcm-token')).toBe(false)
+  })
+  it('sends the same words and data as the Android message, with the badge', () => {
+    const m = expoMessage('ExponentPushToken[a]', n, 2)
+    expect(m).toMatchObject({ to: 'ExponentPushToken[a]', title: 'Hello', body: 'World', sound: 'default', badge: 2, data: { notification_id: 'n1', deep_link: '/my-work?d=1' } })
+  })
+  it("reads Expo's ticket", () => {
+    expect(expoVerdict(200, { status: 'ok' })).toBe('ok')
+    expect(expoVerdict(200, { status: 'error', details: { error: 'DeviceNotRegistered' } })).toBe('gone')
+    expect(expoVerdict(200, { status: 'error', details: { error: 'MessageRateExceeded' } })).toBe('retry')
+    expect(expoVerdict(500, undefined)).toBe('retry')
   })
 })

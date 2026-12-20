@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useParams } from '@tanstack/react-router'
-import { Archive, ArchiveRestore, ArrowLeft, Copy, Eye, Handshake, Link2Off, MessageCircle, Pencil, Plus, RefreshCw } from 'lucide-react'
+import { Archive, ArchiveRestore, ArrowLeft, Copy, Eye, Handshake, Heading, Link2Off, MessageCircle, Pencil, Plus, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 import type { EnquiryHub, EnquiryPartner } from '@ipc/contracts'
 import { firstWord, formatIndianPhone, partnerPageText, partnerQrText, splitKinds, topPartnerId, waLinkOrShare } from '@ipc/domain'
@@ -23,6 +23,7 @@ import {
   useUpdatePartner,
 } from '@/features/enquiry-forms/api'
 import { PartnerDialog } from '@/features/enquiry-forms/PartnerDialog'
+import { QrFormLookDialog } from '@/features/enquiry-forms/QrFormLook'
 import { PartnerAfterSendCard } from '@/features/enquiry-forms/AfterSendCard'
 import { LeadLine, LeadsDownloadStrip, PartnerRow, QrDownloadButtons, QrImage, StatTiles, copyText } from '@/features/enquiry-forms/parts'
 
@@ -291,13 +292,20 @@ function PartnerDetail({ partner: p, studio, formOn, hub }: { partner: EnquiryPa
 
 function QrQuestionsCard({ partner: p, onEdit }: { partner: EnquiryPartner; onEdit: () => void }) {
   const qs = p.questions ?? []
+  const [look, setLook] = useState(false)
   return (
     <Card>
       <CardHeader className="flex-row items-center justify-between gap-3 space-y-0 pb-2">
         <CardTitle className="text-lg font-extrabold">Questions on {firstWord(p.name)}'s QR</CardTitle>
-        <Button size="sm" onClick={onEdit}>
-          <Pencil /> {qs.length || p.occasion ? 'Edit questions' : 'Add questions'}
-        </Button>
+        <div className="flex flex-wrap gap-1.5">
+          <Button size="sm" variant="outline" onClick={() => setLook(true)}>
+            <Heading /> Form heading{p.form_title || p.brand_name || p.form_intro ? ' · own' : ''}
+          </Button>
+          <Button size="sm" onClick={onEdit}>
+            <Pencil /> {qs.length || p.occasion ? 'Edit questions' : 'Add questions'}
+          </Button>
+        </div>
+        {look && <QrFormLookDialog qr={p} onClose={() => setLook(false)} />}
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
         {p.occasion && (

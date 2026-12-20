@@ -363,3 +363,50 @@ describe('the main form (0274)', () => {
     await q(`update enquiry_forms set is_active = true where id = $1`, [main.id])
   })
 })
+
+describe('every wedding QR asks its own questions and sends guests its own way (0330)', () => {
+  it('asks the fixed few, then its own questions, keeps every answer, and follows its own After they send', async () => {
+    const w = await asUser(OWNER, async () => (await q<{ id: string; code: string; kind: string }>(`select id, code, kind from create_wedding_qr_named($1)`, ['Anita & Vikram']))[0]!)
+    expect(w.kind).toBe('wedding')
+    const questions = [{ id: 'side1', label: 'Bride side or groom side?', kind: 'choice', options: ['Bride side', 'Groom side'], required: true }]
+    await asUser(OWNER, () =>
+      q(`update enquiry_partners set questions = $1::jsonb, after_submit = 'link', redirect_url = 'https://example.com/portfolio' where id = $2`, [JSON.stringify(questions), w.id]),
+    )
+    const [pub] = await q<{ doc: { wedding: boolean; questions: { id: string }[]; goes_to: unknown } }>(`select enquiry_public($1, $2, false) as doc`, [main.slug, w.code])
+    expect(pub!.doc.wedding).toBe(true)
+    expect(pub!.doc.questions.map((x) => x.id)).toEqual(['side1'])
+
+    const bad = await send(main.slug, { name: 'Neha', phone: '9855500091', email: 'n@test.in', wedding_soon: 'no' }, w.code)
+    expect(bad.errors).toEqual({ 'q:side1': 'Pick one' })
+    const ok = await send(main.slug, { name: 'Neha', phone: '9855500091', email: 'n@test.in', wedding_soon: 'no', answers: { side1: 'Groom side' } }, w.code)
+    expect(ok.errors).toBeUndefined()
+    expect(ok.redirect_url).toBe('https://example.com/portfolio')
+    const [lead] = await q<{ enquiry_answers: { question: string; answer: string }[] }>(`select enquiry_answers from crm_leads where id = $1`, [ok.lead_id])
+    expect(lead!.enquiry_answers).toEqual([
+      { question: 'Do you have a wedding in the coming months?', answer: 'No' },
+      { question: 'Bride side or groom side?', answer: 'Groom side' },
+    ])
+  })
+})
+
+describe("a form's brand name, and every QR's own brand name, heading and intro (0331)", () => {
+  it('shows the studio name until changed, then the form brand, then the QR its own', async () => {
+    const look = async (code: string | null) =>
+      (await q<{ doc: { studio: string; title: string | null; intro: string | null } }>(`select enquiry_public($1, $2, false) as doc`, [main.slug, code]))[0]!.doc
+    const studioName = (await look(null)).studio
+    await asUser(OWNER, () => q(`update enquiry_forms set brand_name = 'Shutter Tales', title = 'Book your shoot' where id = $1`, [main.id]))
+    expect((await look(null)).studio).toBe('Shutter Tales')
+    expect(studioName).not.toBe('Shutter Tales')
+
+    const w = await asUser(OWNER, async () => (await q<{ id: string; code: string }>(`select id, code from create_wedding_qr_named($1)`, ['Meera & Arjun']))[0]!)
+    const before = await look(w.code)
+    expect(before.studio).toBe('Shutter Tales')
+    expect(before.title).toBe('Loved our work? Tell us about your wedding')
+    await asUser(OWNER, () =>
+      q(`update enquiry_partners set brand_name = 'Shutter Tales Weddings', form_title = 'Meera & Arjun loved us', form_intro = 'Your turn next?' where id = $1`, [w.id]),
+    )
+    expect(await look(w.code)).toMatchObject({ studio: 'Shutter Tales Weddings', title: 'Meera & Arjun loved us', intro: 'Your turn next?' })
+    await expect(asUser(OWNER, () => q(`update enquiry_partners set form_title = '   ' where id = $1`, [w.id]))).rejects.toThrow()
+    await asUser(OWNER, () => q(`update enquiry_forms set brand_name = null, title = null where id = $1`, [main.id]))
+  })
+})

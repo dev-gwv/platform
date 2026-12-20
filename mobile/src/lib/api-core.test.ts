@@ -86,3 +86,27 @@ describe('the app API client', () => {
     expect(t.calls[0]!.auth).toBeNull()
   })
 })
+
+describe('uploads', () => {
+  it('sends a form as it is, with no JSON content type, so the phone sets the boundary', async () => {
+    let seen: RequestInit | null = null
+    const api = createApi({
+      baseUrl: 'https://api.test',
+      platform: 'ios',
+      version: '1.0.0',
+      getTokens: async () => ({ access_token: 'a', refresh_token: 'r' }),
+      setTokens: async () => undefined,
+      onSignedOut: () => undefined,
+      onUpdateRequired: () => undefined,
+      fetch: (async (_u: string, init: RequestInit) => {
+        seen = init
+        return new Response(JSON.stringify({ id: 'f1' }), { status: 201 })
+      }) as unknown as typeof fetch,
+    })
+    const form = new FormData()
+    form.append('file', 'x')
+    expect(await api.request('/files', { method: 'POST', form })).toEqual({ id: 'f1' })
+    expect(seen!.body).toBe(form)
+    expect((seen!.headers as Record<string, string>)['Content-Type']).toBeUndefined()
+  })
+})

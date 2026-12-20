@@ -62,6 +62,8 @@ export const enquiryForm = z.object({
   accent: enquiryAccent.nullable().default(null),
   show_logo: z.boolean().default(true),
   fields: enquiryFields.default({}),
+  /** 0331: the name shown big at the top; null = the studio's name. */
+  brand_name: z.string().nullable().default(null),
   /** What a studio pastes into its own website. */
   embed_code: z.string(),
   is_main: z.boolean().default(false),
@@ -114,6 +116,7 @@ export const updateEnquiryFormRequest = z
     intro: text(300).nullable(),
     thank_you: text(300).nullable(),
     accent: enquiryAccent.nullable(),
+    brand_name: text(80).nullable(),
     show_logo: z.boolean(),
     fields: enquiryFields,
     after_submit: enquiryAfterSubmit,
@@ -263,6 +266,10 @@ export const enquiryPartner = z.object({
   /** 0281: what this QR is for ("Priya & Rahul's wedding"), and its own questions. */
   occasion: z.string().nullable().default(null),
   questions: z.array(enquiryQuestion).catch([]).default([]),
+  /** 0331: this QR's own form look; null = the form's. */
+  brand_name: z.string().nullable().default(null),
+  form_title: z.string().nullable().default(null),
+  form_intro: z.string().nullable().default(null),
   /**
    * 0299: 'partner' is a shop or vendor keeping the studio's QR; 'wedding' is a
    * QR the studio prints for a client's wedding, so guests can enquire. A
@@ -317,6 +324,10 @@ export const updateEnquiryPartnerRequest = z
     thank_you: text(300).nullable(),
     occasion: text(120).nullable(),
     questions: enquiryQuestions,
+    /** 0331: this QR's own brand name, heading and intro; null = the form's. */
+    brand_name: text(80).nullable(),
+    form_title: text(120).nullable(),
+    form_intro: text(300).nullable(),
     /** 0299: a wedding QR's project (one of the studio's). */
     project_id: uuid.nullable(),
   })

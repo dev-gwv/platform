@@ -87,11 +87,16 @@ export function PartnerAfterSendCard({
   form,
   studio,
   defaultPhone,
+  sameTitle,
+  sameLine,
 }: {
   partner: EnquiryPartner
   form: EnquiryForm
   studio: string
   defaultPhone: string | null
+  /** A wedding QR (0330) follows all wedding QRs' choice, not the main form's. */
+  sameTitle?: string
+  sameLine?: string
 }) {
   const update = useUpdatePartner(partner.id)
   return (
@@ -99,7 +104,8 @@ export function PartnerAfterSendCard({
       studio={studio}
       fallbackPhone={form.whatsapp_phone ?? defaultPhone}
       fallbackText={form.whatsapp_text}
-      sameLine={`Like your main form: ${afterSendWords(form.after_submit)}.`}
+      sameTitle={sameTitle}
+      sameLine={sameLine ?? `Like your main form: ${afterSendWords(form.after_submit)}.`}
       pending={update.isPending}
       start={{
         after: partner.after_submit ?? 'same',
@@ -174,6 +180,7 @@ function AfterSendEditor({
   fallbackPhone,
   fallbackText = null,
   sameLine,
+  sameTitle = 'Same as your main form',
 }: {
   start: Values
   save: (v: Values, done: () => void, failed: (e: unknown) => void) => void
@@ -183,6 +190,7 @@ function AfterSendEditor({
   fallbackText?: string | null
   /** Offers "Same as your main form" first, with what that is. */
   sameLine?: string
+  sameTitle?: string | undefined
 }) {
   const [v, setV] = useState(start)
   const [error, setError] = useState<{ field: string; text: string } | null>(null)
@@ -190,7 +198,7 @@ function AfterSendEditor({
   const defaultPhone = fallbackPhone
   const chatNumber = waNumber(v.phone) ?? waNumber(defaultPhone)
   const choices: { key: Choice; title: string; line: string; icon: ReactNode; best?: boolean }[] = sameLine
-    ? [{ key: 'same', title: 'Same as your main form', line: sameLine, icon: <Copy className="size-4" aria-hidden /> }, ...CHOICES.map((c) => ({ ...c, best: false }))]
+    ? [{ key: 'same', title: sameTitle, line: sameLine, icon: <Copy className="size-4" aria-hidden /> }, ...CHOICES.map((c) => ({ ...c, best: false }))]
     : CHOICES
 
   const onSave = () => {

@@ -12,6 +12,9 @@
       ],
       "@ipc/domain": [
         "../packages/domain/src/index.ts"
+      ],
+      "zod": [
+        "./node_modules/zod"
       ]
     }
   },

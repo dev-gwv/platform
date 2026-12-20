@@ -39,7 +39,22 @@
           "color": "#1B2A4A",
           "defaultChannel": "alerts"
         }
-      ]
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Studio AutoPilot uses your location only when you mark attendance or tap I've reached, to check you are at the studio or the shoot."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Studio AutoPilot uses the camera for the attendance selfie your studio asks for.",
+          "photosPermission": false
+        }
+      ],
+      "@react-native-community/datetimepicker",
+      "@sentry/react-native"
     ],
     "experiments": {
       "typedRoutes": true

@@ -50,6 +50,7 @@ export default tseslint.config(
       'ipc-control-center-main/**',
       // The phone app's Metro config is CommonJS, as Expo asks; .expo is Expo's own cache.
       'mobile/metro.config.js',
+      'mobile/app.config.js',
       'mobile/.expo/**',
     ],
   },

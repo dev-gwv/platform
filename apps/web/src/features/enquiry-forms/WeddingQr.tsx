@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { Heart, Pencil, Plus, QrCode, Send, Trash2 } from 'lucide-react'
+import { Heading, Heart, ListChecks, Pencil, Plus, QrCode, Send, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
-import type { EnquiryHub, EnquiryPartner } from '@ipc/contracts'
+import type { EnquiryHub, EnquiryPartner, EnquiryQuestion } from '@ipc/contracts'
 import { partnerCounts, slugify } from '@ipc/domain'
 import { Button } from '@/shared/ui/button'
 import { Card, CardContent } from '@/shared/ui/card'
@@ -17,7 +17,9 @@ import { downloadQrPng } from '@/shared/ui/qr-download'
 import { SectionTabs } from '@/shared/layout/section-tabs'
 import { useCreateWeddingQr, useEnquiryHub, usePartners, useUpdatePartner } from './api'
 import { DownloadButtons, PrintCardPreview, QrImage } from './parts'
-import { WeddingAfterSendCard } from './AfterSendCard'
+import { PartnerAfterSendCard, WeddingAfterSendCard, afterSendWords } from './AfterSendCard'
+import { PartnerQuestions, questionsProblem } from './PartnerQuestions'
+import { QrFormLookDialog } from './QrFormLook'
 
 /**
  * Wedding QR codes (owner, 10 Nov; 0299). A partner is a shop or vendor that
@@ -69,7 +71,7 @@ export function WeddingQrSection({ hub }: { hub: EnquiryHub }) {
         ]}
       />
       {tab === 'codes' ? (
-        <WeddingQrList studio={hub.studio} />
+        <WeddingQrList hub={hub} />
       ) : (
         <WeddingAfterSendCard
           key={`w-${hub.form.wedding_after_submit}-${hub.form.wedding_whatsapp_phone}-${hub.form.wedding_redirect_url}`}
@@ -82,7 +84,8 @@ export function WeddingQrSection({ hub }: { hub: EnquiryHub }) {
   )
 }
 
-function WeddingQrList({ studio }: { studio: string }) {
+function WeddingQrList({ hub }: { hub: EnquiryHub }) {
+  const studio = hub.studio
   const weddings = usePartners(false, true, 'wedding')
   const [adding, setAdding] = useState(false)
   const rows = weddings.data ?? []
@@ -114,7 +117,7 @@ function WeddingQrList({ studio }: { studio: string }) {
           <Card>
             <ul className="divide-y divide-border">
               {rows.map((w) => (
-                <WeddingQrRow key={w.id} qr={w} studio={studio} />
+                <WeddingQrRow key={w.id} qr={w} hub={hub} />
               ))}
             </ul>
           </Card>
@@ -126,8 +129,13 @@ function WeddingQrList({ studio }: { studio: string }) {
 }
 
 /** One wedding: its code, whose it is, how it is doing in a sentence, then Download, Edit and Delete. */
-function WeddingQrRow({ qr, studio }: { qr: EnquiryPartner; studio: string }) {
+function WeddingQrRow({ qr, hub }: { qr: EnquiryPartner; hub: EnquiryHub }) {
+  const studio = hub.studio
   const update = useUpdatePartner(qr.id)
+  const [asking, setAsking] = useState(false)
+  const [after, setAfter] = useState(false)
+  const [look, setLook] = useState(false)
+  const own = qr.questions?.length ?? 0
   const confirm = useConfirm()
   const canExport = useAccess().hasModule('crm_export')
   const [editing, setEditing] = useState(false)
@@ -168,6 +176,16 @@ function WeddingQrRow({ qr, studio }: { qr: EnquiryPartner; studio: string }) {
         <Button size="sm" onClick={() => void downloadWeddingQr(qr, studio)}>
           <QrCode /> Download for print (HD)
         </Button>
+        {/* Every wedding QR's own questions and After they send (owner, 20 Dec; 0330). */}
+        <Button size="sm" variant="outline" onClick={() => setLook(true)}>
+          <Heading /> Form heading{qr.form_title || qr.brand_name || qr.form_intro ? ' · own' : ''}
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => setAsking(true)}>
+          <ListChecks /> Questions{own ? ` · ${own} added` : ''}
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => setAfter(true)}>
+          <Send /> After they send{qr.after_submit ? ` · ${afterSendWords(qr.after_submit)}` : ''}
+        </Button>
         {canExport && qr.enquiries > 0 && <DownloadButtons query={{ partner_id: qr.id }} />}
         <Button size="icon" variant="outline" aria-label={`Edit ${qr.name}`} title="Edit" onClick={() => setEditing(true)}>
           <Pencil />
@@ -185,6 +203,22 @@ function WeddingQrRow({ qr, studio }: { qr: EnquiryPartner; studio: string }) {
         </Button>
       </div>
       {editing && <EditWeddingQrDialog qr={qr} onClose={() => setEditing(false)} />}
+      {look && <QrFormLookDialog qr={qr} onClose={() => setLook(false)} />}
+      {asking && <WeddingQuestionsDialog qr={qr} onClose={() => setAsking(false)} />}
+      {after && (
+        <Dialog open onOpenChange={(v) => !v && setAfter(false)}>
+          <DialogContent title={`After guests send · ${qr.name}`} className="max-w-2xl">
+            <PartnerAfterSendCard
+              partner={qr}
+              form={hub.form}
+              studio={studio}
+              defaultPhone={hub.default_whatsapp_phone}
+              sameTitle="Same as all wedding QRs"
+              sameLine={`Like your other wedding QRs: ${afterSendWords(hub.form.wedding_after_submit ?? hub.form.after_submit)}.`}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
     </li>
   )
 }
@@ -296,6 +330,63 @@ function EditWeddingQrDialog({ qr, onClose }: { qr: EnquiryPartner; onClose: () 
           </Button>
           <Button disabled={name.trim().length < 2 || update.isPending} onClick={save}>
             {update.isPending ? 'Saving…' : 'Save'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** What every wedding QR asks first (0313); its own questions come after. */
+const WEDDING_BASE = ['Name', 'Mobile number', 'Email', 'Do you have a wedding in the coming months? (Yes / No · on Yes: when and where)']
+
+/**
+ * One wedding QR's own questions (owner, 20 Dec: "for every QR code ... set
+ * the questions, add customized questions, and change questions"; 0330).
+ * Asked after the fixed few; each answer is kept on the lead in the words it
+ * was asked, so changing them never touches answers already given.
+ */
+function WeddingQuestionsDialog({ qr, onClose }: { qr: EnquiryPartner; onClose: () => void }) {
+  const update = useUpdatePartner(qr.id)
+  const [qs, setQs] = useState<EnquiryQuestion[]>(qr.questions ?? [])
+  const problem = questionsProblem(qs)
+  const save = () =>
+    update.mutate(
+      { questions: qs.map((q) => ({ ...q, label: q.label.trim() })) },
+      {
+        onSuccess: () => {
+          toast.success(qs.length ? `Saved. ${qr.name}'s QR now asks ${qs.length} more question${qs.length === 1 ? '' : 's'}.` : 'Saved')
+          onClose()
+        },
+        onError: (e) => toast.error(e instanceof Error && e.message ? e.message : 'We could not save the questions.'),
+      },
+    )
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent title={`Questions on ${qr.name}'s QR`} className="max-w-2xl">
+        <div className="flex flex-col gap-4">
+          <div className="rounded-xl border border-border bg-muted/40 p-3">
+            <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Always asked</p>
+            <ol className="flex flex-col gap-1 text-sm">
+              {WEDDING_BASE.map((b, i) => (
+                <li key={b}>
+                  {i + 1}. {b}
+                </li>
+              ))}
+            </ol>
+          </div>
+          <div className="flex flex-col gap-2">
+            <p className="text-sm font-semibold">Your own questions</p>
+            <PartnerQuestions value={qs} onChange={setQs} />
+          </div>
+          {problem && <p className="text-sm text-tone-amber">{problem}</p>}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button disabled={!!problem || update.isPending} onClick={save}>
+            {update.isPending ? 'Saving…' : 'Save questions'}
           </Button>
         </DialogFooter>
       </DialogContent>

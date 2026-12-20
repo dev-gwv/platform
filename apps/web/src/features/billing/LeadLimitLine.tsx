@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { usePlanUsage } from './UsageCard'
+import { inStoreApp } from '@/shared/platform/store-app'
 
 /**
  * On Leads, once a plan's leads for the year are used (0242): one amber line.
@@ -16,7 +17,7 @@ export function LeadLimitLine() {
         {usage.data.used.leads} of {limit} leads this {usage.data.period} — enquiries still come in.
       </span>
       <Link to="/settings/subscription" className="font-semibold underline-offset-2 hover:underline">
-        Upgrade to add more by hand
+        {inStoreApp() ? 'Your plan' : 'Upgrade to add more by hand'}
       </Link>
     </p>
   )

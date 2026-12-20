@@ -4,7 +4,7 @@ import { Stack, useLocalSearchParams, useNavigation } from 'expo-router'
 import { WebView as RNWebView, type WebViewNavigation } from 'react-native-webview'
 import { z } from '@ipc/contracts'
 import { api } from '@/lib/api'
-import { SITE_URL } from '@/lib/config'
+import { APP_VERSION, SITE_URL } from '@/lib/config'
 import { Button, s } from '@/ui/kit'
 import { colors } from '@/ui/theme'
 
@@ -41,6 +41,7 @@ interface WebViewProps {
   mediaPlaybackRequiresUserAction?: boolean
   startInLoadingState?: boolean
   renderLoading?: () => ReactNode
+  applicationNameForUserAgent?: string
 }
 const WebView = RNWebView as unknown as ComponentType<WebViewProps>
 
@@ -130,6 +131,8 @@ export default function Web() {
       sharedCookiesEnabled
       allowFileAccess={false}
       mediaPlaybackRequiresUserAction
+      // The website reads this and sells nothing inside the app (apps/web/src/shared/platform/store-app.ts).
+      applicationNameForUserAgent={`StudioAutoPilotApp/${APP_VERSION}`}
       startInLoadingState
       renderLoading={() => (
         <View style={{ position: 'absolute', inset: 0, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.bg }}>

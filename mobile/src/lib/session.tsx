@@ -18,6 +18,7 @@ interface SessionValue {
   update: { minVersion: string | null; updateUrl: string | null } | null
   signInWithPassword: (email: string, password: string) => Promise<void>
   signInWithApple: (identityToken: string) => Promise<void>
+  signInWithGoogle: (idToken: string) => Promise<void>
   signOut: () => Promise<void>
   /** Read the session again (after switching studio, or coming back to the app). */
   reload: () => Promise<void>
@@ -94,6 +95,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         keep(await api.request('/auth/login', { method: 'POST', body: { email: email.trim(), password }, anonymous: true })),
       signInWithApple: async (identityToken) =>
         keep(await api.request('/auth/apple', { method: 'POST', body: { identity_token: identityToken }, anonymous: true })),
+      signInWithGoogle: async (idToken) => keep(await api.request('/auth/google', { method: 'POST', body: { id_token: idToken }, anonymous: true })),
       signOut: async () => {
         await forgetPush().catch(() => undefined)
         const t = await getTokens()

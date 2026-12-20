@@ -37,7 +37,7 @@ jobs:
       - name: Types
         run: npx tsc --noEmit
       - name: Tests
-        run: npx --yes vitest@3 run src --root .
+        run: npx --yes vitest@3 run --config vitest.config.mjs
       - name: Expo health check
         run: npx --yes expo-doctor
       - name: Android bundle

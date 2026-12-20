@@ -23,6 +23,7 @@ import { useFramelineAccount, useGalleries, useOpenFramelineHome, useOpenGallery
 import { ProjectPicker } from '@/features/projects/ProjectPicker'
 import { DriveCard } from '@/routes/settings/gallery'
 import { useCountPhotoSharingVisit, useMarkPhotoSharingUsed } from '@/shared/ui/new-badge'
+import { upgradeWord } from '@/shared/platform/store-app'
 
 export function GalleriesPage() {
   return (
@@ -268,7 +269,7 @@ function DriveTab({ driveImport }: { driveImport: boolean }) {
             <p className="min-w-0 flex-1 text-sm">
               <b>Import from Google Drive</b> is on Pro and Diamond Pro and above. Your galleries, link, PIN and QR work on every plan.
             </p>
-            <Button onClick={() => void navigate({ to: '/settings/subscription' })}>Upgrade</Button>
+            <Button onClick={() => void navigate({ to: '/settings/subscription' })}>{upgradeWord()}</Button>
           </CardContent>
         </Card>
       )}

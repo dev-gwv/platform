@@ -7,6 +7,7 @@ import { Card, CardContent } from '@/shared/ui/card'
 import { StatusBadge } from '@/shared/ui/status-badge'
 import { PageBackdrop } from '@/shared/brand/PageBackdrop'
 import { humanize } from '@/shared/ui/format'
+import { inStoreApp } from '@/shared/platform/store-app'
 
 /** How often the page asks again whether access is back (a platform admin may extend it meanwhile). */
 const RECHECK_MS = 30_000
@@ -104,10 +105,10 @@ export function PlanExpiredPage() {
                 className="w-full"
                 onClick={() => void navigate({ to: '/settings/subscription' })}
               >
-                Go to billing &amp; renew
+                {inStoreApp() ? 'See your plan' : 'Go to billing & renew'}
               </Button>
             )}
-            {isOwner && (
+            {isOwner && !inStoreApp() && (
               <p className="text-xs text-muted-foreground">
                 IPC Diamond member? On the billing page, check the mobile number registered with IPC to get 30 days.
               </p>

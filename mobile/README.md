@@ -22,6 +22,56 @@ website's build. Add packages with `npx expo install <name>`, never npm/bun add.
   a one-time link (`/auth/web-link` → `/handoff`).
 - "Please update" when the API says the app is too old (426).
 
+## Phase 2: the team's day (real phone screens)
+
+- **Home** is the person's day (`src/lib/day.ts`, the website's StaffHome rules,
+  tested): Attendance (check in with location, a selfie when the studio asks,
+  check out), **Today** (late first, each line with its one action: Confirm /
+  Can't make it, I've reached, I've started, Hand in work, Start / Done), and
+  **Coming up** (7 days). Whoever runs the studio also gets the studio's places.
+- **My work** (every open edit and task), **My shoots** (coming and last week,
+  Open in Maps), **Leave** (what is left, ask, what was asked) and **My payouts**.
+- Same API as the website: `/allocation`, `/projects/deliverables/mine`,
+  `/tasks/my`, `/hr/attendance/me`, `/hr/check-in|out`, `/allocation/:id/respond|arrived`,
+  `/work/submissions`, `/hr/leave`, `/me/payouts` (`src/lib/me.ts`).
+
+## Phase 3: the owner's phone
+
+- **Leads** tab (owner, admin, manager): **Today's calls** (`/crm/queue`, Everyone or
+  Mine) with Call and WhatsApp, a search over every lead, **+ Add lead** (a name or
+  a phone; a known number opens its lead), Follow-ups (the website's board).
+- **Calling**: Call opens the dialer; coming back to the app opens **How did the
+  call go?** with the call's length measured -- the website's after-call rules from
+  `@ipc/domain` (outcome, next step, lost reason, note; `/crm/leads/:id/after-call`
+  with one id per call, so a retry never counts twice).
+- **A lead**: where it stands, who has it, the next follow-up, Call, WhatsApp,
+  After the call, a note, the last calls and notes, and the full lead on the website.
+- **Payment received** from Home: a project searched as you type, the amount
+  ("1,50,000" works), how it came and the UTR (`/billing/payments`).
+- Assign team, quotations and invoices stay on the website inside the app.
+
+## Phase 4 build items (before the stores)
+
+- **Nothing is sold in the app.** The website inside the app adds
+  `StudioAutoPilotApp/<version>` to its user agent; the website then shows no
+  prices, offers or Pay buttons, says plans are managed on studioautopilot.in,
+  and "Upgrade" reads "Your plan" (`apps/web/src/shared/platform/store-app.ts`).
+- **iPhone push** through Expo's push service (an Expo push token; Expo holds
+  the Apple push key, uploaded with `eas credentials`). Android stays on FCM.
+- **Date pickers** (`src/ui/DateField.tsx`) for leave, "pick a day" after a call
+  and the event date.
+- **Crash reports** with Sentry when the build has `EXPO_PUBLIC_SENTRY_DSN`
+  (source-map upload is off: `SENTRY_DISABLE_AUTO_UPLOAD` in eas.json).
+- **Google sign-in** when the build has `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`
+  (and on iPhone `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` + `GOOGLE_IOS_URL_SCHEME`,
+  which also switches on its config plugin in `app.config.js`).
+- **Delete my account** is on the website's My profile too (Google asks for a
+  web way in).
+
+Build-time settings (EAS environment variables, never in git):
+`EXPO_PUBLIC_SENTRY_DSN`, `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`,
+`EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`, `GOOGLE_IOS_URL_SCHEME`.
+
 ## Run it
 
 ```bash
