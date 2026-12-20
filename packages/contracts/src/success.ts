@@ -86,11 +86,11 @@ export const stBatchRequest = z.object({
   status: stBatchStatus.default('active'),
   /** Make the missions too: weekly from the first live time, "Mission 1"... */
   first_live_at: isoDateTime.nullish(),
-  /** The number of the first mission made (0330): a course already at mission 8 starts there. */
+  /** The number of the first mission made (0332): a course already at mission 8 starts there. */
   first_number: z.number().int().min(1).max(100).default(1),
 })
 /**
- * Plan a batch's missions again (0330): mission `first_number` is live at
+ * Plan a batch's missions again (0332): mission `first_number` is live at
  * `first_live_at`, then one a week up to `last_number`. Missions that already
  * have attendance or sent work stay as they are; the rest are made again.
  */

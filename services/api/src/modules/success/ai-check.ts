@@ -47,7 +47,7 @@ export async function probeLink(raw: string, fetchImpl: Fetch = fetch): Promise<
       note: 'Not a web link',
     }
   const base = { url: link.url, kind: link.kind }
-  // Any other page (0330) is never fetched from the server -- an address a
+  // Any other page (0332) is never fetched from the server -- an address a
   // student typed could point anywhere. A mentor opens it.
   if (link.kind === 'web') return { ...base, opens: null, title: null, note: 'A web link: open it to see' }
   try {

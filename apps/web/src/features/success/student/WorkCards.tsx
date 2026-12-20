@@ -40,7 +40,7 @@ export function SentPhoto({
 }: {
   id: string
   who?: 'student' | 'studio'
-  /** A PDF (0330) shows as a tile that opens it. */
+  /** A PDF (0332) shows as a tile that opens it. */
   mime?: string
   className?: string
 }) {

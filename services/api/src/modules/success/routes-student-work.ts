@@ -22,7 +22,7 @@ import { studentMember } from './routes-student'
 
 export const PHOTO_MAX_BYTES = 8 * 1024 * 1024
 const PHOTO_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
-// Since 0330 a PDF counts as one of the "photos" too (a worksheet, a plan, a design).
+// Since 0332 a PDF counts as one of the "photos" too (a worksheet, a plan, a design).
 const FILE_MIMES = new Set([...PHOTO_MIMES, 'application/pdf'])
 const EXT: Record<string, string> = { 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'application/pdf': 'pdf' }
 const sent = z.object({ ok: z.boolean(), status: z.enum(['ai_checking', 'needs_review']) })

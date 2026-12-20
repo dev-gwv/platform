@@ -250,7 +250,7 @@ export const useEditMission = () =>
     stMission,
     ({ id: _id, ...v }) => v,
   )
-/** Plan the missions again (0330): "mission 8 on 15 Dec, weekly to 12". */
+/** Plan the missions again (0332): "mission 8 on 15 Dec, weekly to 12". */
 export const usePlanMissions = () =>
   useWrite(
     'POST',

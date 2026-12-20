@@ -48,7 +48,7 @@ export const assignmentsRoutes = new Hono<AppEnv>()
             const [m] =
               await sql`select 1 from st_missions where id = ${v.mission_id} and batch_id = ${batchId}`
             if (!m) return 'no_mission' as const
-            // 0330 made the mission an assignment nobody has touched or sent to:
+            // 0332 made the mission an assignment nobody has touched or sent to:
             // the one written now takes its place.
             await sql`
               delete from st_assignments a

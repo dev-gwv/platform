@@ -53,7 +53,7 @@ export type LinkKind = 'youtube' | 'drive' | 'web'
 
 /**
  * A link a student may send: YouTube (watch, youtu.be, shorts, live), Google
- * Drive (a file or a folder, a Doc, Slides or Sheet) or, since 0330, any other
+ * Drive (a file or a folder, a Doc, Slides or Sheet) or, since 0332, any other
  * public web page (Instagram, a website, Canva...) as kind 'web'. A YouTube
  * link with no video in it, an address with no real host (localhost, an IP)
  * and anything not http(s) are refused, on the phone and again on the server.

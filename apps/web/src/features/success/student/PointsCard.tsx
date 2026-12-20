@@ -1,7 +1,7 @@
 import { Award } from 'lucide-react'
 
 /**
- * How a student earns points (0330), from the batch's own settings: "Come to
+ * How a student earns points (0332), from the batch's own settings: "Come to
  * the live 300 · Stay till the end +100 · Assignment on time 500 (late 250)
  * · Quality bonus up to +100". The owner could not see where points came from.
  */

@@ -86,10 +86,10 @@ export const missionsRoutes = new Hono<AppEnv>()
     return c.json({ ok: true })
   })
 
-  // Plan the missions again (0330): "mission 8 is on 15 Dec, then weekly to 12".
+  // Plan the missions again (0332): "mission 8 is on 15 Dec, then weekly to 12".
   // A mission in the range keeps its title, Zoom id and links and gets its new
   // time; one outside it goes; a missing one is made (with its assignment, by
-  // 0330's trigger). A mission with attendance or sent work is never touched.
+  // 0332's trigger). A mission with attendance or sent work is never touched.
   .post('/batches/:id/missions/plan', edit, async (c) => {
     const batchId = uuidParam(c)
     const body = stMissionPlan.safeParse(await c.req.json().catch(() => ({})))

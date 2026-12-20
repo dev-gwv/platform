@@ -10,7 +10,7 @@ import { istInstant, istParts } from '../format'
 import { Field } from './MissionsTab'
 
 /**
- * Change the dates (0330): "mission 8 is on 15 Dec, then one a week to 12".
+ * Change the dates (0332): "mission 8 is on 15 Dec, then one a week to 12".
  * A course that is already halfway starts where it is. Missions that have
  * attendance or sent work stay as they are; the rest move, and missions
  * outside the range go.

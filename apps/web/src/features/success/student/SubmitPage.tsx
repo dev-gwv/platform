@@ -23,7 +23,7 @@ import { AiCheckCard, AssignmentCard, proofWords } from './WorkCards'
 /**
  * Sending an assignment from the phone (0326): add photos or screenshots
  * (camera or gallery, several at once, made small before they go) or a PDF,
- * paste a link -- YouTube, Google Drive or any page (0330) -- an optional note,
+ * paste a link -- YouTube, Google Drive or any page (0332) -- an optional note,
  * and one big Send with its progress. Then: "Sent! The AI is checking it".
  */
 

@@ -1,4 +1,4 @@
--- 0330: Success Tracker -- every mission carries an assignment, any file or link. Claimed 15 Dec.
+-- 0332: Success Tracker -- every mission carries an assignment, any file or link. Claimed 15 Dec.
 --
 -- The owner opened a student's mission and found nowhere to send work: a
 -- weekly assignment existed only once an admin wrote one by hand. Now every

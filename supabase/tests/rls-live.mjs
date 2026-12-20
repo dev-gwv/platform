@@ -4653,7 +4653,7 @@ if (listed) {
 
     const noToken = await sendWork(made.json.id, null)
     const tooFew = await sendWork(made.json.id, sToken, { photos: 1 })
-    // Any public page is a link since 0330; an address with no real host is not.
+    // Any public page is a link since 0332; an address with no real host is not.
     const badLink = await sendWork(made.json.id, sToken, { links: ['http://127.0.0.1/v.mp4'] })
     const sent = await sendWork(made.json.id, sToken)
     const again = await sendWork(made.json.id, sToken, { photos: 3, note: 'Better light this time' })
@@ -4719,22 +4719,22 @@ if (listed) {
   check('success: signing out stops the token at once', out.status === 200 && after.status === 401, { out: out.status, after: after.status })
 }
 
-// ── Success Tracker 0330: a batch can start at mission 8, every mission has an
+// ── Success Tracker 0332: a batch can start at mission 8, every mission has an
 //    assignment, the dates can be planned again, and a PDF and any link go in ──
 {
   const ip = `198.51.100.${1 + Math.floor(Math.random() * 250)}`
-  const prog = await api('/success/programs', { token: aToken, method: 'POST', body: { name: 'RLS Course 0330', app_title: 'RLS Tracker' } })
+  const prog = await api('/success/programs', { token: aToken, method: 'POST', body: { name: 'RLS Course 0332', app_title: 'RLS Tracker' } })
   const firstLive = new Date(Date.now() - 2 * 86400000)
   const batch = await api('/success/batches', {
     token: aToken,
     method: 'POST',
-    body: { program_id: prog.json.id, name: 'Batch 0330', mission_count: 5, first_number: 8, first_live_at: firstLive.toISOString() },
+    body: { program_id: prog.json.id, name: 'Batch 0332', mission_count: 5, first_number: 8, first_live_at: firstLive.toISOString() },
   })
   const bid = batch.json.id
   const ms = (await api(`/success/batches/${bid}/missions`, { token: aToken })).json
   const work = (await api(`/success/batches/${bid}/assignments`, { token: aToken })).json
   check(
-    'success 0330: a batch made from mission 8 has missions 8 to 12, each with its own assignment',
+    'success 0332: a batch made from mission 8 has missions 8 to 12, each with its own assignment',
     batch.status === 201 && ms.map((m) => m.number).join(',') === '8,9,10,11,12' &&
       work.filter((a) => a.kind === 'weekly').length === 5 && work.every((a) => a.title.endsWith('assignment')),
     { batch: batch.status, numbers: ms.map((m) => m.number), work: work.length },
@@ -4754,7 +4754,7 @@ if (listed) {
   const after = (await api(`/success/batches/${bid}/missions`, { token: aToken })).json
   const list = (await api('/success/batches', { token: aToken })).json
   check(
-    'success 0330: Change the dates puts mission 8 on the day given, weekly after, and takes off missions outside the range',
+    'success 0332: Change the dates puts mission 8 on the day given, weekly after, and takes off missions outside the range',
     plan.status === 200 && bad.status === 422 && after.map((m) => m.number).join(',') === '8,9,10' &&
       new Date(after[0].live_at).getTime() === at.getTime() &&
       new Date(after[1].live_at).getTime() === at.getTime() + 7 * 86400000 &&
@@ -4791,7 +4791,7 @@ if (listed) {
   const sent = me2.assignments?.find((a) => a.id === a8?.id)?.submission
   const file = await fetch(`${API}/public/success/files/${sent?.files?.[0]?.id}`, { headers: { Authorization: `Bearer ${token}` } })
   check(
-    'success 0330: the student sees mission 8’s assignment and sends a PDF and an Instagram link; a fake PDF and a localhost link are refused',
+    'success 0332: the student sees mission 8’s assignment and sends a PDF and an Instagram link; a fake PDF and a localhost link are refused',
     sign.json.status === 'ok' && !!a8 && a8.open === true && fake.status === 422 && local.status === 422 && ok.status === 201 &&
       sent?.files?.[0]?.mime === 'application/pdf' && sent?.links?.[0] === 'https://www.instagram.com/p/AbC123/' &&
       file.status === 200 && (file.headers.get('content-type') ?? '').startsWith('application/pdf') &&
@@ -4806,7 +4806,7 @@ if (listed) {
   const m8 = after.find((m) => m.number === 8)
   const over8 = await api(`/success/batches/${bid}/assignments`, { token: aToken, method: 'POST', body: { kind: 'weekly', mission_id: m8.id, title: 'Over', photos_max: 1 } })
   check(
-    'success 0330: a written assignment takes the automatic one’s place, but never one already written or sent to',
+    'success 0332: a written assignment takes the automatic one’s place, but never one already written or sent to',
     own.status === 201 && own.json.title === 'Two portraits' && again.status === 409 && over8.status === 409,
     { own: own.status, again: again.status, over8: over8.status },
   )

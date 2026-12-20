@@ -88,7 +88,7 @@ export const batchesRoutes = new Hono<AppEnv>()
         // The missions too, weekly from the first live, for the admin to rename.
         if (b && d.first_live_at) {
           const first = new Date(d.first_live_at).getTime()
-          // From first_number (0330): a course already at mission 8 makes 8, 9, 10...
+          // From first_number (0332): a course already at mission 8 makes 8, 9, 10...
           const last = Math.min(100, d.first_number + d.mission_count - 1)
           for (let n = d.first_number; n <= last; n++) {
             const at = new Date(first + (n - d.first_number) * 7 * 86_400_000).toISOString()

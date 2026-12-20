@@ -210,7 +210,7 @@ describe('0326: assignments and sends', () => {
   const ABB = 'f3250000-0000-4000-8000-0000000000b1'
 
   it('takes one weekly assignment a mission, needs a deadline on a monthly one, and keeps it in its studio', async () => {
-    // 0330 gives every mission its assignment; these tests write their own.
+    // 0332 gives every mission its assignment; these tests write their own.
     await db.exec(`delete from st_assignments where mission_id is not null`)
     await db.exec(`
       insert into st_assignments (id, company_id, batch_id, mission_id, kind, title, photos_min, photos_max, criteria)
@@ -367,7 +367,7 @@ describe('0327: open sign-in -- any number joins an open batch', () => {
   })
 })
 
-describe('0330: every mission carries an assignment', () => {
+describe('0332: every mission carries an assignment', () => {
   it('makes one with a new mission, open to files, a link and a note', async () => {
     const m = await one<{ id: string }>(
       `insert into st_missions (company_id, batch_id, number, title) values ('${A}', '${B8}', 50, 'Mission 50') returning id`,

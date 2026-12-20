@@ -20,7 +20,7 @@ interface Form {
   appTitle: string
   name: string
   startsOn: string
-  /** The first mission made (0330): a course already at mission 8 starts there. */
+  /** The first mission made (0332): a course already at mission 8 starts there. */
   from: string
   missions: string
   time: string
