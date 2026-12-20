@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { Heart, ListChecks, Pencil, Plus, QrCode, Send, Trash2 } from 'lucide-react'
+import { Heading, Heart, ListChecks, Pencil, Plus, QrCode, Send, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { EnquiryHub, EnquiryPartner, EnquiryQuestion } from '@ipc/contracts'
 import { partnerCounts, slugify } from '@ipc/domain'
@@ -19,6 +19,7 @@ import { useCreateWeddingQr, useEnquiryHub, usePartners, useUpdatePartner } from
 import { DownloadButtons, PrintCardPreview, QrImage } from './parts'
 import { PartnerAfterSendCard, WeddingAfterSendCard, afterSendWords } from './AfterSendCard'
 import { PartnerQuestions, questionsProblem } from './PartnerQuestions'
+import { QrFormLookDialog } from './QrFormLook'
 
 /**
  * Wedding QR codes (owner, 10 Nov; 0299). A partner is a shop or vendor that
@@ -133,6 +134,7 @@ function WeddingQrRow({ qr, hub }: { qr: EnquiryPartner; hub: EnquiryHub }) {
   const update = useUpdatePartner(qr.id)
   const [asking, setAsking] = useState(false)
   const [after, setAfter] = useState(false)
+  const [look, setLook] = useState(false)
   const own = qr.questions?.length ?? 0
   const confirm = useConfirm()
   const canExport = useAccess().hasModule('crm_export')
@@ -175,6 +177,9 @@ function WeddingQrRow({ qr, hub }: { qr: EnquiryPartner; hub: EnquiryHub }) {
           <QrCode /> Download for print (HD)
         </Button>
         {/* Every wedding QR's own questions and After they send (owner, 20 Dec; 0330). */}
+        <Button size="sm" variant="outline" onClick={() => setLook(true)}>
+          <Heading /> Form heading{qr.form_title || qr.brand_name || qr.form_intro ? ' · own' : ''}
+        </Button>
         <Button size="sm" variant="outline" onClick={() => setAsking(true)}>
           <ListChecks /> Questions{own ? ` · ${own} added` : ''}
         </Button>
@@ -198,6 +203,7 @@ function WeddingQrRow({ qr, hub }: { qr: EnquiryPartner; hub: EnquiryHub }) {
         </Button>
       </div>
       {editing && <EditWeddingQrDialog qr={qr} onClose={() => setEditing(false)} />}
+      {look && <QrFormLookDialog qr={qr} onClose={() => setLook(false)} />}
       {asking && <WeddingQuestionsDialog qr={qr} onClose={() => setAsking(false)} />}
       {after && (
         <Dialog open onOpenChange={(v) => !v && setAfter(false)}>

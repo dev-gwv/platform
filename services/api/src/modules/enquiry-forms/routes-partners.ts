@@ -32,6 +32,7 @@ const selectPartners = (sql: TransactionSql) => sql`
          p.show_phone, p.scans, coalesce(st.enquiries, 0)::int as enquiries, coalesce(st.booked, 0)::int as booked,
          st.last_enquiry_at, p.page_viewed_at, p.archived_at, p.created_at,
          p.after_submit, p.whatsapp_phone, p.whatsapp_text, p.redirect_url, p.thank_you, p.occasion, p.questions,
+         p.brand_name, p.form_title, p.form_intro,
          p.kind, p.project_id, pr.name as project_name
     from enquiry_partners p
     left join parties v on v.id = p.party_id
@@ -308,6 +309,9 @@ export const enquiryPartnersRouter = new Hono<AppEnv>()
         }
       }
     }
+    // 0331: an emptied brand name, heading or intro goes back to the form's.
+    for (const k of ['brand_name', 'form_title', 'form_intro'] as const)
+      if (patch[k] !== undefined) patch[k] = (patch[k] as string | null)?.trim() || null
     // A wedding QR's project (0299) must be one of the studio's (row security hides the rest).
     if (typeof patch.project_id === 'string') {
       const projectId = patch.project_id

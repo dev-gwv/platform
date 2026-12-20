@@ -40,6 +40,7 @@ export function FormBuilderDialog({
   const update = useUpdateEnquiryForm(form.id)
   const studio =
     studioName ?? session?.studios.find((m) => m.company_id === session.company_id)?.company_name ?? 'Your studio'
+  const [brand, setBrand] = useState(form.brand_name ?? '')
   const [title, setTitle] = useState(form.title ?? '')
   const [intro, setIntro] = useState(form.intro ?? '')
   const [thanks, setThanks] = useState(form.thank_you ?? '')
@@ -50,6 +51,7 @@ export function FormBuilderDialog({
   const save = () =>
     update.mutate(
       {
+        brand_name: brand.trim() || null,
         title: title.trim() || null,
         intro: intro.trim() || null,
         thank_you: thanks.trim() || null,
@@ -70,6 +72,11 @@ export function FormBuilderDialog({
       <DialogContent title="Edit the form" className="max-w-4xl">
         <div className="grid gap-6 md:grid-cols-2">
           <div className="flex flex-col gap-4">
+            {/* The brand at the top (owner, 20 Dec; 0331): the studio's name until changed. */}
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="fb-brand">Brand name at the top</Label>
+              <Input id="fb-brand" value={brand} maxLength={80} onChange={(e) => setBrand(e.target.value)} placeholder={studio} />
+            </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="fb-title">Heading</Label>
               <Input
@@ -175,7 +182,7 @@ export function FormBuilderDialog({
               <EnquiryFormView
                 preview
                 look={{
-                  studio,
+                  studio: brand.trim() || studio,
                   form_name: form.name,
                   purpose: form.purpose,
                   title: title.trim() || null,
