@@ -100,3 +100,18 @@ its title to the index in CLAUDE.md.
 - **Part 3 seam**: `st_assignment_pending(assignment)` (server-only; `pendingForAssignment` in
   `modules/success/work.ts`) lists who has not sent or must redo, with phone and first name, for the
   WhatsApp reminders. It is on no route and never reaches a student.
+- **Every mission carries an assignment, and it takes any file or link** (owner, 15 Dec: "option to
+  upload any file or upload any link"; 0332). A mission gets "Mission N assignment" the moment it is
+  made (trigger `st_default_assignment`, `auto = true`): photos, screenshots or a PDF (up to 10, 8 MB
+  each), a link -- YouTube, Google Drive or **any public page** (`videoLink` kind `'web'`, never
+  fetched by the server; localhost, IPs and logins in a link are refused) -- and a note. An admin who
+  writes the mission's own assignment replaces the automatic one while nobody has sent to it; an
+  edit makes it theirs. A video or other file goes in as a Drive link.
+- **A course already halfway starts where it is** (owner, 15 Dec: "today was mission 8 ... it has to
+  start from mission 8"; 0332). New batch takes **From mission / To mission**; Missions tab →
+  **Change the dates** sets "mission 8 live on 15 Dec, weekly to 12". Missions with attendance or
+  sent work are never moved; missions outside the range go; `mission_count` follows.
+- **Points are on the student's screen** (owner, 15 Dec: "reward points are not there"). Home shows
+  Points beside Attended, Stayed till end and Assignments, and a **How you earn points** card (from
+  the batch's settings: live 300, till the end +100, assignment on time 500 / late 250, quality up to
+  +100); each mission page shows the same for that mission.

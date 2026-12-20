@@ -26,6 +26,29 @@ export const enquiryFields = z.object({
   message: enquiryFieldSetting.default('optional'),
 })
 export type EnquiryFields = z.infer<typeof enquiryFields>
+/**
+ * 0333: one QR's own choice for each fixed question; a missing key keeps the
+ * form's (or a wedding QR's) setting. 'name' and 'wedding_soon' ride here too;
+ * only the mobile number is always asked.
+ */
+export const QR_FIELD_KEYS = ['name', 'wedding_soon', ...ENQUIRY_FIELD_KEYS] as const
+export type QrFieldKey = (typeof QR_FIELD_KEYS)[number]
+export const qrFields = z
+  .object({
+    name: enquiryFieldSetting,
+    wedding_soon: enquiryFieldSetting,
+    email: enquiryFieldSetting,
+    event_type: enquiryFieldSetting,
+    event_date: enquiryFieldSetting,
+    city: enquiryFieldSetting,
+    services: enquiryFieldSetting,
+    guests: enquiryFieldSetting,
+    budget: enquiryFieldSetting,
+    message: enquiryFieldSetting,
+  })
+  .partial()
+  .strict()
+export type QrFields = z.infer<typeof qrFields>
 export const enquiryPurpose = z.enum(['vendor', 'website'])
 export const enquiryAccent = z.enum(['blue', 'green', 'violet', 'amber', 'rose', 'teal', 'slate'])
 /** Where a client lands after sending (0274). */
@@ -266,6 +289,8 @@ export const enquiryPartner = z.object({
   /** 0281: what this QR is for ("Priya & Rahul's wedding"), and its own questions. */
   occasion: z.string().nullable().default(null),
   questions: z.array(enquiryQuestion).catch([]).default([]),
+  /** 0333: this QR's own choice of the fixed questions; null = the form's. */
+  fields: qrFields.nullable().catch(null).default(null),
   /** 0331: this QR's own form look; null = the form's. */
   brand_name: z.string().nullable().default(null),
   form_title: z.string().nullable().default(null),
@@ -324,6 +349,8 @@ export const updateEnquiryPartnerRequest = z
     thank_you: text(300).nullable(),
     occasion: text(120).nullable(),
     questions: enquiryQuestions,
+    /** 0333: which fixed questions this QR asks; null = the form's. */
+    fields: qrFields.nullable(),
     /** 0331: this QR's own brand name, heading and intro; null = the form's. */
     brand_name: text(80).nullable(),
     form_title: text(120).nullable(),
@@ -360,6 +387,8 @@ export const publicEnquiryFormV2 = publicEnquiryForm.extend({
   questions: z.array(enquiryQuestion).catch([]).default([]),
   /** 0313: a wedding QR's form -- name, mobile, email, and a wedding coming up? */
   wedding: z.boolean().default(false),
+  /** 0333: whether this QR asks the name; 'off' leaves the box out. */
+  ask_name: enquiryFieldSetting.nullable().default(null),
 })
 export type PublicEnquiryFormV2 = z.infer<typeof publicEnquiryFormV2>
 

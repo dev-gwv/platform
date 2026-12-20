@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { Heading, Heart, ListChecks, Pencil, Plus, QrCode, Send, Trash2 } from 'lucide-react'
+import { Copy, ExternalLink, Heading, Heart, ListChecks, Pencil, Plus, QrCode, Send, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
-import type { EnquiryHub, EnquiryPartner, EnquiryQuestion } from '@ipc/contracts'
+import type { EnquiryHub, EnquiryPartner, EnquiryQuestion, QrFields } from '@ipc/contracts'
 import { partnerCounts, slugify } from '@ipc/domain'
 import { Button } from '@/shared/ui/button'
 import { Card, CardContent } from '@/shared/ui/card'
@@ -20,6 +20,8 @@ import { DownloadButtons, PrintCardPreview, QrImage } from './parts'
 import { PartnerAfterSendCard, WeddingAfterSendCard, afterSendWords } from './AfterSendCard'
 import { PartnerQuestions, questionsProblem } from './PartnerQuestions'
 import { QrFormLookDialog } from './QrFormLook'
+import { QrFieldsEditor, WEDDING_BASE_FIELDS } from './QrFieldsEditor'
+import { copyText } from './parts'
 
 /**
  * Wedding QR codes (owner, 10 Nov; 0299). A partner is a shop or vendor that
@@ -175,6 +177,15 @@ function WeddingQrRow({ qr, hub }: { qr: EnquiryPartner; hub: EnquiryHub }) {
       <div className="flex flex-wrap items-center gap-1.5">
         <Button size="sm" onClick={() => void downloadWeddingQr(qr, studio)}>
           <QrCode /> Download for print (HD)
+        </Button>
+        {/* The form this QR opens, to see it or send it (owner, 20 Dec). */}
+        <Button size="sm" variant="outline" asChild>
+          <a href={qr.form_url} target="_blank" rel="noreferrer">
+            <ExternalLink /> Open form
+          </a>
+        </Button>
+        <Button size="sm" variant="outline" onClick={() => void copyText(qr.form_url)}>
+          <Copy /> Copy link
         </Button>
         {/* Every wedding QR's own questions and After they send (owner, 20 Dec; 0330). */}
         <Button size="sm" variant="outline" onClick={() => setLook(true)}>
@@ -337,9 +348,6 @@ function EditWeddingQrDialog({ qr, onClose }: { qr: EnquiryPartner; onClose: () 
   )
 }
 
-/** What every wedding QR asks first (0313); its own questions come after. */
-const WEDDING_BASE = ['Name', 'Mobile number', 'Email', 'Do you have a wedding in the coming months? (Yes / No · on Yes: when and where)']
-
 /**
  * One wedding QR's own questions (owner, 20 Dec: "for every QR code ... set
  * the questions, add customized questions, and change questions"; 0330).
@@ -349,10 +357,11 @@ const WEDDING_BASE = ['Name', 'Mobile number', 'Email', 'Do you have a wedding i
 function WeddingQuestionsDialog({ qr, onClose }: { qr: EnquiryPartner; onClose: () => void }) {
   const update = useUpdatePartner(qr.id)
   const [qs, setQs] = useState<EnquiryQuestion[]>(qr.questions ?? [])
+  const [fields, setFields] = useState<QrFields>(qr.fields ?? {})
   const problem = questionsProblem(qs)
   const save = () =>
     update.mutate(
-      { questions: qs.map((q) => ({ ...q, label: q.label.trim() })) },
+      { questions: qs.map((q) => ({ ...q, label: q.label.trim() })), fields: Object.keys(fields).length ? fields : null },
       {
         onSuccess: () => {
           toast.success(qs.length ? `Saved. ${qr.name}'s QR now asks ${qs.length} more question${qs.length === 1 ? '' : 's'}.` : 'Saved')
@@ -365,15 +374,9 @@ function WeddingQuestionsDialog({ qr, onClose }: { qr: EnquiryPartner; onClose: 
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent title={`Questions on ${qr.name}'s QR`} className="max-w-2xl">
         <div className="flex flex-col gap-4">
-          <div className="rounded-xl border border-border bg-muted/40 p-3">
-            <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Always asked</p>
-            <ol className="flex flex-col gap-1 text-sm">
-              {WEDDING_BASE.map((b, i) => (
-                <li key={b}>
-                  {i + 1}. {b}
-                </li>
-              ))}
-            </ol>
+          <div className="flex flex-col gap-2">
+            <p className="text-sm font-semibold">What it asks</p>
+            <QrFieldsEditor value={fields} onChange={setFields} base={WEDDING_BASE_FIELDS} wedding />
           </div>
           <div className="flex flex-col gap-2">
             <p className="text-sm font-semibold">Your own questions</p>

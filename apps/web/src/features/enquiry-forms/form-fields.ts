@@ -58,9 +58,16 @@ const isEmpty = (k: EnquiryFieldKey, v: EnquiryValues) =>
 export type FieldErrors = Partial<Record<EnquiryFieldKey | 'name' | 'phone', string>>
 
 /** The checks before sending (spec 3.9), each under its own field. */
-export function checkEnquiry(fields: EnquiryFields, name: string, phone: string, values: EnquiryValues): FieldErrors {
+export function checkEnquiry(
+  fields: EnquiryFields,
+  name: string,
+  phone: string,
+  values: EnquiryValues,
+  /** 0333: a QR may make the name optional or not ask it. */
+  askName: 'off' | 'optional' | 'required' = 'required',
+): FieldErrors {
   const out: FieldErrors = {}
-  if (name.trim().length < 2) out.name = 'Enter your name'
+  if (askName === 'required' && name.trim().length < 2) out.name = 'Enter your name'
   const digits = phone.replace(/\D/g, '')
   const ten = digits.slice(-10)
   if (digits.length < 10 || digits.length > 13 || !/^[6-9]\d{9}$/.test(ten)) out.phone = 'Enter a valid 10-digit mobile number'

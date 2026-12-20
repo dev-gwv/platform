@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import { normName, parseZoomReport } from '@ipc/domain'
-import { stAttendanceView, stCsvPreview, stCsvRequest, stLinkRequest, stMission, stMissionRequest, stSyncResult } from '@ipc/contracts'
+import { stAttendanceView, stCsvPreview, stCsvRequest, stLinkRequest, stMission, stMissionPlan, stMissionPlanResult, stMissionRequest, stSyncResult } from '@ipc/contracts'
 import type { AppEnv } from '../../context'
 import { requireAction } from '../../middleware/permissions'
 import { fail } from '../../middleware/errors'
@@ -84,6 +84,55 @@ export const missionsRoutes = new Hono<AppEnv>()
     if (n === null) fail(400, 'We could not remove the mission.')
     if (n === 0) fail(404, 'We could not find that mission.')
     return c.json({ ok: true })
+  })
+
+  // Plan the missions again (0332): "mission 8 is on 15 Dec, then weekly to 12".
+  // A mission in the range keeps its title, Zoom id and links and gets its new
+  // time; one outside it goes; a missing one is made (with its assignment, by
+  // 0332's trigger). A mission with attendance or sent work is never touched.
+  .post('/batches/:id/missions/plan', edit, async (c) => {
+    const batchId = uuidParam(c)
+    const body = stMissionPlan.safeParse(await c.req.json().catch(() => ({})))
+    if (!body.success) fail(422, body.error.issues[0]?.message ?? 'Give the first and last mission and the first live.')
+    const auth = c.get('auth')
+    const d = body.data
+    const out = await attempt(c, 'success.mission_plan', () =>
+      withUser(c.env, auth.userId, async (sql) => {
+        const [b] = await sql<{ id: string }[]>`select id from st_batches where id = ${batchId} and company_id = ${auth.companyId}`
+        if (!b) return 'missing' as const
+        const rows = await sql<{ id: string; number: number; busy: boolean }[]>`
+          select m.id, m.number,
+                 (exists (select 1 from st_attendance t where t.mission_id = m.id)
+                  or exists (select 1 from st_submissions s join st_assignments a on a.id = s.assignment_id where a.mission_id = m.id)) as busy
+            from st_missions m where m.batch_id = ${batchId}`
+        const first = new Date(d.first_live_at).getTime()
+        const at = (n: number) => new Date(first + (n - d.first_number) * 7 * 86_400_000).toISOString()
+        const inRange = (n: number) => n >= d.first_number && n <= d.last_number
+        const kept = rows.filter((r) => r.busy).map((r) => r.number).sort((x, y) => x - y)
+        const gone = rows.filter((r) => !r.busy && !inRange(r.number)).map((r) => r.id)
+        if (gone.length) await sql`delete from st_missions where id = any(${gone}::uuid[])`
+        let made = 0
+        for (let n = d.first_number; n <= d.last_number; n++) {
+          const row = rows.find((r) => r.number === n)
+          if (row?.busy) continue
+          if (row) {
+            await sql`update st_missions set live_at = ${at(n)}, zoom_synced_at = null where id = ${row.id}`
+          } else {
+            await sql`
+              insert into st_missions (company_id, batch_id, number, title, live_at)
+              values (${auth.companyId}, ${batchId}, ${n}, ${`Mission ${n}`}, ${at(n)})`
+            made++
+          }
+        }
+        await sql`
+          update st_batches set mission_count = greatest(1, least(60, (select count(*)::int from st_missions where batch_id = ${batchId})))
+           where id = ${batchId}`
+        return { made, kept }
+      }),
+    )
+    if (out === 'missing') fail(404, 'We could not find that batch.')
+    if (!out) fail(400, 'We could not plan the missions.')
+    return c.json(stMissionPlanResult.parse(out))
   })
 
   .get('/missions/:id/attendance', async (c) => {

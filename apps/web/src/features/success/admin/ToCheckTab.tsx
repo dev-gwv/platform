@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  FileText,
   Loader2,
   RotateCcw,
   Sparkles,
@@ -75,7 +76,7 @@ const STATUS: Record<StQueueItem['status'], { word: string; tone: string }> = {
   needs_redo: { word: 'Redo asked', tone: 'bg-tone-amber-soft text-tone-amber' },
 }
 
-function Photo({ id, n }: { id: string; n: number }) {
+function Photo({ id, n, mime }: { id: string; n: number; mime?: string }) {
   const { url, failed } = usePhotoUrl(id, 'studio')
   if (!url) {
     return (
@@ -88,6 +89,17 @@ function Photo({ id, n }: { id: string; n: number }) {
       </span>
     )
   }
+  if (mime === 'application/pdf')
+    return (
+      <a
+        href={url}
+        target="_blank"
+        rel="noreferrer"
+        className="flex aspect-[4/3] flex-col items-center justify-center gap-1 rounded-xl border border-border bg-muted text-sm text-muted-foreground"
+      >
+        <FileText className="size-7 text-tone-rose" aria-hidden /> Open PDF {n}
+      </a>
+    )
   return (
     <a href={url} target="_blank" rel="noreferrer" title="Open full size">
       <img
@@ -145,7 +157,7 @@ function SendCard({ x }: { x: StQueueItem }) {
           {x.files.length > 0 && (
             <div className={cn('grid gap-2', x.files.length === 1 ? 'grid-cols-1' : 'grid-cols-2')}>
               {x.files.map((f, i) => (
-                <Photo key={f.id} id={f.id} n={i + 1} />
+                <Photo key={f.id} id={f.id} n={i + 1} mime={f.mime} />
               ))}
             </div>
           )}

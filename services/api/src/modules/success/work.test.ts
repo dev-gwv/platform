@@ -315,7 +315,9 @@ describe('the AI check', () => {
     expect(await probeLink('https://drive.google.com/file/d/slow/view', fake)).toMatchObject({
       opens: null,
     })
-    expect(await probeLink('https://example.com/x', fake)).toMatchObject({ opens: false })
+    // Any other page (0332) is a web link the server never opens.
+    expect(await probeLink('https://example.com/x', fake)).toMatchObject({ kind: 'web', opens: null })
+    expect(await probeLink('http://localhost/x', fake)).toMatchObject({ opens: false })
   })
 })
 
