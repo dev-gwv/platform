@@ -1,0 +1,1 @@
+-- 0331: every QR's form can carry its own brand name, heading and intro; the main form its own brand name. Claimed 20 Dec.
