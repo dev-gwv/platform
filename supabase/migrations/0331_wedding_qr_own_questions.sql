@@ -1,0 +1,1 @@
+-- 0331: every wedding QR asks its own questions too (and keeps its own After they send). Claimed 20 Dec.
