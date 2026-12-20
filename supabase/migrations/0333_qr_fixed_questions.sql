@@ -1,0 +1,1 @@
+-- 0333: every QR chooses which of the fixed questions it asks (all but the mobile number can go). Claimed 20 Dec.
