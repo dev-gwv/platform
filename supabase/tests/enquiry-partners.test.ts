@@ -410,3 +410,42 @@ describe("a form's brand name, and every QR's own brand name, heading and intro 
     await asUser(OWNER, () => q(`update enquiry_forms set brand_name = null, title = null where id = $1`, [main.id]))
   })
 })
+
+describe('every QR chooses which fixed questions it asks (0333)', () => {
+  it('drops the name, the wedding question and email on one wedding QR, keeps the mobile, and checks what it still asks', async () => {
+    const w = await asUser(OWNER, async () => (await q<{ id: string; code: string }>(`select id, code from create_wedding_qr_named($1)`, ['Sana & Kabir']))[0]!)
+    // A key the app does not know is refused.
+    await expect(asUser(OWNER, () => q(`update enquiry_partners set fields = '{"phone":"off"}' where id = $1`, [w.id]))).rejects.toThrow()
+    await asUser(OWNER, () =>
+      q(`update enquiry_partners set fields = '{"name":"off","wedding_soon":"off","email":"off","message":"required"}' where id = $1`, [w.id]),
+    )
+    const [pub] = await q<{ doc: { wedding: boolean; ask_name: string; fields: Record<string, string> } }>(
+      `select enquiry_public($1, $2, false) as doc`,
+      [main.slug, w.code],
+    )
+    expect(pub!.doc.wedding).toBe(false)
+    expect(pub!.doc.ask_name).toBe('off')
+    expect(pub!.doc.fields).toMatchObject({ email: 'off', message: 'required', event_date: 'optional' })
+    expect(pub!.doc.fields).not.toHaveProperty('name')
+
+    const missing = await send(main.slug, { phone: '9855500071' }, w.code)
+    expect(missing.errors).toEqual({ message: 'Please fill this in' })
+    const ok = await send(main.slug, { phone: '9855500071', message: 'Loved the candid shots' }, w.code)
+    expect(ok.errors).toBeUndefined()
+    const [lead] = await q<{ name: string }>(`select name from crm_leads where id = $1`, [ok.lead_id])
+    expect(lead!.name).toBe('Guest via Sana & Kabir')
+    // The mobile is never optional.
+    const noPhone = await send(main.slug, { message: 'Hi' }, w.code)
+    expect(noPhone.errors).toHaveProperty('phone')
+  })
+
+  it("lets a partner QR drop the main form's email without touching the main form", async () => {
+    const p = await asUser(OWNER, async () => (await q<{ id: string; code: string }>(`select id, code from create_enquiry_partner($1)`, ['Lens & Light Rentals']))[0]!)
+    await asUser(OWNER, () => q(`update enquiry_partners set fields = '{"email":"off"}' where id = $1`, [p.id]))
+    const look = async (code: string | null) =>
+      (await q<{ doc: { fields: Record<string, string>; ask_name: string } }>(`select enquiry_public($1, $2, false) as doc`, [main.slug, code]))[0]!.doc
+    expect((await look(p.code)).fields.email).toBe('off')
+    expect((await look(null)).fields.email).not.toBe('off')
+    expect((await look(null)).ask_name).toBe('required')
+  })
+})

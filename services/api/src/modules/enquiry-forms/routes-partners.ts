@@ -32,7 +32,7 @@ const selectPartners = (sql: TransactionSql) => sql`
          p.show_phone, p.scans, coalesce(st.enquiries, 0)::int as enquiries, coalesce(st.booked, 0)::int as booked,
          st.last_enquiry_at, p.page_viewed_at, p.archived_at, p.created_at,
          p.after_submit, p.whatsapp_phone, p.whatsapp_text, p.redirect_url, p.thank_you, p.occasion, p.questions,
-         p.brand_name, p.form_title, p.form_intro,
+         p.brand_name, p.form_title, p.form_intro, p.fields,
          p.kind, p.project_id, pr.name as project_name
     from enquiry_partners p
     left join parties v on v.id = p.party_id
@@ -337,13 +337,17 @@ export const enquiryPartnersRouter = new Hono<AppEnv>()
       'enquiry_partners.update',
       () =>
         withUser(c.env, c.get('auth').userId, async (sql) => {
-          const { questions, ...plain } = patch
+          const { questions, fields, ...plain } = patch
           const done = Object.keys(plain).length
             ? await sql`update enquiry_partners set ${sql(plain)} where id = ${id} returning id`
             : await sql`select id from enquiry_partners where id = ${id}`
           if (!done[0]) return 'missing' as const
           if (questions !== undefined) {
             await sql`update enquiry_partners set questions = ${sql.json(questions as never)} where id = ${id}`
+          }
+          // 0333: which fixed questions this QR asks (null = the form's).
+          if (fields !== undefined) {
+            await sql`update enquiry_partners set fields = ${fields === null ? null : sql.json(fields as never)} where id = ${id}`
           }
           const formUrl = await formUrlOf(sql, c.env.APP_URL)
           const rows = await sql<Row[]>`${selectPartners(sql)} where p.id = ${id}`

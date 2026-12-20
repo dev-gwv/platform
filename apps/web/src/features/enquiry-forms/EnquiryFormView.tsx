@@ -11,7 +11,7 @@ type FormLook = Pick<
   PublicEnquiryFormV2,
   'studio' | 'form_name' | 'purpose' | 'title' | 'intro' | 'thank_you' | 'accent' | 'logo_url' | 'fields'
 > &
-  Partial<Pick<PublicEnquiryFormV2, 'city' | 'services' | 'event_types' | 'partner' | 'goes_to' | 'occasion' | 'questions' | 'wedding'>>
+  Partial<Pick<PublicEnquiryFormV2, 'city' | 'services' | 'event_types' | 'partner' | 'goes_to' | 'occasion' | 'questions' | 'wedding' | 'ask_name'>>
 
 export interface EnquirySend {
   name: string
@@ -68,6 +68,8 @@ export function EnquiryFormView({
   onSend?: (body: EnquirySend) => Promise<{ redirect_url: string | null }>
 }) {
   const wedding = look.wedding ?? false
+  // 0333: a QR may not ask the name (only the mobile is always asked).
+  const askName = look.ask_name ?? 'required'
   // A wedding QR (0313): name, mobile, email, then "a wedding coming up?";
   // when and where only after Yes.
   const [soon, setSoon] = useState<'' | 'yes' | 'no'>('')
@@ -95,7 +97,7 @@ export function EnquiryFormView({
     e.preventDefault()
     if (preview) return
     setNotice(null)
-    const found: SendErrors = checkEnquiry(f, name, phone, values)
+    const found: SendErrors = checkEnquiry(f, name, phone, values, askName)
     if (wedding && !soon) found.wedding_soon = 'Pick one'
     for (const q of questions) {
       if (q.required && !(answers[q.id] ?? '').trim()) found[`q:${q.id}`] = q.kind === 'choice' ? 'Pick one' : 'Please fill this in'
@@ -171,17 +173,19 @@ export function EnquiryFormView({
               <p className="mt-1 text-sm text-muted-foreground">{look.intro || 'We usually reply the same day.'}</p>
             </div>
 
-            <Field id="enq-name" label="Your name" error={errors.name}>
-              <Input
-                id="enq-name"
-                autoComplete="name"
-                className="h-12"
-                value={name}
-                aria-invalid={!!errors.name}
-                aria-describedby={errors.name ? 'enq-name-note' : undefined}
-                onChange={(e) => setName(e.target.value)}
-              />
-            </Field>
+            {askName !== 'off' && (
+              <Field id="enq-name" label={askName === 'optional' ? 'Your name (optional)' : 'Your name'} error={errors.name}>
+                <Input
+                  id="enq-name"
+                  autoComplete="name"
+                  className="h-12"
+                  value={name}
+                  aria-invalid={!!errors.name}
+                  aria-describedby={errors.name ? 'enq-name-note' : undefined}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </Field>
+            )}
             <Field id="enq-phone" label="Mobile number" hint="We'll reach you on WhatsApp or a call." error={errors.phone}>
               <div className="relative">
                 <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-base text-muted-foreground">

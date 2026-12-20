@@ -2,13 +2,14 @@ import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { Check, Plus } from 'lucide-react'
 import { toast } from 'sonner'
-import type { EnquiryPartner, EnquiryQuestion } from '@ipc/contracts'
+import type { EnquiryPartner, EnquiryQuestion, QrFields } from '@ipc/contracts'
 import { PARTNER_KINDS, joinKinds, splitKinds } from '@ipc/domain'
 import { Button } from '@/shared/ui/button'
 import { Dialog, DialogContent } from '@/shared/ui/dialog'
 import { Input, Label, Select, Textarea } from '@/shared/ui/input'
 import { cn } from '@/shared/ui/cn'
-import { useCreatePartner, usePartnerVendors, useUpdatePartner } from './api'
+import { useCreatePartner, useEnquiryHub, usePartnerVendors, useUpdatePartner } from './api'
+import { QrFieldsEditor } from './QrFieldsEditor'
 import { PartnerQuestions, questionsProblem } from './PartnerQuestions'
 
 /**
@@ -30,6 +31,9 @@ export function PartnerDialog({ partner, onClose }: { partner?: EnquiryPartner; 
   const [notes, setNotes] = useState(partner?.notes ?? '')
   const [occasion, setOccasion] = useState(partner?.occasion ?? '')
   const [questions, setQuestions] = useState<EnquiryQuestion[]>(partner?.questions ?? [])
+  // 0333: which of the form's fixed questions this QR asks (editing only).
+  const [fields, setFields] = useState<QrFields>(partner?.fields ?? {})
+  const baseFields = useEnquiryHub().data?.form.fields
   const [error, setError] = useState<string | null>(null)
   const busy = create.isPending || update.isPending
   const list = vendors.data ?? []
@@ -70,7 +74,7 @@ export function PartnerDialog({ partner, onClose }: { partner?: EnquiryPartner; 
     }
     const fail = (e: Error) => setError(e.message || 'We could not save the partner.')
     if (partner) {
-      update.mutate(body, {
+      update.mutate({ ...body, fields: Object.keys(fields).length ? fields : null }, {
         onSuccess: () => {
           toast.success('Saved')
           onClose()
@@ -218,6 +222,13 @@ export function PartnerDialog({ partner, onClose }: { partner?: EnquiryPartner; 
             />
             <p className="text-xs text-muted-foreground">Shown on the form, and on every lead this QR brings.</p>
           </div>
+
+          {partner && baseFields && (
+            <div className="flex flex-col gap-2">
+              <p className="text-sm font-semibold">What it asks</p>
+              <QrFieldsEditor value={fields} onChange={setFields} base={baseFields} wedding={false} />
+            </div>
+          )}
 
           <div className="flex flex-col gap-2">
             <p className="text-sm font-semibold">Your own questions on this QR</p>
