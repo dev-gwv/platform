@@ -174,7 +174,7 @@ function WeddingQrRow({ qr, hub }: { qr: EnquiryPartner; hub: EnquiryHub }) {
         <Button size="sm" onClick={() => void downloadWeddingQr(qr, studio)}>
           <QrCode /> Download for print (HD)
         </Button>
-        {/* Every wedding QR's own questions and After they send (owner, 20 Dec; 0331). */}
+        {/* Every wedding QR's own questions and After they send (owner, 20 Dec; 0330). */}
         <Button size="sm" variant="outline" onClick={() => setAsking(true)}>
           <ListChecks /> Questions{own ? ` · ${own} added` : ''}
         </Button>
@@ -336,7 +336,7 @@ const WEDDING_BASE = ['Name', 'Mobile number', 'Email', 'Do you have a wedding i
 
 /**
  * One wedding QR's own questions (owner, 20 Dec: "for every QR code ... set
- * the questions, add customized questions, and change questions"; 0331).
+ * the questions, add customized questions, and change questions"; 0330).
  * Asked after the fixed few; each answer is kept on the lead in the words it
  * was asked, so changing them never touches answers already given.
  */

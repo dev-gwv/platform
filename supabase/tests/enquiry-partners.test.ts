@@ -364,7 +364,7 @@ describe('the main form (0274)', () => {
   })
 })
 
-describe('every wedding QR asks its own questions and sends guests its own way (0331)', () => {
+describe('every wedding QR asks its own questions and sends guests its own way (0330)', () => {
   it('asks the fixed few, then its own questions, keeps every answer, and follows its own After they send', async () => {
     const w = await asUser(OWNER, async () => (await q<{ id: string; code: string; kind: string }>(`select id, code, kind from create_wedding_qr_named($1)`, ['Anita & Vikram']))[0]!)
     expect(w.kind).toBe('wedding')

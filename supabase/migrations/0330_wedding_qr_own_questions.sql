@@ -1,4 +1,4 @@
--- 0331: every wedding QR asks its own questions too (and keeps its own After they send). Claimed 20 Dec.
+-- 0330: every wedding QR asks its own questions too (and keeps its own After they send). Claimed 20 Dec.
 --
 -- Owner, 20 Dec: "in the wedding QR codes, for every QR code, there should be
 -- an option to set the questions, add customized questions, and change
@@ -226,7 +226,7 @@ begin
     end if;
   end if;
   -- The partner QR's own questions (0281): keyed "q:<id>" in the errors.
-  -- A wedding QR asks its own too, after "a wedding coming up?" (0331).
+  -- A wedding QR asks its own too, after "a wedding coming up?" (0330).
   for v_q in select q from jsonb_array_elements(coalesce(v_partner.questions, '[]'::jsonb)) q loop
     v_a := nullif(left(trim(coalesce(p_data -> 'answers' ->> (v_q ->> 'id'), '')), 500), '');
     if v_a is not null and v_q ->> 'kind' = 'choice'

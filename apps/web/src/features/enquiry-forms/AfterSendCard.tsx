@@ -94,7 +94,7 @@ export function PartnerAfterSendCard({
   form: EnquiryForm
   studio: string
   defaultPhone: string | null
-  /** A wedding QR (0331) follows all wedding QRs' choice, not the main form's. */
+  /** A wedding QR (0330) follows all wedding QRs' choice, not the main form's. */
   sameTitle?: string
   sameLine?: string
 }) {
