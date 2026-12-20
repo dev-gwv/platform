@@ -137,6 +137,7 @@ function WeddingQrRow({ qr, hub }: { qr: EnquiryPartner; hub: EnquiryHub }) {
   const [asking, setAsking] = useState(false)
   const [after, setAfter] = useState(false)
   const [look, setLook] = useState(false)
+  const [showing, setShowing] = useState(false)
   const own = qr.questions?.length ?? 0
   const confirm = useConfirm()
   const canExport = useAccess().hasModule('crm_export')
@@ -152,9 +153,16 @@ function WeddingQrRow({ qr, hub }: { qr: EnquiryPartner; hub: EnquiryHub }) {
   }
   return (
     <li className="flex flex-wrap items-center gap-3 px-3 py-3 sm:px-4">
-      <span className="size-14 shrink-0 rounded-xl border border-border bg-white p-1">
+      {/* Tap the code to see it big, ready to scan or download (owner, 20 Dec). */}
+      <button
+        type="button"
+        onClick={() => setShowing(true)}
+        aria-label={`Show ${qr.name}'s QR code`}
+        title="Show the QR code"
+        className="size-14 shrink-0 rounded-xl border border-border bg-white p-1 transition hover:ring-2 hover:ring-primary/40"
+      >
         <QrImage url={qr.form_url} label="" />
-      </span>
+      </button>
       <span className="min-w-[10rem] flex-1">
         <span className="flex items-center gap-1.5 font-semibold">
           <Heart className="size-4 shrink-0 text-tone-rose" aria-hidden />
@@ -175,6 +183,9 @@ function WeddingQrRow({ qr, hub }: { qr: EnquiryPartner; hub: EnquiryHub }) {
         </span>
       </span>
       <div className="flex flex-wrap items-center gap-1.5">
+        <Button size="sm" variant="outline" onClick={() => setShowing(true)}>
+          <QrCode /> Show QR
+        </Button>
         <Button size="sm" onClick={() => void downloadWeddingQr(qr, studio)}>
           <QrCode /> Download for print (HD)
         </Button>
@@ -215,6 +226,32 @@ function WeddingQrRow({ qr, hub }: { qr: EnquiryPartner; hub: EnquiryHub }) {
       </div>
       {editing && <EditWeddingQrDialog qr={qr} onClose={() => setEditing(false)} />}
       {look && <QrFormLookDialog qr={qr} onClose={() => setLook(false)} />}
+      {showing && (
+        <Dialog open onOpenChange={(v) => !v && setShowing(false)}>
+          <DialogContent title={`${qr.name}'s QR code`} className="max-w-md">
+            <div className="flex flex-col items-center gap-3">
+              <div className="w-full max-w-[18rem] rounded-2xl border border-border bg-white p-3">
+                <QrImage url={qr.form_url} label={`${qr.name}'s QR code`} />
+              </div>
+              <p className="text-center text-sm text-muted-foreground">{WEDDING_QR_LINE}</p>
+              <p className="w-full break-all rounded-xl bg-muted/60 px-3 py-2 text-center text-xs font-semibold">{qr.form_url}</p>
+              <div className="flex flex-wrap justify-center gap-1.5">
+                <Button size="sm" onClick={() => void downloadWeddingQr(qr, studio)}>
+                  <QrCode /> Download for print (HD)
+                </Button>
+                <Button size="sm" variant="outline" asChild>
+                  <a href={qr.form_url} target="_blank" rel="noreferrer">
+                    <ExternalLink /> Open form
+                  </a>
+                </Button>
+                <Button size="sm" variant="outline" onClick={() => void copyText(qr.form_url)}>
+                  <Copy /> Copy link
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+      )}
       {asking && <WeddingQuestionsDialog qr={qr} onClose={() => setAsking(false)} />}
       {after && (
         <Dialog open onOpenChange={(v) => !v && setAfter(false)}>
