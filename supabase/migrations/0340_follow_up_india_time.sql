@@ -1,7 +1,7 @@
 -- 0340: a follow-up set by a lead workflow or automation lands at 10 am India time on the right day. Claimed 21 Dec.
 --
--- "Set the follow-up in N days" (a workflow action, crm_workflow_do_action,
--- and an automation rule, crm_apply_automations) worked the day out with
+-- "Set the follow-up in N days" (a workflow action, crm_workflow_do_action)
+-- worked the day out with
 -- date_trunc('day', now()) -- the server's UTC day -- and added 10 hours of
 -- UTC. So the call landed at 3:30 pm, not 10 am, and between midnight and
 -- 5:30 am in India (still the day before in UTC) it landed a day early: a
@@ -9,8 +9,9 @@
 -- lead-pages.test.ts, which failed only in that window.
 --
 -- Now: India's date, plus the days, at 10:00 in India -- the way the
--- sequence sender has always placed a step (0202). Both bodies are copied
--- from their latest definitions (0134 and 0036); only that line changed.
+-- sequence sender has always placed a step (0202). The body is copied from
+-- its latest definition (0134); only that line changed. (0036's
+-- crm_apply_automations had the same line, but 0143 dropped it.)
 -- The arguments are unchanged, so the grants stay. Safe to run twice.
 
 create or replace function crm_workflow_do_action(p_lead crm_leads, p_cfg jsonb, p_wf crm_workflows)
@@ -128,87 +129,5 @@ begin
     raise exception 'unknown workflow action %', v_action using errcode = '22023';
   end if;
   return v_action;
-end;
-$$;
-
-create or replace function crm_apply_automations(p_lead_id uuid, p_trigger text, p_from_status text default null)
-returns int
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_lead crm_leads;
-  v_rule crm_automation_rules;
-  v_applied int := 0;
-  v_title text;
-  v_cadence uuid;
-  v_step crm_cadence_steps;
-  v_next timestamptz;
-begin
-  select * into v_lead from crm_leads where id = p_lead_id;
-  if not found then return 0; end if;
-
-  for v_rule in
-    select * from crm_automation_rules
-    where company_id = v_lead.company_id and is_active and trigger = p_trigger
-    order by created_at
-  loop
-    if not crm_rule_matches(v_rule.condition, v_lead, p_from_status) then continue; end if;
-
-    if p_trigger = 'follow_up_overdue' then
-      insert into crm_automation_runs (rule_id, lead_id) values (v_rule.id, v_lead.id)
-      on conflict do nothing;
-      if not found then continue; end if;
-    end if;
-
-    if v_rule.action = 'assign_to' then
-      update crm_leads set assigned_to = nullif(v_rule.action_value->>'user_id', '')::uuid where id = v_lead.id;
-    elsif v_rule.action = 'set_follow_up_days' then
-      update crm_leads
-         set follow_up_at = (((now() at time zone 'Asia/Kolkata')::date + coalesce((v_rule.action_value->>'days')::int, 1)) + time '10:00') at time zone 'Asia/Kolkata'
-       where id = v_lead.id;
-    elsif v_rule.action = 'mark_hot' then
-      update crm_leads set is_hot = true where id = v_lead.id;
-    elsif v_rule.action = 'add_note' then
-      update crm_leads
-         set notes = nullif(trim(coalesce(notes, '') || chr(10) || coalesce(v_rule.action_value->>'note', '')), '')
-       where id = v_lead.id;
-    elsif v_rule.action = 'notify_assignee' then
-      if v_lead.assigned_to is not null then
-        v_title := case p_trigger
-          when 'lead_created' then 'New lead: ' || coalesce(v_lead.name, v_lead.phone, 'unnamed')
-          when 'stage_changed' then coalesce(v_lead.name, v_lead.phone, 'A lead') || ' moved to ' || v_lead.status
-          else 'Follow-up overdue: ' || coalesce(v_lead.name, v_lead.phone, 'unnamed') end;
-        perform create_notification(
-          v_lead.company_id, v_lead.assigned_to, 'crm', v_title,
-          coalesce(v_rule.action_value->>'note', null),
-          'crm_auto:' || v_rule.id::text || ':' || v_lead.id::text || ':' || p_trigger || ':' || current_date::text,
-          'crm_lead', v_lead.id);
-      end if;
-    elsif v_rule.action = 'start_cadence' then
-      -- Same as start_lead_cadence, without the caller checks: this runs from
-      -- a trigger or the cron, as the definer.
-      v_cadence := nullif(v_rule.action_value->>'cadence_id', '')::uuid;
-      select * into v_step from crm_cadence_steps s
-        join crm_cadences c on c.id = s.cadence_id
-       where s.cadence_id = v_cadence and c.company_id = v_lead.company_id and c.is_active
-       order by s.step_no limit 1;
-      if found then
-        v_next := greatest(crm_cadence_step_time(now(), v_step.day_offset), now() + interval '5 minutes');
-        insert into crm_lead_cadences (lead_id, company_id, cadence_id, step_no, next_at)
-        values (v_lead.id, v_lead.company_id, v_cadence, v_step.step_no, v_next)
-        on conflict (lead_id) do nothing;
-        if found then
-          update crm_leads set follow_up_at = v_next where id = v_lead.id;
-        end if;
-      end if;
-    end if;
-
-    insert into crm_lead_events (company_id, lead_id, from_status, to_status, actor_id, note)
-    values (v_lead.company_id, v_lead.id, null, null, null, 'automation: ' || v_rule.name);
-    v_applied := v_applied + 1;
-  end loop;
-  return v_applied;
 end;
 $$;
