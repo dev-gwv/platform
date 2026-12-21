@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   sendWhatsAppTemplate,
   sendWhatsAppText,
+  adReferral,
   whatsappConfigured,
+  whatsappInboundMessages,
   whatsappLink,
   whatsappOptChanges,
   whatsappStatusUpdates,
@@ -101,3 +103,32 @@ describe('whatsapp', () => {
     expect(whatsappStatusUpdates({ object: 'page' })).toEqual([])
   })
 })
+
+describe('a message from a click-to-WhatsApp ad (0334)', () => {
+  const body = (referral?: unknown) => ({
+    object: 'whatsapp_business_account',
+    entry: [
+      {
+        changes: [
+          {
+            value: {
+              metadata: { phone_number_id: '111' },
+              contacts: [{ wa_id: '919811122233', profile: { name: 'Kavya' } }],
+              messages: [{ from: '919811122233', id: 'wamid.1', timestamp: '1766300000', type: 'text', text: { body: 'Hi' }, ...(referral ? { referral } : {}) }],
+            },
+          },
+        ],
+      },
+    ],
+  })
+  it('reads the ad Meta names, and nothing when there is none', () => {
+    const [m] = whatsappInboundMessages(
+      body({ source_url: 'https://fb.me/ad1', source_id: '120208', source_type: 'ad', headline: ' Book your wedding shoot ', ctwa_clid: 'ARxyz' }),
+    )
+    expect(m!.ad).toEqual({ id: '120208', headline: 'Book your wedding shoot', body: null, url: 'https://fb.me/ad1', ctwa_clid: 'ARxyz', type: 'ad' })
+    expect(whatsappInboundMessages(body())[0]!.ad).toBeNull()
+    expect(adReferral({})).toBeNull()
+    expect(adReferral('nope')).toBeNull()
+  })
+})
+

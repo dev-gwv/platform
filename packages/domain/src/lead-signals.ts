@@ -70,6 +70,7 @@ const SOURCE_WORDS: Record<string, string> = {
   enquiry: 'Enquiry form',
   google: 'Google',
   whatsapp: 'WhatsApp',
+  whatsapp_ad: 'WhatsApp ad',
   referral: 'Referral card',
   walk_in: 'Walk-in',
 }
