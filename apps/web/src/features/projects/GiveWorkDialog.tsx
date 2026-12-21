@@ -6,7 +6,11 @@ import { Button } from '@/shared/ui/button'
 import { Dialog, DialogContent, DialogFooter } from '@/shared/ui/dialog'
 import { Input, Label, Textarea } from '@/shared/ui/input'
 import { cn } from '@/shared/ui/cn'
-import { daysLeft } from '@/shared/ui/days-left'
+import { daysLeft, todayInIndia } from '@/shared/ui/days-left'
+import { parseAmount } from '@/shared/money/parse-amount'
+import { useINR } from '@/shared/money/MoneyMask'
+import { useAccess } from '@/shared/auth/useAccess'
+import { useTeamPayouts } from '@/features/team-payouts/api'
 import { callApi } from '@/shared/api/client'
 import { PersonList } from '@/features/team/PersonPicker'
 import { useBulkDeliverables } from '@/features/board/api'
@@ -44,6 +48,15 @@ export function GiveWorkDialog({
   const due = typedDue ?? (one ? suggestDue(one, types) : '')
   const [brief, setBrief] = useState(one?.description ?? '')
   const [saving, setSaving] = useState(false)
+  // An editor's payout, set while the work is given (freelance editors are
+  // paid per piece). Only for people who handle crew pay, and one piece at a time.
+  const access = useAccess()
+  const inr = useINR()
+  const canPay = !!one && access.hasModule('team_payouts')
+  const [payText, setPayText] = useState('')
+  const pay = parseAmount(payText)
+  const already = useTeamPayouts(canPay && one ? { project_id: one.project_id } : undefined)
+  const setBefore = canPay && one ? (already.data?.items ?? []).filter((p) => p.deliverable_id === one.id) : []
   const left = daysLeft(due || null)
   const pickedName = who?.name ?? (one && one.assignee_id === picked ? one.assignee_name : null) ?? null
   const title = one ? `Who will edit ${one.title}?` : `Who will edit these ${deliverables.length}?`
@@ -60,6 +73,25 @@ export function GiveWorkDialog({
         if (brief.trim() !== (one.description ?? '').trim()) patch.description = brief.trim() || null
         if (Object.keys(patch).length) {
           await callApi(`/projects/${one.project_id}/deliverables/${one.id}`, { method: 'PATCH', body: patch, responseSchema: z.unknown() })
+        }
+        if (canPay && pay > 0) {
+          const today = todayInIndia()
+          await callApi('/team-payouts', {
+            method: 'POST',
+            body: {
+              user_id: picked,
+              amount: pay,
+              period_start: due && due < today ? due : today,
+              period_end: due && due > today ? due : today,
+              payment_mode: null,
+              reference: null,
+              notes: `Editing: ${one.title}`,
+              project_id: one.project_id,
+              deliverable_id: one.id,
+            },
+            responseSchema: z.unknown(),
+          })
+          void qc.invalidateQueries({ queryKey: ['team-payouts'] })
         }
         // Giving it to someone moves To do to Editing on its own (0166) when
         // nobody had it; otherwise move it here.
@@ -117,6 +149,25 @@ export function GiveWorkDialog({
               </div>
             )}
           </div>
+          {canPay && (
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="give-pay">Editor's payout (optional)</Label>
+              <Input
+                id="give-pay"
+                inputMode="decimal"
+                value={payText}
+                onChange={(e) => setPayText(e.target.value)}
+                placeholder="₹ for this edit, if they are paid per piece"
+                className={cn('max-w-[16rem]', pay > 0 && 'border-success/60')}
+              />
+              {setBefore.length > 0 && (
+                <span className="text-xs text-muted-foreground">
+                  Already set: {setBefore.map((p) => `${inr(p.amount)} to ${p.user_name ?? 'someone'}${p.status === 'completed' ? ' (paid)' : ''}`).join(', ')}
+                </span>
+              )}
+              {pay > 0 && <span className="text-xs text-muted-foreground">It shows in Money → Crew payouts until it is marked paid.</span>}
+            </div>
+          )}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>

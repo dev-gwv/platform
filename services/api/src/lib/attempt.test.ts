@@ -77,6 +77,20 @@ describe('attempt()', () => {
     ).toBe(409)
   })
 
+  it('answers a payment past what is owed (0337) with a 409 and the sentence, and leaves other checks alone', async () => {
+    const res = await build(async () => {
+      throw new PgError('More than is still owed: only ₹50,000 is left to receive on this project (₹1,50,000 in all).', '23514')
+    }).request('/x', {}, env)
+    expect(res.status).toBe(409)
+    expect(JSON.stringify(await res.json())).toContain('That is more than is still owed: only ₹50,000 is left')
+    // A refusal, not a fault: logged as a warning.
+    expect(JSON.parse(String(errSpy.mock.calls[0]![0]))).toMatchObject({ levelName: 'warn' })
+    const other = await build(async () => {
+      throw new PgError('new row violates check constraint', '23514')
+    }).request('/x', {}, env)
+    expect(other.status).toBe(400)
+  })
+
   it('maps RPC argument checks to 422 and connection loss to 503', async () => {
     expect(
       (

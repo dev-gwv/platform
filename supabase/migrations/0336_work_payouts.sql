@@ -11,6 +11,7 @@
 --
 --   team_payouts.project_id      the project it is for (null = general)
 --   team_payouts.deliverable_id  the piece of work (Wedding Teaser), if any
+--   0063's one-payout-per-period rule now covers only payouts with no project
 --
 -- create_team_payout is 0059's body (the only one) with two more arguments
 -- and a check that the person and project are this studio's. The argument
@@ -21,6 +22,13 @@ alter table team_payouts
   add column if not exists deliverable_id uuid references deliverables (id) on delete set null;
 create index if not exists team_payouts_project_idx on team_payouts (project_id) where project_id is not null;
 create index if not exists team_payouts_deliverable_idx on team_payouts (deliverable_id) where deliverable_id is not null;
+
+-- 0063 allowed one payout per person per period -- right for a month's pay
+-- entered twice, wrong for work: two edits given to one editor on one day
+-- each carry a payout. The rule now covers only payouts with no project.
+drop index if exists team_payouts_user_period_uidx;
+create unique index if not exists team_payouts_user_period_uidx on team_payouts (company_id, user_id, period_start, period_end)
+  where project_id is null and deliverable_id is null;
 
 drop function if exists create_team_payout(uuid, numeric, date, date, text, text, text);
 create or replace function create_team_payout(

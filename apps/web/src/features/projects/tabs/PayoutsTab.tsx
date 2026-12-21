@@ -10,6 +10,7 @@ import { RoleTile } from '@/shared/ui/icon-tile'
 import { cn } from '@/shared/ui/cn'
 import { PAY_STATE_LABEL, payState, useProjectPayouts } from '@/features/team-payouts/pay'
 import { PayDialog } from '@/features/team-payouts/PayDialog'
+import { ProjectWorkPayouts } from '@/features/team-payouts/WorkPayouts'
 import { useINR } from '@/shared/money/MoneyMask'
 import { screenINR } from '@/shared/money/hide'
 
@@ -108,6 +109,7 @@ export function PayoutsTab({ projectId }: { projectId: string }) {
           </CardContent>
         </Card>
       )}
+      <ProjectWorkPayouts projectId={projectId} />
       {paying && (
         <PayDialog
           slotId={paying.slot_id}
