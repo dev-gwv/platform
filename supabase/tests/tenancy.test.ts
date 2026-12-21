@@ -4575,7 +4575,7 @@ describe('dashboard RPCs run and return contract-shaped data (0064)', () => {
       insert into projects (company_id, client_id, name, package_cost, status)
         values (get_current_company_id(), (select id from clients limit 1), 'Loss Job', 1000, 'active');
       insert into received_payments (company_id, project_id, amount, paid_on)
-        values (get_current_company_id(), (select id from projects limit 1), 1500, current_date);
+        values (get_current_company_id(), (select id from projects limit 1), 900, current_date);
       insert into expenses (company_id, project_id, category, amount, expense_date)
         values (get_current_company_id(), (select id from projects limit 1), 'gear', 4000, current_date);
     `)
