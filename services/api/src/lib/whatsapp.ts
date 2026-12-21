@@ -123,6 +123,15 @@ interface WebhookBody {
           type?: string
           text?: { body?: string }
           button?: { text?: string }
+          /** 0334: set when the chat was opened from a click-to-WhatsApp ad. */
+          referral?: {
+            source_url?: string
+            source_id?: string
+            source_type?: string
+            headline?: string
+            body?: string
+            ctwa_clid?: string
+          }
           interactive?: { button_reply?: { title?: string }; list_reply?: { title?: string } }
           image?: { caption?: string }
           video?: { caption?: string }
@@ -184,6 +193,36 @@ export interface WhatsAppInbound {
   text: string
   id: string | null
   at: string | null
+  /** 0334: the ad the chat was opened from, when Meta says so. */
+  ad: WhatsAppAdReferral | null
+}
+
+/** What Meta tells us about a click-to-WhatsApp ad (the message's `referral`). */
+export interface WhatsAppAdReferral {
+  id: string | null
+  headline: string | null
+  body: string | null
+  url: string | null
+  ctwa_clid: string | null
+  /** 'ad' or 'post' (a boosted post). */
+  type: string | null
+}
+
+const cut = (v: unknown, n: number): string | null => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : null)
+
+/** A message's `referral`, or null when it did not come from an ad or post. */
+export function adReferral(r: unknown): WhatsAppAdReferral | null {
+  if (!r || typeof r !== 'object') return null
+  const x = r as Record<string, unknown>
+  const out: WhatsAppAdReferral = {
+    id: cut(x['source_id'], 64),
+    headline: cut(x['headline'], 200),
+    body: cut(x['body'], 500),
+    url: cut(x['source_url'], 500),
+    ctwa_clid: cut(x['ctwa_clid'], 200),
+    type: cut(x['source_type'], 20),
+  }
+  return out.id || out.headline || out.url || out.ctwa_clid ? out : null
 }
 
 const KIND_WORDS: Record<string, string> = {
@@ -228,6 +267,7 @@ export function whatsappInboundMessages(body: unknown): WhatsAppInbound[] {
           text: text || '[Message]',
           id: m.id ?? null,
           at: m.timestamp ? new Date(Number(m.timestamp) * 1000).toISOString() : null,
+          ad: adReferral(m.referral),
         })
       }
     }
