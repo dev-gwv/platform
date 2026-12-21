@@ -118,6 +118,7 @@ const ReceiptPage = lazyRouteComponent(() => import('@/routes/receipt'), 'Receip
 const DeliveryPage = lazyRouteComponent(() => import('@/routes/delivery'), 'DeliveryPage')
 const ReferPage = lazyRouteComponent(() => import('@/routes/refer'), 'ReferPage')
 const EnquirePage = lazyRouteComponent(() => import('@/routes/enquire'), 'EnquirePage')
+const TeamJoinPage = lazyRouteComponent(() => import('@/routes/team-join'), 'TeamJoinPage')
 const EnquiryViewPage = lazyRouteComponent(() => import('@/routes/enquire'), 'EnquiryViewPage')
 const ClientDetailsPage = lazyRouteComponent(() => import('@/routes/client-details'), 'ClientDetailsPage')
 const EnquiryFormDetailPage = lazyRouteComponent(() => import('@/routes/enquiry-forms'), 'EnquiryFormDetailPage')
@@ -251,6 +252,8 @@ const routeTree = rootRoute.addChildren([
   publicRoute('/delivery', DeliveryPage),
   publicRoute('/refer/$slug', ReferPage),
   publicRoute('/enquire/$code', EnquirePage),
+  // One join link for a studio's team (0335).
+  publicRoute('/join/$token', TeamJoinPage),
   // The studio's readable form link (0274): /f/<studio-name-abc123>.
   publicRoute('/f/$slug', EnquirePage),
   publicRoute('/enquiry-view/$token', EnquiryViewPage),

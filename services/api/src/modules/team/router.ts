@@ -7,6 +7,7 @@ import { jobRoleRoutes } from './routes-roles'
 import { memberRoutes } from './routes-members'
 import { invitationRoutes } from './routes-invitations'
 import { monthlySalaryRoutes } from './routes-salaries'
+import { joinRoutes } from './routes-join'
 
 /** Team directory. /members backs pickers; /directory is the full staff list. */
 export const teamRouter = new Hono<AppEnv>()
@@ -30,3 +31,6 @@ export const teamRouter = new Hono<AppEnv>()
 
   // The monthly salaries ledger.
   .route('/', monthlySalaryRoutes)
+
+  // One join link for the whole team, and who is waiting to join (0335).
+  .route('/', joinRoutes)

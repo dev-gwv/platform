@@ -19,6 +19,7 @@ import { useDeleteMember, useDirectoryPaged, useEmployeeRoles, useUpdateMember }
 import { AddMemberForm } from '@/features/team/AddMemberForm'
 import { AddTeamChooser, type AddMode } from '@/features/team/AddTeamChooser'
 import { BulkAddMembers } from '@/features/team/BulkAddMembers'
+import { WaitingToJoin } from '@/features/team/JoinLink'
 import { AddMorePrompt, useFromSetup } from '@/features/onboarding/setup-flow'
 import { nextStep } from '@/features/onboarding/journey'
 import { DeleteEmployeeDialog } from '@/features/team/DeleteEmployeeDialog'
@@ -130,6 +131,7 @@ function TeamPage() {
     <>
       <PageHeader title="Team" />
 
+      {powers.canCreate && <WaitingToJoin />}
       <Directory onAdd={() => setAdding('choose')} />
     </>
   )

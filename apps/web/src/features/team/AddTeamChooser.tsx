@@ -1,6 +1,7 @@
 import { ArrowRight, UserPlus, Users } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Button } from '@/shared/ui/button'
+import { JoinLinkCard } from './JoinLink'
 import { useLearn } from '@/features/help/LearnCard'
 
 export type AddMode = 'choose' | 'single' | 'bulk'
@@ -62,9 +63,14 @@ export function AddTeamChooser({
         <Choice
           icon={Users}
           title="All at once"
-          description="Paste your team from a sheet, one person per row."
+          description="Upload Excel, a Google Sheet link, or paste. One person per row."
           onClick={() => onPick('bulk')}
         />
+      </div>
+
+      {/* Or let them fill it in themselves (owner, 21 Dec; 0335). */}
+      <div className="mt-3">
+        <JoinLinkCard />
       </div>
 
       <div className="mt-4 flex justify-end">

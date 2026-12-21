@@ -1,11 +1,12 @@
-import { useMemo } from 'react'
-import { Copy, Loader2 } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Check, Copy, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { useQuery } from '@tanstack/react-query'
 import { shootListItem, type LeaveRequest, type ShootListItem, type TeamMember, type TeamSlot } from '@ipc/contracts'
 import { callApi } from '@/shared/api/client'
 import { useAuth } from '@/shared/auth/AuthProvider'
 import { Button } from '@/shared/ui/button'
+import { cn } from '@/shared/ui/cn'
 import { todayInIndia } from '@/shared/ui/days-left'
 import { useBookSlots } from '@/features/allocation/api'
 import { copyResultLine, isLive, localDay, sameCrewPlan, shootHours, suggestedPayout } from './assign'
@@ -46,19 +47,23 @@ export function CopyTeamBar({
   })
   const today = todayInIndia()
   const byId = useMemo(() => new Map(members.map((m) => [m.user_id, m])), [members])
+  // The functions to copy to: every coming one, until the studio unticks some.
+  const [off, setOff] = useState<Set<string>>(new Set())
 
   const plan = useMemo(() => {
     const crew = slots
       .filter((s) => s.shoot_id === shoot.id && isLive(s) && s.service_name)
       .map((s) => ({ user_id: s.user_id, name: byId.get(s.user_id)?.name ?? s.user_name ?? 'Someone', role: s.service_name! }))
-    const targets = (shoots.data ?? []).filter(
-      (t) => t.id !== shoot.id && t.status !== 'cancelled' && t.requirements.length > 0 && (!t.start_at || localDay(t.start_at) >= today),
-    )
-    return { crew, targets, ...sameCrewPlan({ crew, targets, slots, leaves }) }
-  }, [slots, shoot.id, shoots.data, byId, leaves, today])
+    // Any other coming function, whatever roles it lists (owner, 21 Dec: "the
+    // same team has to go to the second function").
+    const coming = (shoots.data ?? []).filter((t) => t.id !== shoot.id && t.status !== 'cancelled' && (!t.start_at || localDay(t.start_at) >= today))
+    const targets = coming.filter((t) => !off.has(t.id))
+    return { crew, coming, targets, ...sameCrewPlan({ crew, targets, slots, leaves, addMissing: true }) }
+  }, [slots, shoot.id, shoots.data, byId, leaves, today, off])
 
-  if (plan.crew.length === 0 || plan.book.length === 0) return null
+  if (plan.crew.length === 0 || plan.coming.length === 0) return null
   const days = [...new Set(plan.book.map((b) => b.shoot_name))]
+  const people = new Set(plan.crew.map((c) => c.user_id)).size
 
   async function copy() {
     const items = plan.book.map((b) => {
@@ -88,14 +93,42 @@ export function CopyTeamBar({
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-sm">
-      <Copy className="size-4 shrink-0 text-primary" aria-hidden />
-      <span className="min-w-0 flex-1">
-        Book the same people for <span className="font-medium">{names(days)}</span>? Busy people are skipped.
-      </span>
-      <Button size="sm" variant="outline" onClick={() => void copy()} disabled={book.isPending}>
-        {book.isPending && <Loader2 className="animate-spin" />} Book {plan.book.length} on {days.length === 1 ? 'that day' : 'those days'}
-      </Button>
+    <div className="flex flex-col gap-2 rounded-xl border-2 border-primary/40 bg-primary/5 px-3 py-2.5 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <Copy className="size-4 shrink-0 text-primary" aria-hidden />
+        <span className="min-w-0 flex-1 font-semibold">
+          Copy this team ({people} {people === 1 ? 'person' : 'people'}) to other functions
+        </span>
+      </div>
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Functions to copy to">
+        {plan.coming.map((t) => {
+          const on = !off.has(t.id)
+          return (
+            <button
+              key={t.id}
+              type="button"
+              aria-pressed={on}
+              onClick={() => setOff((x) => { const n = new Set(x); if (on) n.add(t.id); else n.delete(t.id); return n })}
+              className={cn(
+                'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium',
+                on ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-muted-foreground',
+              )}
+            >
+              {on && <Check className="size-3" aria-hidden />} {t.name}
+            </button>
+          )
+        })}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="min-w-0 flex-1 text-xs text-muted-foreground">
+          {plan.book.length
+            ? `Books them on ${names(days)} at each function's own time. Anyone busy then is skipped.`
+            : 'Everyone is already on those functions, or busy then.'}
+        </span>
+        <Button size="sm" onClick={() => void copy()} disabled={book.isPending || plan.book.length === 0}>
+          {book.isPending ? <Loader2 className="animate-spin" /> : <Copy />} Copy to {plan.targets.length} {plan.targets.length === 1 ? 'function' : 'functions'}
+        </Button>
+      </div>
     </div>
   )
 }
