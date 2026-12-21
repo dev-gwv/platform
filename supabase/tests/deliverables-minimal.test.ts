@@ -231,7 +231,7 @@ describe('telling the editor (0162)', () => {
   })
 
   it('reminds the editor the day before, on the day and once late -- not earlier, not twice', async () => {
-    const day = (n: number) => `current_date + ${n}`
+    const day = (n: number) => `india_today() + ${n}`
     await add('assignee_id, estimated_date', `'${EDITOR}', ${day(1)}`)
     await add('assignee_id, estimated_date', `'${EDITOR}', ${day(0)}`)
     await add('assignee_id, estimated_date', `'${EDITOR}', ${day(-1)}`)

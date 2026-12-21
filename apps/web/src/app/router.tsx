@@ -78,6 +78,7 @@ const MyWorkPage = lazyRouteComponent(() => import('@/routes/my-work'), 'MyWorkP
 const BillingPage = lazyRouteComponent(() => import('@/routes/billing'), 'BillingPage')
 const InvoicesPage = lazyRouteComponent(() => import('@/routes/billing/invoices'), 'InvoicesPage')
 const PaymentsPage = lazyRouteComponent(() => import('@/routes/billing/payments'), 'PaymentsPage')
+const MoneyOverviewPage = lazyRouteComponent(() => import('@/routes/money-overview'), 'MoneyOverviewPage')
 const PaymentReceiptPage = lazyRouteComponent(() => import('@/routes/billing/payment-receipt'), 'PaymentReceiptPage')
 const PublicInvoicePage = lazyRouteComponent(() => import('@/routes/public-invoice'), 'PublicInvoicePage')
 const StopEmailsPage = lazyRouteComponent(() => import('@/routes/stop-emails'), 'StopEmailsPage')
@@ -387,6 +388,7 @@ const routeTree = rootRoute.addChildren([
   route('/attendance/$uid', AttendanceUidPage),
   route('/billing', BillingPage),
   route('/billing/invoices', InvoicesPage),
+  route('/money', MoneyOverviewPage),
   route('/billing/payments', PaymentsPage),
   route('/billing/payments/$id', PaymentReceiptPage),
   route('/billing/templates', () => <Navigate to="/settings/invoicing" replace />),

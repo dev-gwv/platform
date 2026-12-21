@@ -4,6 +4,7 @@ import { requireAuth } from '../../middleware/auth'
 import { requireModule } from '../../middleware/permissions'
 import { invoiceRoutes } from './routes-invoices'
 import { billingDueRoutes } from './routes-due'
+import { billingOverviewRoutes } from './routes-overview'
 import { invoiceActionRoutes } from './routes-invoice-actions'
 import { invoiceItemRoutes } from './routes-items'
 import { receivedPaymentRoutes } from './routes-payments'
@@ -13,6 +14,9 @@ import { bankAccountRoutes } from './routes-bank-accounts'
 export const billingRouter = new Hono<AppEnv>()
   .use('*', requireAuth)
   .use('*', requireModule('billing')) // finance gate: owner or a finance profile
+
+  // Money → Overview: the whole picture for a period.
+  .route('/', billingOverviewRoutes)
 
   // GST states, and invoices: list, create, read, change, delete.
   .route('/', invoiceRoutes)

@@ -573,3 +573,37 @@ export type BillingDue = z.infer<typeof billingDue>
 /** Which of /billing/due's lines to send: none (the tiles only), one bucket, or every line. */
 export const dueLinesWanted = z.enum(['none', 'overdue', 'soon', 'later', 'all'])
 export type DueLinesWanted = z.infer<typeof dueLinesWanted>
+
+/**
+ * Money → Overview (owner, 21 Dec): the studio's whole money picture for a
+ * period, with booked and invoiced side by side, what clients owe by age, and
+ * the financial year month by month. Every figure comes from the rules the
+ * other money pages use (project_outstanding, profit_and_loss), so they agree.
+ */
+export const moneyOverviewAge = z.enum(['not_due', 'd1_15', 'd16_30', 'd31_45', 'd45_plus'])
+export type MoneyOverviewAge = z.infer<typeof moneyOverviewAge>
+
+export const moneyOverview = z.object({
+  from: isoDate,
+  to: isoDate,
+  /** Projects signed in the period: their value. */
+  booked: z.object({ amount: money, count: z.number().int() }),
+  /** Live invoices dated in the period: with GST (sales), without (turnover), and the GST. */
+  invoiced: z.object({ amount: money, turnover: money, gst: money, count: z.number().int() }),
+  /** Only money actually paid (0146), by the day it came in. */
+  received: z.object({ amount: money, count: z.number().int() }),
+  /** Money out in the period, cash basis (profit_and_loss): crew, payouts, expenses, salaries, overheads. */
+  spent: z.object({ crew: money, expenses: money, salaries: money, overheads: money, total: money }),
+  /** Received minus spent: below zero in a month that cost more than came in. */
+  profit: z.number().finite(),
+  /** Today, whatever the period: what clients still owe, and how late. */
+  to_collect: z.object({
+    total: money,
+    not_invoiced: money,
+    ages: z.array(z.object({ age: moneyOverviewAge, amount: money, count: z.number().int() })),
+  }),
+  /** The financial year (April to March) the period ends in, month by month. */
+  months: z.array(z.object({ month: z.string(), invoiced: money, received: money, spent: money })),
+  fy_label: z.string(),
+})
+export type MoneyOverview = z.infer<typeof moneyOverview>
