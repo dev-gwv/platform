@@ -1,0 +1,1 @@
+-- 0337: money received never goes past what is owed (an invoice's balance, a project's total). Claimed 21 Dec.
