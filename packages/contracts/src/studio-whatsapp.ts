@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { isoDateTime } from './shared/primitives'
+import { isoDateTime, uuid } from './shared/primitives'
 
 /**
  * The studio's own WhatsApp number (0203). The screens never see the token:
@@ -57,3 +57,56 @@ export const studioWhatsappTemplate = z.object({
   param_count: z.number().int(),
 })
 export type StudioWhatsappTemplate = z.infer<typeof studioWhatsappTemplate>
+
+/**
+ * A message to the booked crew of one function (0339), from the studio's own
+ * number with one of its approved templates. Each {{n}} is filled per person
+ * from one of these, or a fixed word the studio types.
+ */
+export const crewFieldKind = z.enum(['first_name', 'name', 'function', 'date', 'time', 'venue', 'map', 'project', 'role', 'studio', 'text'])
+export type CrewFieldKind = z.infer<typeof crewFieldKind>
+export const crewField = z.object({ kind: crewFieldKind, text: z.string().trim().max(300).nullish() })
+export type CrewField = z.infer<typeof crewField>
+
+export const crewWhatsappSetup = z.object({
+  connected: z.boolean(),
+  entitled: z.boolean(),
+  display_phone: z.string().nullable(),
+  gap: z.object({ min: z.number().int(), max: z.number().int() }),
+  templates: studioWhatsappTemplate.array(),
+})
+export type CrewWhatsappSetup = z.infer<typeof crewWhatsappSetup>
+
+export const crewGapRequest = z
+  .object({ min: z.number().int().min(5).max(600), max: z.number().int().min(5).max(600) })
+  .refine((g) => g.max >= g.min, { message: 'The longest pause cannot be shorter than the shortest.' })
+
+export const crewSendRequest = z.object({
+  shoot_id: uuid,
+  /** Only these people; everyone booked on the function when left out. */
+  user_ids: uuid.array().max(300).optional(),
+  template_name: z.string().min(1).max(512),
+  language: z.string().min(1).max(20),
+  fields: crewField.array().max(20),
+})
+export type CrewSendRequest = z.infer<typeof crewSendRequest>
+
+export const crewSendResponse = z.object({
+  queued: z.number().int(),
+  first_at: isoDateTime.nullable(),
+  last_at: isoDateTime.nullable(),
+  skipped: z.object({ name: z.string(), reason: z.string() }).array(),
+})
+export type CrewSendResponse = z.infer<typeof crewSendResponse>
+
+export const crewMessage = z.object({
+  id: uuid,
+  shoot_id: uuid.nullable(),
+  person_name: z.string().nullable(),
+  status: z.enum(['queued', 'sending', 'sent', 'failed', 'cancelled']),
+  send_after: isoDateTime,
+  sent_at: isoDateTime.nullable(),
+  error: z.string().nullable(),
+  template_name: z.string(),
+})
+export type CrewMessage = z.infer<typeof crewMessage>

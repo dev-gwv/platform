@@ -62,6 +62,7 @@ import { dashboardRouter } from './modules/dashboard/router'
 import { crmSequencesRouter } from './modules/crm-sequences/router'
 import { featuresRouter, platformFeaturesRouter } from './modules/features/router'
 import { studioWhatsappRouter } from './modules/studio-whatsapp/router'
+import { crewWhatsappRoutes } from './modules/studio-whatsapp/routes-crew'
 import { assistantRouter, platformAssistantRouter } from './modules/assistant/router'
 import { platformHelpRouter, publicHelpRouter } from './modules/help/router'
 import { calendarRouter, publicCalendarRouter } from './modules/calendar/router'
@@ -332,6 +333,7 @@ app.route('/studio-referrals', studioReferralsRouter)
 app.route('/public', publicHelpRouter)
 app.route('/public', publicPlansRouter)
 app.route('/features', featuresRouter)
+app.route('/whatsapp/crew', crewWhatsappRoutes)
 app.route('/whatsapp', studioWhatsappRouter)
 app.route('/feedback', feedbackRouter)
 app.route('/referrals', referralsRouter)

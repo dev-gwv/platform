@@ -14,6 +14,7 @@ import app from './index'
 import { describeError, log } from './lib/log'
 import { missingRequiredEnv } from './lib/startup'
 import { listenForPush } from './lib/push-store'
+import { startCrewWhatsapp } from './lib/crew-whatsapp'
 
 // ── Refuse to start half-configured ──────────────────────────
 // In production a missing secret means a container that is "healthy" and
@@ -52,6 +53,10 @@ console.log(`ipc-api listening on :${port}`)
 // 0328: phone push goes out the moment a bell notification is made.
 void listenForPush(process.env as never)
 
+// 0339: crew messages go out from each studio's own number, one at a time,
+// at the pause the studio set (15-20 s by default).
+const stopCrewWhatsapp = startCrewWhatsapp(process.env as never)
+
 // ── Stop gracefully ──────────────────────────────────────────
 // Docker sends SIGTERM on a deploy and SIGKILLs 10 s later. Stop accepting new
 // connections and let the requests in flight finish, but exit before Docker
@@ -61,6 +66,7 @@ let stopping = false
 function shutdown(signal: string) {
   if (stopping) return
   stopping = true
+  stopCrewWhatsapp()
   log.info({ signal }, 'shutting down')
   setTimeout(() => {
     log.warn({ signal }, 'requests still open at the deadline, exiting anyway')
