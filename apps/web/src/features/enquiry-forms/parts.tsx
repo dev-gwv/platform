@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { ChevronRight, Download, FileSpreadsheet, MessageCircle, Pencil, QrCode, Sheet } from 'lucide-react'
+import { ChevronRight, Copy, Download, ExternalLink, FileSpreadsheet, MessageCircle, Pencil, QrCode, ScanLine, Sheet } from 'lucide-react'
 import { toast } from 'sonner'
 import type { EnquiryFormLead, EnquiryPartner } from '@ipc/contracts'
 import { partnerLine, partnerPageText, slugify, splitKinds, waLinkOrShare } from '@ipc/domain'
 import { Button } from '@/shared/ui/button'
+import { Dialog, DialogContent } from '@/shared/ui/dialog'
 import { StatusBadge } from '@/shared/ui/status-badge'
 import { cn } from '@/shared/ui/cn'
 import { useAccess } from '@/shared/auth/useAccess'
@@ -264,6 +265,15 @@ export function PartnerRow({ partner, studio, top = false }: { partner: EnquiryP
   const counts = partnerLine(partner)
   const canExport = useAccess().hasModule('crm_export')
   const [editing, setEditing] = useState(false)
+  const [showing, setShowing] = useState(false)
+  const download = async () => {
+    try {
+      await downloadQrPng(partner.form_url, `${slugify(studio)}-x-${slugify(partner.name)}-qr`, studio, `Scan to enquire · via ${partner.name}`)
+      toast.success(`${partner.name}'s QR code downloaded, ready to print`)
+    } catch {
+      toast.error('Could not download the QR. Please try again.')
+    }
+  }
   return (
     <li className="flex items-center gap-3 px-3 py-3 sm:px-4">
       <Link
@@ -318,28 +328,71 @@ export function PartnerRow({ partner, studio, top = false }: { partner: EnquiryP
       )}
       {/* An ended partner's QR no longer credits them: nothing to print. */}
       {!partner.archived_at && (
-        <Button
-          size="icon"
-          variant="outline"
-          aria-label={`Download ${partner.name}'s QR code`}
-          title={`Download ${partner.name}'s QR code`}
-          onClick={async () => {
-            try {
-              await downloadQrPng(
-                partner.form_url,
-                `${slugify(studio)}-x-${slugify(partner.name)}-qr`,
-                studio,
-                `Scan to enquire · via ${partner.name}`,
-              )
-              toast.success(`${partner.name}'s QR code downloaded, ready to print`)
-            } catch {
-              toast.error('Could not download the QR. Please try again.')
-            }
-          }}
-        >
-          <QrCode />
-        </Button>
+        <>
+          <Button size="sm" variant="outline" onClick={() => setShowing(true)} title={`Show ${partner.name}'s QR code`}>
+            <ScanLine /> Show QR
+          </Button>
+          <Button
+            size="icon"
+            variant="outline"
+            aria-label={`Download ${partner.name}'s QR code`}
+            title={`Download ${partner.name}'s QR code`}
+            onClick={() => void download()}
+          >
+            <QrCode />
+          </Button>
+        </>
+      )}
+      {showing && (
+        <QrViewDialog name={partner.name} url={partner.form_url} line={`Scan to enquire · via ${partner.name}`} onDownload={() => void download()} onClose={() => setShowing(false)} />
       )}
     </li>
+  )
+}
+
+/**
+ * Any QR, big on screen (owner, 20-21 Dec: "if I have to see the QR or preview
+ * the QR ... I have to first download it. Please fix this everywhere"): the
+ * code to scan straight off the screen, its line and link, then Download,
+ * Open form and Copy link.
+ */
+export function QrViewDialog({
+  name,
+  url,
+  line,
+  onDownload,
+  onClose,
+}: {
+  name: string
+  url: string
+  line: string
+  onDownload: () => void
+  onClose: () => void
+}) {
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent title={`${name}'s QR code`} className="max-w-md">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-full max-w-[18rem] rounded-2xl border border-border bg-white p-3">
+            <QrImage url={url} label={`${name}'s QR code`} />
+          </div>
+          <p className="text-center text-sm text-muted-foreground">{line}</p>
+          <p className="w-full break-all rounded-xl bg-muted/60 px-3 py-2 text-center text-xs font-semibold">{url}</p>
+          <div className="flex flex-wrap justify-center gap-1.5">
+            <Button size="sm" onClick={onDownload}>
+              <QrCode /> Download for print (HD)
+            </Button>
+            <Button size="sm" variant="outline" asChild>
+              <a href={url} target="_blank" rel="noreferrer">
+                <ExternalLink /> Open form
+              </a>
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => void copyText(url)}>
+              <Copy /> Copy link
+            </Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }
