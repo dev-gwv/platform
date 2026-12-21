@@ -22,6 +22,7 @@ import { reportError } from './error-reporter'
  *       23505 (unique)             -> 409
  *       23503 (foreign key in use) -> 409
  *       22023 / P0001 (RPC checks) -> 422
+ *       23514 "More than is still owed" (0337) -> 409 with its sentence
  *       54000 (a plan limit)       -> 402
  *       connection failures        -> 503
  *
@@ -37,6 +38,11 @@ interface AttemptOptions<C> {
 const REFUSAL_CODES = new Set(['23505', '23503', '22023', 'P0001', '54000'])
 
 const CONNECTION_CODES =new Set(['08000', '08003', '08006', '57P01', '57P02', '57P03', 'ECONNREFUSED', 'ECONNRESET', 'ETIMEDOUT', 'CONNECT_TIMEOUT'])
+
+/** 0337: a payment above an invoice's or a project's balance. */
+export function moreThanOwed(code: string | undefined, message: string | undefined): boolean {
+  return code === '23514' && /^More than is still owed/.test(message ?? '')
+}
 
 export async function attempt<T, C = never>(
   c: Context<AppEnv>,
@@ -58,7 +64,8 @@ export async function attempt<T, C = never>(
     // A function's own "not allowed" (42501 raised on purpose) is a refusal
     // too; a row-level security violation is not, it is a policy we got wrong.
     const refused =
-      d.code !== undefined && (REFUSAL_CODES.has(d.code) || (d.code === '42501' && !/row-level security/i.test(d.message)))
+      d.code !== undefined &&
+      (REFUSAL_CODES.has(d.code) || (d.code === '42501' && !/row-level security/i.test(d.message)) || moreThanOwed(d.code, d.message))
     const answered = claimed !== undefined || refused
     // The route pattern, never the raw path: public links carry their token in it.
     const route = routeLabel(c)
@@ -84,6 +91,10 @@ export async function attempt<T, C = never>(
       case 'P0001':
         fail(422, 'Please check the details and try again.')
       // falls through
+      case '23514':
+        // Money past what is owed (0337): the database's sentence says how much is left.
+        if (moreThanOwed(d.code, d.message)) fail(409, d.message.replace(/^More than is still owed: /, 'That is more than is still owed: '))
+        return null
       case '54000':
         // A plan limit (0241): the database's sentence says which and why.
         fail(402, d.message || 'Your plan does not allow more of these. Upgrade to add more.')

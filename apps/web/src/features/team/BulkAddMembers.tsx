@@ -13,6 +13,7 @@ import { cn } from '@/shared/ui/cn'
 import { TONE_CHIP_STATIC } from '@/shared/ui/tone-chip'
 import { useBulkTeamCalls, useEmployeeRoles, useRoleLibrary } from './api'
 import { JobRolePicker } from './JobRolePicker'
+import { TeamImport } from './TeamImport'
 import { STAGE_TONE, toRoleCode } from './role-stages'
 import {
   DEFAULT_PASTE_COLUMNS,
@@ -112,10 +113,10 @@ export function BulkAddMembers({ onDone, onCancel }: { onDone: (added: number) =
       return next.length > 0 ? next : [newRow()]
     })
 
-  function applyPaste() {
-    const parsed = parsePastedTeam(pasteText, pickable)
+  function applyPaste(text: string = pasteText) {
+    const parsed = parsePastedTeam(text, pickable)
     if (parsed.rows.length === 0) {
-      toast.error('Nothing to add — paste at least one row with a name in it.')
+      toast.error('Nothing to add — the list needs at least one row with a name in it.')
       return
     }
     // Pasted rows replace the untouched blanks rather than landing under them.
@@ -259,6 +260,7 @@ export function BulkAddMembers({ onDone, onCancel }: { onDone: (added: number) =
           Cancel
         </Button>
       </div>
+      <TeamImport onText={(t) => applyPaste(t)} disabled={running} />
 
       {learn.card && <div className="mt-4 max-w-2xl">{learn.card}</div>}
 
@@ -338,7 +340,7 @@ export function BulkAddMembers({ onDone, onCancel }: { onDone: (added: number) =
             <Button variant="ghost" size="sm" onClick={() => setPasteOpen(false)}>
               Cancel
             </Button>
-            <Button size="sm" onClick={applyPaste} disabled={!pasteText.trim()}>
+            <Button size="sm" onClick={() => applyPaste()} disabled={!pasteText.trim()}>
               Add these rows
             </Button>
           </div>

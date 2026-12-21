@@ -572,11 +572,18 @@ export function sameCrewPlan({
   targets,
   slots,
   leaves = [],
+  addMissing = false,
 }: {
   crew: readonly CrewToCopy[]
   targets: readonly Pick<ShootListItem, 'id' | 'name' | 'start_at' | 'end_at' | 'requirements'>[]
   slots: readonly TeamSlot[]
   leaves?: readonly Pick<LeaveRequest, 'user_id' | 'start_date' | 'end_date' | 'half_day' | 'status'>[]
+  /**
+   * Copy the whole team even where that day does not list the role (owner,
+   * 21 Dec: "the same team has to go to the second function"): the person is
+   * booked as an extra seat instead of being skipped as not needed.
+   */
+  addMissing?: boolean
 }): CopyPlan {
   const plan: CopyPlan = { book: [], skipped: [] }
   for (const t of targets) {
@@ -590,12 +597,12 @@ export function sameCrewPlan({
       }
       const w = { start: t.start_at, end: t.end_at }
       if (here.some((s) => s.user_id === c.user_id)) skip('already')
-      else if (!fill.has(key(c.role))) skip('not_needed')
-      else if ((fill.get(key(c.role)) ?? 0) <= 0) skip('full')
+      else if (!fill.has(key(c.role)) && !addMissing) skip('not_needed')
+      else if (fill.has(key(c.role)) && (fill.get(key(c.role)) ?? 0) <= 0 && !addMissing) skip('full')
       else if (leaveOn(c.user_id, localDay(t.start_at), leaves) === 'full') skip('leave')
       else if (clashFor(c.user_id, w, slots)) skip('busy')
       else {
-        fill.set(key(c.role), (fill.get(key(c.role)) ?? 0) - 1)
+        if (fill.has(key(c.role))) fill.set(key(c.role), (fill.get(key(c.role)) ?? 0) - 1)
         plan.book.push({ user_id: c.user_id, shoot_id: t.id, service_name: c.role, start_at: w.start, end_at: w.end, shoot_name: t.name })
       }
     }

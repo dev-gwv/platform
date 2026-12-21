@@ -40,6 +40,7 @@ import { publicPlansRouter, subscriptionRouter } from './modules/subscription/ro
 import { termsRouter, publicTermsRouter } from './modules/terms/router'
 import { publicQuotesRouter } from './modules/crm/quotes'
 import { teamTermsRouter, publicTeamTermsRouter } from './modules/team-terms/router'
+import { publicJoinRoutes } from './modules/team/routes-join'
 import { documentsRouter, publicDocumentsRouter } from './modules/documents/router'
 import { filesRouter, publicFilesRouter } from './modules/files/router'
 import { enquiriesRouter } from './modules/enquiries/router'
@@ -311,6 +312,7 @@ app.route('/enquiries', enquiriesRouter)
 app.route('/parties', partiesRouter)
 app.route('/public', publicQuotesRouter)
 app.route('/public', publicTeamTermsRouter)
+app.route('/public', publicJoinRoutes)
 app.route('/public', publicDocumentsRouter)
 app.route('/public', publicFilesRouter)
 app.route('/public', publicCalendarRouter)

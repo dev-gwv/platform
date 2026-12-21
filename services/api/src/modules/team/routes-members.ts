@@ -17,6 +17,7 @@ import { audit } from '../../lib/audit'
 import { hashPassword } from '../../lib/auth-token'
 import { sendPasswordResetEmail } from '../../lib/email'
 import { mayManageMember } from '@ipc/permissions'
+import { SheetError, fetchSheetRows } from '../success/sync'
 import { duplicateCode, PAY_KEYS, teamGate, mayGrant, setsPay, mayTouchPay, guardTarget, asCaller, actorOf } from './shared'
 
 export const memberRoutes = new Hono<AppEnv>()
@@ -26,6 +27,23 @@ export const memberRoutes = new Hono<AppEnv>()
   // person — bookable and assignable, with no credential to leak). Both need an
   // identity row, because `users.user_id` is the auth id; the offline one simply
   // has no password, which is what `/auth/login` already refuses on.
+  // A Google Sheet of the team, read for Add many (owner, 21 Dec): the rows
+  // come back as tab-separated text for the same parser as a paste. Only a
+  // docs.google.com link is fetched, shared "Anyone with the link can view".
+  .post('/members/import-sheet', teamGate('create'), rateLimit({ windowMs: 60_000, limit: 10 }), async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { url?: unknown }
+    const url = typeof body.url === 'string' ? body.url.trim().slice(0, 500) : ''
+    if (!url) fail(422, 'Paste the Google Sheet link.')
+    try {
+      const rows = await fetchSheetRows(url)
+      if (rows.length > 501) fail(422, 'That sheet has more than 500 people. Split it in two.')
+      return c.json({ text: rows.map((r) => r.map((x) => x.replace(/[\t\r\n]+/g, ' ').trim()).join('\t')).join('\n'), rows: rows.length })
+    } catch (e) {
+      if (e instanceof SheetError) fail(422, e.message)
+      throw e
+    }
+  })
+
   .post('/members', teamGate('create'), async (c) => {
     const parsed = addMemberRequest.safeParse(await c.req.json().catch(() => ({})))
     if (!parsed.success) fail(422, 'Please check the member details.')

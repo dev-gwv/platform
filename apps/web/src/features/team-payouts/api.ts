@@ -18,16 +18,17 @@ const created = z.object({ id: z.string().uuid() })
 /** Mutation responses whose body the UI discards; unknown keeps `any` out of the app. */
 const anySchema = z.unknown()
 
-export function useTeamPayouts(filters?: { user_id?: string; status?: string }) {
+export function useTeamPayouts(filters?: { user_id?: string; status?: string; project_id?: string }) {
   const { session } = useAuth()
   const access = useAccess()
   const params = new URLSearchParams()
   if (filters?.user_id) params.set('user_id', filters.user_id)
   if (filters?.status) params.set('status', filters.status)
+  if (filters?.project_id) params.set('project_id', filters.project_id)
   const qs = params.toString()
 
   return useQuery({
-    queryKey: ['team-payouts', filters?.user_id ?? '', filters?.status ?? 'all'],
+    queryKey: ['team-payouts', filters?.user_id ?? '', filters?.status ?? 'all', filters?.project_id ?? ''],
     queryFn: () => callApi(`/team-payouts${qs ? `?${qs}` : ''}`, { responseSchema: teamPayoutList }),
     enabled: !!session && access.hasModule('team_payouts'),
     staleTime: 15_000,

@@ -17,6 +17,11 @@ export const teamPayout = z.object({
   reference: z.string().nullable(),
   notes: z.string().nullable(),
   created_at: isoDateTime,
+  /** 0336: the project and the piece of work it pays for (an editor's payout). */
+  project_id: uuid.nullable().default(null),
+  project_name: z.string().nullable().default(null),
+  deliverable_id: uuid.nullable().default(null),
+  deliverable_title: z.string().nullable().default(null),
 })
 export type TeamPayout = z.infer<typeof teamPayout>
 
@@ -43,6 +48,9 @@ export const createTeamPayoutRequest = z.object({
   payment_mode: z.string().trim().max(40).nullish(),
   reference: z.string().trim().max(120).nullish(),
   notes: z.string().trim().max(500).nullish(),
+  /** 0336: what it pays for -- a project, and a deliverable in it. */
+  project_id: uuid.nullish(),
+  deliverable_id: uuid.nullish(),
 }).refine((d) => d.period_end >= d.period_start, { message: 'period_end must be on or after period_start', path: ['period_end'] })
 export type CreateTeamPayoutRequest = z.infer<typeof createTeamPayoutRequest>
 

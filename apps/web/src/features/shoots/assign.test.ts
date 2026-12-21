@@ -403,6 +403,14 @@ describe('sameCrewPlan', () => {
     expect(plan.skipped).toEqual([])
   })
 
+  it('copies the whole team to a function that lists no roles, or other roles, when asked (owner, 21 Dec)', () => {
+    const targets = [T('w', 'Wedding', '2026-11-12', []), T('r', 'Reception', '2026-11-13', [{ name: 'Candid', quantity: 1 }])]
+    const slots = [slot({ id: 's2', user_id: 'u9', shoot_id: 'r', service_name: 'Candid', start_at: '2026-11-13T10:00:00.000Z', end_at: '2026-11-13T16:00:00.000Z', status: 'booked' })]
+    const plan = sameCrewPlan({ crew, targets, slots, addMissing: true })
+    expect(plan.book.map((b) => `${b.user_id}@${b.shoot_id}:${b.service_name}`)).toEqual(['u1@w:Candid', 'u2@w:Cinematic', 'u1@r:Candid', 'u2@r:Cinematic'])
+    expect(plan.skipped).toEqual([])
+  })
+
   it('skips busy people, full or unneeded roles, leave, and days with no hours', () => {
     const targets = [
       T('w', 'Wedding', '2026-11-12', [{ name: 'Candid', quantity: 1 }]),

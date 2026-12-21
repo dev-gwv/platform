@@ -18,6 +18,8 @@ import {
   useDeleteTeamPayout,
 } from '@/features/team-payouts/api'
 import { ShootPayoutsTracker } from '@/features/team-payouts/ShootPayoutsTracker'
+import { AddPayoutDialog, payoutWhatFor } from '@/features/team-payouts/WorkPayouts'
+import { useINR } from '@/shared/money/MoneyMask'
 import { useDirectory } from '@/features/team/api'
 import { PaymentModePicker } from '@/features/settings/PaymentModePicker'
 import { humanize } from '@/shared/ui/format'
@@ -40,6 +42,8 @@ function TeamPayoutsContent() {
   const underMoney = useRouterState({ select: (st) => st.location.pathname.startsWith('/money/') })
   const [tab, setTab] = useState<'manual' | 'shoots'>('shoots')
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const inr = useINR()
   const [editingId, setEditingId] = useState<string | null>(null)
   const [form, setForm] = useState<CreateTeamPayoutRequest>(emptyForm())
   // Kept separate from `form.amount` (a number, for the request body) so the
@@ -77,13 +81,6 @@ function TeamPayoutsContent() {
     setDialogOpen(true)
   }
 
-  function openCreate() {
-    setEditingId(null)
-    setForm(emptyForm())
-    setAmountText('')
-    setDialogOpen(true)
-  }
-
   function onSaved() {
     draft.clear()
     setDialogOpen(false)
@@ -111,11 +108,9 @@ function TeamPayoutsContent() {
       <PageHeader
         title={underMoney ? 'Crew payouts' : 'Team payouts'}
         actions={
-          tab === 'manual' && (
-            <Button onClick={openCreate} size="sm">
-              <Plus className="mr-1 h-4 w-4" /> New Payout
-            </Button>
-          )
+          <Button onClick={() => setAdding(true)} size="sm">
+            <Plus className="mr-1 h-4 w-4" /> Add a payout
+          </Button>
         }
       />
 
@@ -132,7 +127,7 @@ function TeamPayoutsContent() {
           onClick={() => setTab('manual')}
           className={`border-b-2 px-3 py-2 text-sm font-medium ${tab === 'manual' ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground'}`}
         >
-          Other payouts
+          Editing and other payouts
         </button>
       </div>
 
@@ -143,9 +138,9 @@ function TeamPayoutsContent() {
       {summary && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard label="Total Payouts" value={summary.total_payouts} icon={ListChecks} />
-          <StatCard label="Total Amount" value={`₹${summary.total_amount.toLocaleString()}`} icon={IndianRupee} />
-          <StatCard label="Pending" value={`₹${summary.pending_amount.toLocaleString()}`} icon={Clock} />
-          <StatCard label="Completed" value={`₹${summary.completed_amount.toLocaleString()}`} icon={CheckCircle} />
+          <StatCard label="Total Amount" value={inr(summary.total_amount)} icon={IndianRupee} />
+          <StatCard label="Pending" value={inr(summary.pending_amount)} icon={Clock} />
+          <StatCard label="Completed" value={inr(summary.completed_amount)} icon={CheckCircle} />
         </div>
       )}
 
@@ -157,15 +152,15 @@ function TeamPayoutsContent() {
           >
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
-                <span className="font-medium">₹{payout.amount.toLocaleString()}</span>
+                <span className="font-medium">{inr(payout.amount)}</span>
                 <StatusBadge tone={statusTone[payout.status] ?? 'neutral'}>{humanize(payout.status)}</StatusBadge>
               </div>
               <p className="mt-1 text-sm text-muted-foreground">
-                {payout.user_name ?? 'Unknown'} · {payout.period_start} to {payout.period_end}
+                {payout.user_name ?? 'Unknown'} · {payoutWhatFor(payout, true)}
               </p>
-              {payout.notes && (
-                <p className="mt-1 text-xs text-muted-foreground">{payout.notes}</p>
-              )}
+              <p className="mt-1 text-xs text-muted-foreground">
+                {payout.period_start === payout.period_end ? `By ${payout.period_end}` : `${payout.period_start} to ${payout.period_end}`}
+              </p>
             </div>
             <div className="flex items-center gap-1">
               <Select value={payout.status} onChange={(e) => updateStatus.mutate({ id: payout.id, status: e.target.value })} className="w-32">
@@ -283,6 +278,7 @@ function TeamPayoutsContent() {
       </Dialog>
         </>
       )}
+      {adding && <AddPayoutDialog onClose={() => { setAdding(false); setTab('manual') }} />}
     </div>
   )
 }

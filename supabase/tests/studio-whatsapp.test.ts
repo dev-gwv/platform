@@ -166,3 +166,41 @@ describe('the token', () => {
     }
   })
 })
+
+describe('a message from a click-to-WhatsApp ad (0334)', () => {
+  it('makes a "WhatsApp ad" lead that keeps the ad, names it on the timeline and adds the source word', async () => {
+    await connect()
+    const ad = JSON.stringify({ id: '120208', headline: 'Book your wedding shoot', url: 'https://fb.me/ad1', ctwa_clid: 'ARxyz', type: 'ad' })
+    const r = await one<{ r: { created: boolean; from_ad: boolean; lead_id: string } }>(
+      `select crm_whatsapp_inbound('${PHONE_ID}', '919811122233', 'Kavya', 'Hi, price for wedding?', 'wamid.ad1', now(), '${ad}'::jsonb) as r`,
+    ).then((x) => x.r)
+    expect(r).toMatchObject({ created: true, from_ad: true })
+    const l = await one<{ source: string; headline: string; name: string }>(
+      `select source, source_meta -> 'ad' ->> 'headline' as headline, name from crm_leads where id = '${r.lead_id}'`,
+    )
+    expect(l).toEqual({ source: 'whatsapp_ad', headline: 'Book your wedding shoot', name: 'Kavya' })
+    const a = await one<{ subject: string; body: string }>(`select subject, body from crm_activities where external_id = 'wamid.ad1'`)
+    expect(a.subject).toBe('WhatsApp message from an ad')
+    expect(a.body).toBe('From the ad: Book your wedding shoot\nHi, price for wedding?')
+    const word = await one<{ n: number }>(
+      `select count(*)::int as n from custom_lookups where company_id = '${COMPANY}' and category = 'lead_source' and value = 'whatsapp_ad'`,
+    )
+    expect(word.n).toBe(1)
+
+    // The same number from the ad again: the same lead, and Meta's retry is ignored.
+    const again = await one<{ r: { created: boolean; lead_id: string } }>(
+      `select crm_whatsapp_inbound('${PHONE_ID}', '919811122233', 'Kavya', 'Any dates in Feb?', 'wamid.ad2', now(), '${ad}'::jsonb) as r`,
+    ).then((x) => x.r)
+    expect(again).toMatchObject({ created: false, lead_id: r.lead_id })
+    const dup = await one<{ r: { duplicate: boolean } }>(
+      `select crm_whatsapp_inbound('${PHONE_ID}', '919811122233', 'Kavya', 'Any dates in Feb?', 'wamid.ad2', now(), '${ad}'::jsonb) as r`,
+    ).then((x) => x.r)
+    expect(dup.duplicate).toBe(true)
+  })
+
+  it('leaves a plain message a plain WhatsApp lead', async () => {
+    const r = await inbound('919811199988', 'Hello', 'wamid.plain1', 'Arjun')
+    const l = await one<{ source: string; meta: unknown }>(`select source, source_meta as meta from crm_leads where id = '${r.lead_id}'`)
+    expect(l).toEqual({ source: 'whatsapp', meta: {} })
+  })
+})

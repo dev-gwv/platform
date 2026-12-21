@@ -29,12 +29,13 @@ export async function routeStudioWhatsapp(
         // Its own savepoint: a studio whose plan holds no more leads (0289)
         // must not lose the other messages and receipts in this post.
         const [r] = await sql.savepoint((sp) => sp<{ r: { matched?: boolean } }[]>`
-          select crm_whatsapp_inbound(${m.phoneNumberId}, ${m.from}, ${m.name}, ${m.text}, ${m.id}, ${m.at}) as r`)
+          select crm_whatsapp_inbound(${m.phoneNumberId}, ${m.from}, ${m.name}, ${m.text}, ${m.id}, ${m.at},
+                                      ${m.ad ? sql.json(m.ad as never) : null}::jsonb) as r`)
         if (r?.r?.matched) matched += 1
       } catch (err) {
         if ((err as { code?: string }).code !== '54000') throw err
         await sql`
-          select plan_full_notice(w.company_id, ${`${m.name ?? 'A new number'} (WhatsApp)`})
+          select plan_full_notice(w.company_id, ${`${m.name ?? 'A new number'} (${m.ad ? 'WhatsApp ad' : 'WhatsApp'})`})
             from company_whatsapp w where w.phone_number_id = ${m.phoneNumberId}`
       }
     }

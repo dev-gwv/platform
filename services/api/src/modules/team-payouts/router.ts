@@ -39,17 +39,23 @@ export const teamPayoutsRouter = new Hono<AppEnv>()
   .get('/', async (c) => {
     const userId = c.req.query('user_id')
     const status = c.req.query('status')
+    const projectId = c.req.query('project_id')
+    if (projectId && !/^[0-9a-f-]{36}$/i.test(projectId)) fail(422, 'Please check the project.')
     const rows = await attempt(c, 'team-payouts.list', () =>
       withUser(c.env, c.get('auth').userId, async (sql) => {
         const items = await sql`
           select tp.id, tp.company_id, tp.user_id, u.name as user_name,
                  tp.amount, tp.period_start, tp.period_end, tp.status,
-                 tp.payment_mode, tp.reference, tp.notes, tp.created_at
+                 tp.payment_mode, tp.reference, tp.notes, tp.created_at,
+                 tp.project_id, pr.name as project_name, tp.deliverable_id, d.title as deliverable_title
             from team_payouts tp
             left join users u on u.user_id = tp.user_id
+            left join projects pr on pr.id = tp.project_id
+            left join deliverables d on d.id = tp.deliverable_id
            where tp.company_id = ${c.get('auth').companyId}
              and ${userId ? sql`tp.user_id = ${userId}` : sql`true`}
              and ${status ? sql`tp.status = ${status}` : sql`true`}
+             and ${projectId ? sql`tp.project_id = ${projectId}` : sql`true`}
            order by tp.created_at desc`
         const summary = await sql`
           select count(*)::int as total_payouts,
@@ -81,7 +87,9 @@ export const teamPayoutsRouter = new Hono<AppEnv>()
             p_period_end => ${d.period_end}::date,
             p_payment_mode => ${d.payment_mode ?? null},
             p_reference => ${d.reference ?? null},
-            p_notes => ${d.notes ?? null}
+            p_notes => ${d.notes ?? null},
+            p_project_id => ${d.project_id ?? null}::uuid,
+            p_deliverable_id => ${d.deliverable_id ?? null}::uuid
           ) as create_team_payout`
         return result
       }),
