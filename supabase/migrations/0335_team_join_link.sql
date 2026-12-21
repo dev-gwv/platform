@@ -1,0 +1,1 @@
+-- 0335: one join link per studio: a person opens it, fills in their own details, and waits for the studio to add them. Claimed 21 Dec.
