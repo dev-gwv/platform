@@ -1,6 +1,6 @@
 import { readAmount } from '@/shared/money/parse-amount'
 import { useMemo, useState, type ReactNode } from 'react'
-import { Check, Clock, Loader2, MoreHorizontal, Pencil, Plus, Search, StickyNote, Trash2, UserRound, X } from 'lucide-react'
+import { Check, Clock, Loader2, MoreHorizontal, Pencil, Plus, Search, StickyNote, Trash2, UserPlus, UserRound, X } from 'lucide-react'
 import { toast } from 'sonner'
 import type { PayoutMemory, ShootListItem, SlotCostStatus, TeamMember, TeamSlot } from '@ipc/contracts'
 import { useAuth } from '@/shared/auth/AuthProvider'
@@ -854,8 +854,8 @@ function PersonPicker({
   return (
     <div className="mt-2 rounded-lg border border-border bg-card">
       {title && <p className="px-3 pt-2 text-xs font-medium text-muted-foreground">{title}</p>}
-      <div className="flex items-center gap-2 border-b border-border p-2">
-        <div className="relative flex-1">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border p-2">
+        <div className="relative min-w-[12rem] flex-1">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
             autoFocus
@@ -866,15 +866,27 @@ function PersonPicker({
             aria-label="Search people"
           />
         </div>
+        {/* A solid button on top, never grey text at the foot (owner, 21 Dec:
+            "the Add Team Member button is very, very small ... not noticeable"). */}
+        {onNew && (
+          <Button size="sm" onClick={onNew} className="shrink-0">
+            <UserPlus /> Add new team member
+          </Button>
+        )}
         <Button size="sm" variant="ghost" onClick={onCancel}>
           Close
         </Button>
       </div>
 
       {free.length === 0 ? (
-        <p className="px-3 py-3 text-sm text-muted-foreground">
-          {query ? 'Nobody free by that name.' : 'Nobody is free at this time.'}
-        </p>
+        <div className="flex flex-col items-start gap-2 px-3 py-3">
+          <p className="text-sm text-muted-foreground">{query ? 'Nobody free by that name.' : 'Nobody is free at this time.'}</p>
+          {onNew && (
+            <Button size="sm" onClick={onNew}>
+              <UserPlus /> Add new team member
+            </Button>
+          )}
+        </div>
       ) : (
         <ul className="max-h-72 overflow-y-auto p-1" role="listbox" aria-label="Free people">
           {free.map((c) => {
@@ -911,8 +923,8 @@ function PersonPicker({
         </ul>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-3 py-1.5">
-        {unavailable.length > 0 ? (
+      {unavailable.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-1.5">
           <button
             type="button"
             onClick={() => setShowBusy((v) => !v)}
@@ -920,15 +932,8 @@ function PersonPicker({
           >
             {unavailable.length} busy at this time {showBusy ? '▴' : '▾'}
           </button>
-        ) : (
-          <span />
-        )}
-        {onNew && (
-          <button type="button" onClick={onNew} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
-            <Plus className="size-3" /> New team member
-          </button>
-        )}
-      </div>
+        </div>
+      )}
       {showBusy && unavailable.length > 0 && (
         <ul className="max-h-48 overflow-y-auto border-t border-border px-1 pb-1 pt-1">
           {unavailable.map((c) => {
