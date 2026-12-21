@@ -109,8 +109,10 @@ describe('the studio menu', () => {
     expect(settings.hub?.some((t) => t.to === '/settings/subscription')).toBe(false)
   })
 
-  it('opens Money on what is due, and Projects with its Needs attention tab', () => {
-    expect(hubFor('/billing/invoices')?.map((t) => t.label)).toEqual(['Payments', 'Invoices', 'Expenses', 'Crew payouts', 'Profit & Loss'])
+  it('opens Money on its Overview (owner, 21 Dec), and Projects with its Needs attention tab', () => {
+    expect(hubFor('/billing/invoices')?.map((t) => t.label)).toEqual(['Overview', 'Payments', 'Invoices', 'Expenses', 'Crew payouts', 'Profit & Loss'])
+    const withBilling = filterNav(NAV, 'admin', access(['billing']), false).find((e) => e.label === 'Money') as NavLeaf
+    expect(withBilling.to).toBe('/money')
     expect(hubFor('/project-tracking')?.map((t) => t.to)).toEqual(['/projects', '/project-tracking'])
     const money = filterNav(NAV, 'admin', access(['company_expenses']), false).find((e) => e.label === 'Money') as NavLeaf
     expect(money.to).toBe('/company-expenses')

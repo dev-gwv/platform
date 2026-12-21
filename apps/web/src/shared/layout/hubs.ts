@@ -82,10 +82,12 @@ export const GALLERY_HUB: readonly HubTab[] = [
 ]
 
 /**
- * The studio's money under one menu line. Payments comes first: it is the one
- * "what is due" page; Invoices is the list of documents.
+ * The studio's money under one menu line. Overview comes first (owner, 21 Dec:
+ * booked, sales, turnover, received, spent and what clients owe on one page);
+ * Payments is the "what is due" page; Invoices is the list of documents.
  */
 export const MONEY: readonly HubTab[] = [
+  { to: '/money', label: 'Overview', module: 'billing' },
   { to: '/billing/payments', label: 'Payments', module: 'billing' },
   { to: '/billing/invoices', label: 'Invoices', module: 'billing' },
   { to: '/company-expenses', label: 'Expenses', module: 'company_expenses' },

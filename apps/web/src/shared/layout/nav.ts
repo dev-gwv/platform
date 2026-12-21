@@ -133,7 +133,7 @@ export const NAV: NavEntry[] = [
   leaf('Tasks', '/tasks', ListChecks, { module: 'tasks' }),
   leaf('Data & Backup', '/data-management', Database, { module: 'projects', studioWork: true }),
   // Payments · Invoices · Expenses · Profit & Loss, one tab row.
-  leaf('Money', '/billing/payments', IndianRupee, { hub: MONEY }),
+  leaf('Money', '/money', IndianRupee, { hub: MONEY }),
   {
     kind: 'group',
     label: 'Team',
