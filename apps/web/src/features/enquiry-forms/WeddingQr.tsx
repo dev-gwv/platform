@@ -16,12 +16,11 @@ import { useAuth } from '@/shared/auth/AuthProvider'
 import { downloadQrPng } from '@/shared/ui/qr-download'
 import { SectionTabs } from '@/shared/layout/section-tabs'
 import { useCreateWeddingQr, useEnquiryHub, usePartners, useUpdatePartner } from './api'
-import { DownloadButtons, PrintCardPreview, QrImage } from './parts'
+import { DownloadButtons, PrintCardPreview, QrImage, QrViewDialog, copyText } from './parts'
 import { PartnerAfterSendCard, WeddingAfterSendCard, afterSendWords } from './AfterSendCard'
 import { PartnerQuestions, questionsProblem } from './PartnerQuestions'
 import { QrFormLookDialog } from './QrFormLook'
 import { QrFieldsEditor, WEDDING_BASE_FIELDS } from './QrFieldsEditor'
-import { copyText } from './parts'
 
 /**
  * Wedding QR codes (owner, 10 Nov; 0299). A partner is a shop or vendor that
@@ -227,30 +226,7 @@ function WeddingQrRow({ qr, hub }: { qr: EnquiryPartner; hub: EnquiryHub }) {
       {editing && <EditWeddingQrDialog qr={qr} onClose={() => setEditing(false)} />}
       {look && <QrFormLookDialog qr={qr} onClose={() => setLook(false)} />}
       {showing && (
-        <Dialog open onOpenChange={(v) => !v && setShowing(false)}>
-          <DialogContent title={`${qr.name}'s QR code`} className="max-w-md">
-            <div className="flex flex-col items-center gap-3">
-              <div className="w-full max-w-[18rem] rounded-2xl border border-border bg-white p-3">
-                <QrImage url={qr.form_url} label={`${qr.name}'s QR code`} />
-              </div>
-              <p className="text-center text-sm text-muted-foreground">{WEDDING_QR_LINE}</p>
-              <p className="w-full break-all rounded-xl bg-muted/60 px-3 py-2 text-center text-xs font-semibold">{qr.form_url}</p>
-              <div className="flex flex-wrap justify-center gap-1.5">
-                <Button size="sm" onClick={() => void downloadWeddingQr(qr, studio)}>
-                  <QrCode /> Download for print (HD)
-                </Button>
-                <Button size="sm" variant="outline" asChild>
-                  <a href={qr.form_url} target="_blank" rel="noreferrer">
-                    <ExternalLink /> Open form
-                  </a>
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => void copyText(qr.form_url)}>
-                  <Copy /> Copy link
-                </Button>
-              </div>
-            </div>
-          </DialogContent>
-        </Dialog>
+        <QrViewDialog name={qr.name} url={qr.form_url} line={WEDDING_QR_LINE} onDownload={() => void downloadWeddingQr(qr, studio)} onClose={() => setShowing(false)} />
       )}
       {asking && <WeddingQuestionsDialog qr={qr} onClose={() => setAsking(false)} />}
       {after && (
@@ -444,6 +420,7 @@ export function ProjectWeddingQrLine({ projectId, projectName }: { projectId: st
   const weddings = usePartners(false, can, 'wedding')
   const hub = useEnquiryHub()
   const [adding, setAdding] = useState(false)
+  const [showing, setShowing] = useState(false)
   if (!can || weddings.isPending) return null
   const studio = hub.data?.studio ?? ''
   const mine = (weddings.data ?? []).find((w) => w.project_id === projectId)
@@ -455,9 +432,15 @@ export function ProjectWeddingQrLine({ projectId, projectName }: { projectId: st
           <span className="min-w-0 flex-1">
             <span className="font-semibold">Wedding QR:</span> {partnerCounts(mine.scans, mine.enquiries, mine.booked)}
           </span>
+          <Button size="sm" variant="outline" onClick={() => setShowing(true)}>
+            <QrCode /> Show QR
+          </Button>
           <Button size="sm" variant="outline" onClick={() => void downloadWeddingQr(mine, studio)}>
             <QrCode /> Download for print (HD)
           </Button>
+          {showing && (
+            <QrViewDialog name={mine.name} url={mine.form_url} line={WEDDING_QR_LINE} onDownload={() => void downloadWeddingQr(mine, studio)} onClose={() => setShowing(false)} />
+          )}
         </>
       ) : (
         <>
