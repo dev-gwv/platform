@@ -1,0 +1,1 @@
+-- 0338: the same terms can go to more people, each signing their own copy; signed terms can be sent again. Claimed 21 Dec.
