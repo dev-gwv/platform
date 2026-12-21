@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { AlertTriangle, CheckCircle2, ChevronDown, Clock, Eye, FileSignature, Hourglass, Link2, PenLine, PencilLine, Printer, Send, XCircle } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronDown, Clock, Eye, FileSignature, Hourglass, Link2, PenLine, PencilLine, Printer, Send, UserPlus, XCircle } from 'lucide-react'
+import { Input, Label } from '@/shared/ui/input'
 import { Button } from '@/shared/ui/button'
 import { Card, CardContent } from '@/shared/ui/card'
 import { Dialog, DialogContent, DialogFooter } from '@/shared/ui/dialog'
@@ -13,6 +14,7 @@ import {
   useCancelTerms,
   useProjectTerms,
   useSendTermsAgain,
+  useSendTermsToAnother,
   type ProjectTermsVersion,
   type SentLink,
 } from '@/features/terms/api'
@@ -34,6 +36,8 @@ interface Sharing {
   emailed?: EmailOutcome | null
   title: string
   description: string
+  /** A signer copy: who it is for, and the number typed for WhatsApp. */
+  signer?: { name: string; phone: string | null } | undefined
 }
 
 type State = 'agreed' | 'waiting' | 'expired' | 'cancelled'
@@ -73,8 +77,13 @@ export function TermsTab({ project, canEdit }: { project: TermsProject; canEdit:
   /** The document the client is signing on this device ("Sign now with Priya"). */
   const [signing, setSigning] = useState<string | null>(null)
   const again = useSendTermsAgain()
+  /** The version "Send to another person" was pressed on. */
+  const [adding, setAdding] = useState<ProjectTermsVersion | null>(null)
 
-  const versions = data ?? []
+  const all = data ?? []
+  // Signer copies (0338) ride with the version they copy, never as versions.
+  const versions = all.filter((v) => !v.copy_of)
+  const copiesOf = (id: string) => all.filter((v) => v.copy_of === id).reverse()
   const current = versions[0]
   const sentDoc = useTermsDocumentPayload(current?.id ?? null)
 
@@ -115,7 +124,12 @@ export function TermsTab({ project, canEdit }: { project: TermsProject; canEdit:
     />
   )
   const signHere = signing && (
-    <SignHereDialog key={signing} documentId={signing} clientName={project.client_name ?? null} onClose={() => setSigning(null)} />
+    <SignHereDialog
+      key={signing}
+      documentId={signing}
+      clientName={all.find((v) => v.id === signing)?.signer_name ?? project.client_name ?? null}
+      onClose={() => setSigning(null)}
+    />
   )
 
   const onSent = (link: SentLink) => {
@@ -138,11 +152,14 @@ export function TermsTab({ project, canEdit }: { project: TermsProject; canEdit:
    * that is one press, never a loop.
    */
   const shareAgain = (v: ProjectTermsVersion) => {
+    const who = v.signer_name ?? client
+    const signer = v.signer_name ? { name: v.signer_name, phone: null } : undefined
     if (v.share_url) {
       setSharing({
         link: { document_id: v.id, token: null, url: v.share_url },
         title: 'Share the link again',
-        description: `The same link ${client} already has — send it on WhatsApp or by email.`,
+        description: `The same link ${who} already has — send it on WhatsApp or by email.`,
+        signer,
       })
       return
     }
@@ -154,6 +171,7 @@ export function TermsTab({ project, canEdit }: { project: TermsProject; canEdit:
             link,
             title: stateOf(v) === 'expired' ? 'A new link' : 'Share the link again',
             description: `A fresh link for the same terms — it works for 14 days. Any older link stops working.`,
+            signer,
           }),
       },
     )
@@ -196,11 +214,20 @@ export function TermsTab({ project, canEdit }: { project: TermsProject; canEdit:
         resending={again.isPending}
         onNewVersion={() => setComposing(true)}
         onSignHere={() => setSigning(current.id)}
+        onAddSigner={() => setAdding(current)}
         onCancel={async () => {
           if (await confirm({ title: 'Cancel this link?', description: `${client} will no longer be able to open it or agree.`, confirmLabel: 'Cancel link', destructive: true })) {
             cancel.mutate(current.id)
           }
         }}
+      />
+
+      <SignerRows
+        copies={copiesOf(current.id)}
+        canEdit={canEdit}
+        onShare={shareAgain}
+        onSignHere={(v) => setSigning(v.id)}
+        onView={(v) => setViewing(v.id)}
       />
 
       {/* What was sent, right here -- not behind a button. */}
@@ -247,7 +274,145 @@ export function TermsTab({ project, canEdit }: { project: TermsProject; canEdit:
       <TermsDocumentViewer documentId={viewing} onClose={() => setViewing(null)} />
       {share}
       {signHere}
+      {adding && (
+        <AddSignerDialog
+          version={adding}
+          onClose={() => setAdding(null)}
+          onMade={(link, signer, emailed) => {
+            setAdding(null)
+            setSharing({
+              link,
+              emailed,
+              signer,
+              title: `Terms for ${signer.name}`,
+              description: `${signer.name.split(' ')[0]} gets the same terms on a link of their own, and signs it themselves.`,
+            })
+          }}
+        />
+      )}
     </div>
+  )
+}
+
+/** Everyone else signing the same terms (0338): one line each, with where they have got to. */
+function SignerRows({
+  copies,
+  canEdit,
+  onShare,
+  onSignHere,
+  onView,
+}: {
+  copies: readonly ProjectTermsVersion[]
+  canEdit: boolean
+  onShare: (v: ProjectTermsVersion) => void
+  onSignHere: (v: ProjectTermsVersion) => void
+  onView: (v: ProjectTermsVersion) => void
+}) {
+  if (copies.length === 0) return null
+  const agreed = copies.filter((v) => v.acknowledged_at).length
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-2 p-4">
+        <p className="text-sm font-semibold">
+          Also signing · {agreed} of {copies.length} signed
+        </p>
+        <ul className="flex flex-col divide-y divide-border">
+          {copies.map((v) => {
+            const s = stateOf(v)
+            const first = (v.signer_name ?? 'them').split(' ')[0]
+            return (
+              <li key={v.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
+                <span className="min-w-[8rem] flex-1 font-medium">{v.signer_name ?? 'Another signer'}</span>
+                <span className="text-xs text-muted-foreground">
+                  {s === 'agreed'
+                    ? `Signed ${dayTime(v.acknowledged_at!)}${v.signed_in_person ? ' · in person' : ''}`
+                    : `Sent ${day(v.created_at)}${v.access_count > 0 ? ` · opened ${v.access_count}×` : ''}`}
+                </span>
+                <StatusBadge tone={LOOK[s].tone}>{s === 'waiting' ? 'Waiting' : LOOK[s].label}</StatusBadge>
+                {canEdit && (s === 'waiting' || s === 'expired') && (
+                  <>
+                    <Button size="sm" variant="outline" onClick={() => onShare(v)}>
+                      <Send /> {s === 'expired' ? 'New link' : 'Share link'}
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => onSignHere(v)}>
+                      <PenLine /> Sign now with {first}
+                    </Button>
+                  </>
+                )}
+                <Button size="sm" variant="ghost" onClick={() => onView(v)}>
+                  <Eye /> View
+                </Button>
+              </li>
+            )
+          })}
+        </ul>
+      </CardContent>
+    </Card>
+  )
+}
+
+/** Who else signs: a name, and a number or email to send it to. */
+function AddSignerDialog({
+  version,
+  onClose,
+  onMade,
+}: {
+  version: ProjectTermsVersion
+  onClose: () => void
+  onMade: (link: SentLink, signer: { name: string; phone: string | null }, emailed: EmailOutcome | null) => void
+}) {
+  const send = useSendTermsToAnother()
+  const [name, setName] = useState('')
+  const [phone, setPhone] = useState('')
+  const [email, setEmail] = useState('')
+  const ready = name.trim().length >= 2
+  const submit = () => {
+    if (!ready) return
+    const to = email.trim() || null
+    send.mutate(
+      { documentId: version.id, signer_name: name.trim(), email: !!to, to_email: to },
+      {
+        onSuccess: (link) =>
+          onMade(link, { name: name.trim().replace(/\s+/g, ' '), phone: phone.trim() || null }, to ? { status: link.email_status, error: link.email_error, to } : null),
+      },
+    )
+  }
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent title="Send these terms to another person" className="max-w-md">
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="signer-name">Who signs</Label>
+            <Input
+              id="signer-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Rahul Sharma"
+              autoFocus
+              className={cn(ready ? 'border-success/60' : 'border-dashed border-warning/70 bg-warning/10')}
+            />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="signer-phone">WhatsApp number (optional)</Label>
+              <Input id="signer-phone" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="98765 43210" />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="signer-email">Email (optional)</Label>
+              <Input id="signer-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="rahul@example.com" />
+            </div>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={submit} disabled={!ready || send.isPending}>
+            {send.isPending ? 'Making the link…' : 'Make their link'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 
@@ -260,6 +425,7 @@ function CurrentCard({
   resending,
   onNewVersion,
   onSignHere,
+  onAddSigner,
   onCancel,
 }: {
   v: ProjectTermsVersion
@@ -270,6 +436,7 @@ function CurrentCard({
   resending: boolean
   onNewVersion: () => void
   onSignHere: () => void
+  onAddSigner: () => void
   onCancel: () => void
 }) {
   const s = stateOf(v)
@@ -350,6 +517,12 @@ function CurrentCard({
               <Link2 /> {resending ? 'Making a new link…' : 'Make a new link'}
             </Button>
           )}
+          {/* The same terms for the groom, a parent... -- also once agreed (0338). */}
+          {canEdit && s !== 'cancelled' && (
+            <Button variant="outline" onClick={onAddSigner}>
+              <UserPlus /> Send to another person
+            </Button>
+          )}
           <Button variant="outline" onClick={onView}>
             <Eye /> View what was sent
           </Button>
@@ -377,7 +550,7 @@ function ShareDialog({
   /** The client is with you: they sign on this device instead. */
   onSignHere?: (() => void) | undefined
 }) {
-  const { link, emailed, title, description } = sharing
+  const { link, emailed, title, description, signer } = sharing
   const company = useCompanyProfile()
   const studioName = company.data?.display_name || company.data?.name || undefined
   return (
@@ -387,14 +560,14 @@ function ShareDialog({
           documentId={link.document_id}
           token={link.token ?? null}
           url={link.url}
-          clientName={project.client_name}
-          clientPhone={project.client_phone}
-          clientEmail={project.client_email}
+          clientName={signer ? signer.name : project.client_name}
+          clientPhone={signer ? signer.phone : project.client_phone}
+          clientEmail={signer ? null : project.client_email}
           projectName={project.name}
           studioName={studioName}
           emailed={emailed ?? null}
         />
-        {onSignHere && (
+        {onSignHere && !signer && (
           <p className="text-sm text-muted-foreground">
             {project.client_name?.trim().split(/\s+/)[0] ?? 'The client'} with you?{' '}
             <button type="button" className="font-medium text-primary underline-offset-2 hover:underline" onClick={onSignHere}>

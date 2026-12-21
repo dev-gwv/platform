@@ -16,7 +16,10 @@ import {
   UsersRound,
   X,
   IndianRupee,
+  MessageCircle,
 } from 'lucide-react'
+import { CrewWhatsappDialog } from '@/features/shoots/CrewWhatsappDialog'
+import { useCompanyProfile } from '@/features/settings/api'
 import { toast } from 'sonner'
 import {
   createShootRequest,
@@ -373,6 +376,10 @@ function ShootPlanner({
   const [savingPreset, setSavingPreset] = useState(false)
   const [addingReq, setAddingReq] = useState(false)
   const [crewData, setCrewData] = useState(false)
+  /** 0339: "Message the crew" on WhatsApp, from the studio's own number. */
+  const [messaging, setMessaging] = useState(false)
+  const { session } = useAuth()
+  const company = useCompanyProfile()
 
   const live = slots.filter(isLive)
   // Crew terms, for studios that use them: each person's latest send.
@@ -590,6 +597,11 @@ function ShootPlanner({
               {shoot.requirements.length === 0 && (
                 <Button size="sm" variant="outline" onClick={() => setAddingReq(true)}>
                   <Plus /> Add who this day needs
+                </Button>
+              )}
+              {live.length > 0 && (
+                <Button size="sm" variant="outline" onClick={() => setMessaging(true)}>
+                  <MessageCircle /> Message the crew
                 </Button>
               )}
               <Button size="sm" variant="outline" onClick={() => setEditing(true)} aria-label={`Edit ${shoot.name}`}>
@@ -817,6 +829,15 @@ function ShootPlanner({
         )}
         {editing && <EditShootDialog shoot={shoot} onClose={() => setEditing(false)} />}
         {crewData && <CrewDataDialog projectId={shoot.project_id} shoot={shoot} slots={owing} onClose={() => setCrewData(false)} />}
+        {messaging && (
+          <CrewWhatsappDialog
+            shoot={shoot}
+            slots={live}
+            studioName={company.data?.display_name || company.data?.name || ''}
+            canChangeGap={session?.role === 'super_admin' || session?.role === 'admin'}
+            onClose={() => setMessaging(false)}
+          />
+        )}
       </CardContent>
     </Card>
   )
