@@ -69,7 +69,10 @@ export const productionBoardRoutes = new Hono<AppEnv>()
                  exists (
                    select 1 from team_assignment_slots t
                     where t.user_id = u.user_id and t.status = 'booked'
-                      and t.start_at < ((now() at time zone 'Asia/Kolkata')::date + 1)::timestamptz and t.end_at > (now() at time zone 'Asia/Kolkata')::date::timestamptz
+                      -- India's day, midnight to midnight: a bare ::timestamptz read the date in UTC,
+                      -- so "today" ran 5:30 am to 5:30 am and missed a shoot before dawn.
+                      and t.start_at < (((now() at time zone 'Asia/Kolkata')::date + 1)::timestamp at time zone 'Asia/Kolkata')
+                      and t.end_at > ((now() at time zone 'Asia/Kolkata')::date::timestamp at time zone 'Asia/Kolkata')
                  ) as on_shoot_today,
                  (select count(*)::int from task_assignees ta join tasks tk on tk.id = ta.task_id
                    where ta.user_id = u.user_id and tk.status in ('to_do', 'in_progress')) as open_tasks
