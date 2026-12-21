@@ -158,6 +158,9 @@ const projectTermsVersion = z.object({
   share_url: z.string().nullable(),
   /** Signed on the studio's own phone or tablet ("Sign now with Priya"). */
   signed_in_person: z.boolean(),
+  /** 0338: a signer copy -- the version it copies, and who it is for. */
+  copy_of: z.string().uuid().nullable().default(null),
+  signer_name: z.string().nullable().default(null),
   /** The last email attempt, whatever it answered: "sent" or why not. */
   last_email: z
     .object({ to: z.string().nullable(), status: z.string(), at: z.string(), error: z.string().nullable() })
@@ -169,6 +172,14 @@ const emailWords = {
   subject: z.string().trim().max(200).nullish(),
   message: z.string().trim().max(2000).nullish(),
 }
+
+/** One more person to sign the same terms (0338). */
+const copyRequest = z.object({
+  signer_name: z.string().trim().min(2).max(120),
+  expiry_days: z.number().int().min(1).max(365).default(14),
+  email: z.boolean().default(false),
+  to_email: z.string().trim().email().max(254).nullish(),
+})
 
 const sendLinkRequest = z.object({
   expiry_days: z.number().int().min(1).max(365).default(14),
@@ -403,6 +414,46 @@ export const termsRouter = new Hono<AppEnv>()
    * link cancelled. Optionally emails it. The raw link is never stored, so
    * this is also how the studio gets a link to copy after the first send.
    */
+  /**
+   * The same terms for one more person to sign (0338): the bride, the groom, a
+   * parent. A copy of its own with its own link; the others are left as they
+   * are, agreed or waiting. Works on agreed terms too -- "send them again".
+   */
+  .post('/documents/:id/copy', requireAction('projects', 'edit'), async (c) => {
+    const id = c.req.param('id') ?? ''
+    if (!z.string().uuid().safeParse(id).success) fail(422, 'Invalid document id.')
+    const parsed = copyRequest.safeParse(await c.req.json().catch(() => ({})))
+    if (!parsed.success) fail(422, 'Write the name of the person who will sign.')
+    const d = parsed.data
+    const made = await attempt(
+      c,
+      'terms.copy',
+      () =>
+        withUser(c.env, c.get('auth').userId, async (sql) => {
+          const rows = await sql<{ document_id: string; token: string }[]>`
+            select * from issue_terms_copy(${id}::uuid, ${d.signer_name}, ${d.expiry_days * 24})`
+          return rows[0] ?? null
+        }),
+      {
+        onCode: (code, err) =>
+          code === '22023' || code === 'P0001' ? fail(422, err instanceof Error ? err.message : 'These terms cannot be sent.') : undefined,
+      },
+    )
+    if (!made) fail(400, 'We could not make the copy.')
+    const url = termsLink(c.env, made.token)
+    const email = d.email && d.to_email ? await emailTerms(c, made.document_id, url, d.to_email) : null
+    await audit(c, { action: 'terms.copy', entityType: 'terms_document', entityId: made.document_id, after: { copy_of: id, emailed: !!email } })
+    return c.json(
+      linkResponse.parse({
+        ...made,
+        url,
+        email_status: email?.status ?? 'not_requested',
+        email_error: email?.error ?? null,
+      }),
+      201,
+    )
+  })
+
   .post('/documents/:id/link', requireAction('projects', 'edit'), async (c) => {
     const id = c.req.param('id') ?? ''
     if (!z.string().uuid().safeParse(id).success) fail(422, 'Invalid document id.')

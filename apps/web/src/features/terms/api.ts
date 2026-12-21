@@ -53,6 +53,9 @@ export const projectTermsVersion = z.object({
     .object({ to: z.string().nullable(), status: z.string(), at: z.string(), error: z.string().nullable() })
     .nullable()
     .default(null),
+  /** 0338: a copy for one more signer -- the version it copies, and who for. */
+  copy_of: z.string().uuid().nullable().default(null),
+  signer_name: z.string().nullable().default(null),
 })
 export type ProjectTermsVersion = z.infer<typeof projectTermsVersion>
 
@@ -89,6 +92,17 @@ export function useSendTermsAgain() {
   return useMutation({
     mutationFn: ({ documentId, ...body }: { documentId: string; email?: boolean; to_email?: string | null; expiry_days?: number }) =>
       callApi(`/terms/documents/${documentId}/link`, { method: 'POST', body, responseSchema: sentLink }),
+    onSuccess: () => invalidateTerms(qc),
+    onError: (e: Error) => toast.error(e.message),
+  })
+}
+
+/** The same terms for one more person to sign, with a link of their own (0338). */
+export function useSendTermsToAnother() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ documentId, ...body }: { documentId: string; signer_name: string; email?: boolean; to_email?: string | null }) =>
+      callApi(`/terms/documents/${documentId}/copy`, { method: 'POST', body, responseSchema: sentLink }),
     onSuccess: () => invalidateTerms(qc),
     onError: (e: Error) => toast.error(e.message),
   })
