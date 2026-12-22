@@ -19,7 +19,7 @@
 --     always means its batch; the bare address keeps taking new numbers only
 --     for the batches that were running before this release (bare_join).
 --   * The server's Zoom keys serve only studios switched on for them
---     (entitlement 'success_zoom'): every studio that has a batch today.
+--     (entitlement 'success_zoom'): the studio using the tracker today.
 --
 -- Safe to run twice: add column / create ... if not exists, constraints and
 -- policies guarded, functions replaced (dropped first where the arguments
@@ -385,13 +385,18 @@ grant execute on function st_issue_certificate(uuid, text, uuid) to service_role
 
 -- ── The server's Zoom keys serve only studios switched on for them ─────
 -- One Zoom account's keys sit on the server; before this any studio could
--- read that account's participants by typing a meeting ID. Every studio that
--- has a batch today keeps Zoom; a new one is switched on from the platform.
+-- read that account's participants by typing a meeting ID. The studio whose
+-- students are on the tracker today keeps Zoom (the same one that keeps the
+-- bare address, above); any other is switched on from the platform.
 alter table company_entitlements drop constraint if exists company_entitlements_key_check;
 alter table company_entitlements add constraint company_entitlements_key_check
   check (key in ('sequences_auto', 'whatsapp_api', 'white_label', 'instagram_dm', 'success_zoom'));
 insert into company_entitlements (company_id, key, enabled)
-select distinct b.company_id, 'success_zoom', true from st_batches b
+select x.company_id, 'success_zoom', true
+  from (select m.company_id from st_members m where m.archived_at is null
+         group by m.company_id order by count(*) desc, m.company_id limit 1) x
+ -- Only the first time: a second run must not hand it to whoever has most students that day.
+ where not exists (select 1 from company_entitlements e where e.key = 'success_zoom')
 on conflict (company_id, key) do nothing;
 
 -- ── Sign-in (0327's body, changed) ─────────────────────────────────────

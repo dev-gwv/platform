@@ -315,19 +315,19 @@ describe('0343 on the rows that were there before it', () => {
     expect((await meta(S_LINK)).m).toEqual([])
   })
 
-  it('switches Zoom on for every studio that has a batch, and for no other', async () => {
+  it('keeps Zoom on for the studio whose students were on the tracker, and for no other', async () => {
+    // B has a batch too, but a studio that only tried the tracker does not keep the Zoom account.
     const e = await rows<{ company_id: string; key: string; enabled: boolean }>(
       `select company_id, key, enabled from company_entitlements order by company_id, key`,
     )
     expect(e).toEqual([
       { company_id: A, key: 'success_zoom', enabled: true },
       { company_id: A, key: 'whatsapp_api', enabled: true },
-      { company_id: B, key: 'success_zoom', enabled: true },
     ])
     const can = await one<{ a: boolean; b: boolean; c: boolean }>(
       `select company_can('${A}', 'success_zoom') as a, company_can('${B}', 'success_zoom') as b, company_can('${C}', 'success_zoom') as c`,
     )
-    expect(can).toEqual({ a: true, b: true, c: false })
+    expect(can).toEqual({ a: true, b: false, c: false })
     await expect(db.exec(`insert into company_entitlements (company_id, key) values ('${C}', 'zoom_for_all')`)).rejects.toThrow(
       /company_entitlements_key_check/,
     )
@@ -350,7 +350,7 @@ describe('0343 on the rows that were there before it', () => {
     // What people did after the release has to survive it.
     const N9 = id('a9')
     await db.exec(`
-      update company_entitlements set enabled = false where company_id = '${B}' and key = 'success_zoom';
+      update company_entitlements set enabled = false where company_id = '${A}' and key = 'success_zoom';
       update st_batches set zoom_meeting_id = '80000000001', join_url = 'https://zoom.us/j/80000000001' where id = '${O7}';
       update st_submissions set decided_at = now() - interval '5 days' where id = '${S_PASS}';
       update st_submissions set files_meta = '[{"name": "as-sent.pdf", "mime": "application/pdf", "size": 1}]' where id = '${S_REDO}';

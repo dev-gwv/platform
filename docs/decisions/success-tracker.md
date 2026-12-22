@@ -68,7 +68,7 @@ its title to the index in CLAUDE.md.
   Reports → Usage → Participants; times in the account's time zone, India by default, confirmed in the
   dialog; previewed before Save), or Zoom's API with ZOOM_ACCOUNT_ID / ZOOM_CLIENT_ID / ZOOM_CLIENT_SECRET
   on the server (never in code). **The keys serve only a studio switched on for them** (0343: Platform → the studio →
-  **Zoom attendance**, `success_zoom`; on for every studio that had a batch that day) -- before that any
+  **Zoom attendance**, `success_zoom`; on for the one studio whose students were on the tracker that day) -- before that any
   studio could read IPC's Zoom account by typing a meeting ID. Everyone else is told, in one sentence and
   with no key name, to upload the Zoom file. **The batch carries the weekly Zoom link** (Settings → Batch →
   "Paste the Zoom join link"; the meeting ID is read from it) and every mission uses it unless it has its
