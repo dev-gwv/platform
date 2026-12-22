@@ -1,0 +1,2 @@
+-- 0344: Success Tracker v2 (graduation, certificates, files removed after a pass, attendance by hand, join links).
+-- Claimed 22 Dec; the body follows in its own pull request.
