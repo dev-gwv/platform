@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowDownRight, ArrowUpRight, FileText, Filter, HandCoins, IndianRupee, Wallet } from 'lucide-react'
@@ -19,6 +19,7 @@ import { usePeriod } from '@/features/financials/use-period'
 import { PeriodSwitch } from '@/features/financials/PeriodSwitch'
 import { MoneyFilterBar, NO_MONEY_FILTER, moneyFilterCount, moneyFilterQuery, type MoneyFilterValue } from '@/features/billing/MoneyFilter'
 import { MoneyOwedDialog } from '@/features/billing/MoneyOwedDialog'
+import { Change, MoneyInsightCards, useMoneyInsights } from '@/features/billing/MoneyInsights'
 
 export function MoneyOverviewPage() {
   return (
@@ -122,6 +123,9 @@ function Overview() {
 
 function Body({ data, label, query, onMonth }: { data: MoneyOverview; label: string; query: string; onMonth: (from: string, to: string) => void }) {
   const inr = useINR()
+  // Read apart: the figures show at once, the comparison and cards follow.
+  const insights = useMoneyInsights(data.from, data.to, query).data
+  const prev = insights?.previous
   const gap = bookedVsInvoiced(data.booked.amount, data.invoiced.amount, data.invoiced.gst, screenINR)
   const margin = data.received.amount > 0 ? Math.round((data.profit / data.received.amount) * 100) : null
   return (
@@ -129,15 +133,16 @@ function Body({ data, label, query, onMonth }: { data: MoneyOverview; label: str
       <section className="flex flex-col gap-2">
         <h2 className="text-sm font-semibold text-muted-foreground">Money in · {label}</h2>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <Tile icon={HandCoins} tone="violet" title="Booked" value={inr(data.booked.amount)} line={`${data.booked.count} ${data.booked.count === 1 ? 'project' : 'projects'} signed`} />
+          <Tile icon={HandCoins} tone="violet" title="Booked" value={inr(data.booked.amount)} line={`${data.booked.count} ${data.booked.count === 1 ? 'project' : 'projects'} signed`} change={<Change now={data.booked.amount} before={prev?.booked} range={prev} />} />
           <Tile
             icon={FileText}
             tone="blue"
             title="Invoiced (sales)"
             value={inr(data.invoiced.amount)}
             line={`${inr(data.invoiced.turnover)} turnover without GST · ${inr(data.invoiced.gst)} GST`}
+            change={<Change now={data.invoiced.amount} before={prev?.invoiced} range={prev} />}
           />
-          <Tile icon={IndianRupee} tone="green" title="Received" value={inr(data.received.amount)} line={`${data.received.count} ${data.received.count === 1 ? 'payment' : 'payments'}, only money actually paid`} />
+          <Tile icon={IndianRupee} tone="green" title="Received" value={inr(data.received.amount)} line={`${data.received.count} ${data.received.count === 1 ? 'payment' : 'payments'}, only money actually paid`} change={<Change now={data.received.amount} before={prev?.received} range={prev} />} />
           <Tile icon={Wallet} tone="amber" title="To collect (today)" value={inr(data.to_collect.total)} line={data.filtered ? 'What clients still owe, on these projects' : 'What clients still owe, on every project'} to="/billing/payments" />
         </div>
         {gap && (
@@ -162,6 +167,7 @@ function Body({ data, label, query, onMonth }: { data: MoneyOverview; label: str
               <ArrowDownRight className="size-4 text-tone-rose" aria-hidden />
               <p className="text-sm font-semibold">Money out · {inr(data.spent.total)}</p>
             </div>
+            <Change now={data.spent.total} before={prev?.spent} range={prev} goodUp={false} />
             <ul className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
               <Part label="Crew and payouts" value={inr(data.spent.crew)} />
               <Part label="Expenses" value={inr(data.spent.expenses)} />
@@ -195,6 +201,7 @@ function Body({ data, label, query, onMonth }: { data: MoneyOverview; label: str
 
       <Ages data={data} query={query} />
       <Months data={data} onMonth={onMonth} />
+      {insights && <MoneyInsightCards insights={insights} overview={data} />}
     </>
   )
 }
@@ -205,6 +212,7 @@ function Tile({
   title,
   value,
   line,
+  change,
   to,
 }: {
   icon: typeof Wallet
@@ -212,6 +220,7 @@ function Tile({
   title: string
   value: string
   line: string
+  change?: ReactNode
   to?: '/billing/payments'
 }) {
   const body = (
@@ -221,6 +230,7 @@ function Tile({
         <p className="text-xs font-medium text-muted-foreground">{title}</p>
         <p className="text-xl font-semibold tabular-nums">{value}</p>
         <p className="text-xs text-muted-foreground">{line}</p>
+        {change}
       </div>
     </CardContent>
   )

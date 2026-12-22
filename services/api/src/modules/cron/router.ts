@@ -21,6 +21,8 @@ import { runAlertEmails } from '../../lib/alert-email'
 import { syncDiamondSheet } from '../../lib/diamond-sheet'
 import { automaticEmailOff } from '../../lib/email'
 import { pruneIdlePageTokens } from '../../lib/meta'
+import { secretBoxReady } from '../../lib/secret-box'
+import { metaConnectUrl } from '../webhooks/router'
 import { runSequenceSends } from '../../lib/sequence-sender'
 import { drainSupportCalls, queueDailySummary } from '../../lib/support-call-store'
 import { syncSupportCalendar } from '../../lib/support-calendar-sync'
@@ -128,6 +130,8 @@ export const cronRouter = new Hono<AppEnv>()
       const invoicesOverdue = await summaryOf('invoice_overdue', 'run_invoice_overdue_cron')
       // Anyone with gaps in their profile hears what is missing, every day.
       const profileReminders = await summaryOf('profile_reminders', 'run_profile_reminder_cron')
+      // A studio with no Facebook page connected hears six times (0341), only where Connect can work.
+      const facebookConnect = metaConnectUrl(c.env) && secretBoxReady(c.env) ? await summaryOf('facebook_connect', 'run_facebook_connect_cron') : {}
       // Rotation writes a refresh_tokens row every 30 minutes per active
       // user, so the table needs a sweep or it grows forever.
       const purged = await countOf(
@@ -200,6 +204,7 @@ export const cronRouter = new Hono<AppEnv>()
           start_reminders: startReminders,
           client_payment_reminders: clientPayments,
           profile_reminders: profileReminders,
+          facebook_connect: facebookConnect,
           onboarding_emails: onboarding,
           invoice_overdue: invoicesOverdue,
           morning_emails: morning,

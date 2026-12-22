@@ -21,24 +21,24 @@ export function facebookStep(status: Pick<FbStatusResponse, 'ready' | 'page_coun
 }
 
 /**
- * "Get your Facebook leads here" on Home (owner, 22 Dec: "a very clear option
+ * "Get your Facebook leads here" on Home and Leads (owner, 22 Dec: "a very clear option
  * on the user's dashboard to connect with Meta ... that option is not
  * there"). It starts the same Connect with Facebook as Lead sources, which is
  * where Facebook sends the browser back to pick the page. Lead ads only:
  * WhatsApp and Instagram messages wait for Meta's approval.
  */
-export function ConnectFacebookCard() {
+export function ConnectFacebookCard({ on = 'home' }: { on?: 'home' | 'leads' }) {
   const canEdit = useAccess().hasAction('crm', 'edit')
-  return canEdit ? <ConnectCard /> : null
+  return canEdit ? <ConnectCard hint={on === 'home' ? 'facebook_connect' : 'facebook_connect_leads'} /> : null
 }
 
-function ConnectCard() {
+function ConnectCard({ hint }: { hint: 'facebook_connect' | 'facebook_connect_leads' }) {
   const status = useMetaStatus()
   const url = useMetaConnectUrl().data?.connect_url ?? null
   const hints = useHints()
   const setHint = useSetHint()
   const step = facebookStep(status.data, url)
-  if (!step || !hints.data || hints.data.facebook_connect?.closed) return null
+  if (!step || !hints.data || hints.data[hint]?.closed) return null
   return (
     <Card className="mt-4 border-tone-blue/40 bg-tone-blue-soft/40">
       <CardContent className="flex flex-wrap items-center gap-3 p-4">
@@ -51,7 +51,7 @@ function ConnectCard() {
         </div>
         {step === 'connect' ? (
           <Button onClick={() => window.location.assign(withOauthState(url!, rememberOauthState()))}>
-            <Facebook /> Connect Facebook
+            <Facebook /> Connect with Facebook
           </Button>
         ) : (
           <Button asChild>
@@ -65,7 +65,7 @@ function ConnectCard() {
           variant="ghost"
           aria-label="Not now"
           title="Not now. It stays under Lead sources."
-          onClick={() => setHint.mutate({ key: 'facebook_connect', value: { shown: hints.data?.facebook_connect?.shown ?? 1, closed: true } })}
+          onClick={() => setHint.mutate({ key: hint, value: { shown: hints.data?.[hint]?.shown ?? 1, closed: true } })}
         >
           <X />
         </Button>

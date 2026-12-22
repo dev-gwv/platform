@@ -8,7 +8,7 @@ import { withUser } from '../../lib/db'
 import { attempt } from '../../lib/attempt'
 import { rpcJson } from '../../lib/rpc'
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/
+export const DAY = /^\d{4}-\d{2}-\d{2}$/
 
 /** The financial year (April to March) a day falls in: its first and last day. */
 export function financialYearOf(day: string): { from: string; to: string; label: string } {
@@ -30,7 +30,7 @@ export function ageOf(dueOn: string | null, today: string): MoneyOverviewAge {
 
 const AGES: readonly MoneyOverviewAge[] = ['not_due', 'd1_15', 'd16_30', 'd31_45', 'd45_plus']
 
-interface PnlLines {
+export interface PnlLines {
   income?: number
   team_crew?: number
   team_payouts?: number
@@ -39,13 +39,13 @@ interface PnlLines {
   overheads?: number
   studio_expenses?: number
 }
-const spentOf = (l: PnlLines) => ({
+export const spentOf = (l: PnlLines) => ({
   crew: (l.team_crew ?? 0) + (l.team_payouts ?? 0),
   expenses: (l.project_expenses ?? 0) + (l.studio_expenses ?? 0),
   salaries: l.salaries ?? 0,
   overheads: l.overheads ?? 0,
 })
-const round = (n: number) => Math.round(n * 100) / 100
+export const round = (n: number) => Math.round(n * 100) / 100
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 /** `a|b|c`: a studio's own event or source word may hold a comma. */
@@ -74,7 +74,7 @@ export function readFilter(c: Context<AppEnv>): OverviewFilter {
 export const isFiltered = (f: OverviewFilter) => f.clients.length + f.events.length + f.sources.length > 0
 
 /** `col in (the filtered projects)`, or true when no Filter is on (money on no project still counts then). */
-function inProjects(sql: Sql, f: OverviewFilter, col: ReturnType<Sql['unsafe']>) {
+export function inProjects(sql: Sql, f: OverviewFilter, col: ReturnType<Sql['unsafe']>) {
   if (!isFiltered(f)) return sql`true`
   return sql`${col} in (
     select p2.id from projects p2

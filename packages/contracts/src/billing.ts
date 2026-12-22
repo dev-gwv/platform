@@ -629,3 +629,38 @@ export const moneyOwedRow = z.object({
   days_late: z.number().int(),
 })
 export type MoneyOwedRow = z.infer<typeof moneyOwedRow>
+
+/**
+ * Money → Overview, phase 3: the same period's insights -- compared with the
+ * time before it, who pays, what sells, what makes or loses money. Read apart
+ * from the overview so the page opens at once.
+ */
+const namedShare = z.object({ name: z.string().nullable(), amount: money, share: z.number().min(0).max(100) })
+export const moneyInsights = z.object({
+  /** The time before, cut at the same day when the period is still running; null for All time or a period not begun. */
+  previous: z
+    .object({
+      from: isoDate,
+      to: isoDate,
+      booked: money,
+      invoiced: money,
+      received: money,
+      /** Null while a Filter is on: money out is the whole studio's. */
+      spent: money.nullable(),
+    })
+    .nullable(),
+  top_clients: z.array(z.object({ client_id: uuid.nullable(), name: z.string().nullable(), amount: money })),
+  /** Sales by the event type of the lead each project came from; name null = no lead or no type. */
+  event_types: z.array(namedShare),
+  /** Leads that came in during the period, by source. Null for someone without Leads. */
+  sources: z.array(z.object({ name: z.string().nullable(), leads: z.number().int(), booked: z.number().int(), amount: money })).nullable(),
+  best_projects: z.array(z.object({ project_id: uuid, name: z.string(), client_name: z.string().nullable(), profit: z.number(), margin: z.number().nullable() })),
+  losing_projects: z.array(z.object({ project_id: uuid, name: z.string(), client_name: z.string().nullable(), profit: z.number(), margin: z.number().nullable() })),
+  /** Invoice date to money in, weighted by amount, for what was received in the period. */
+  days_to_pay: z.object({ days: z.number(), payments: z.number().int() }).nullable(),
+  /** People given editing in the last six months: 0 says nothing about editors at all. */
+  editors: z.number().int(),
+  /** Of those, the ones with none open now. */
+  free_editors: z.array(z.object({ user_id: uuid, name: z.string().nullable() })),
+})
+export type MoneyInsights = z.infer<typeof moneyInsights>
