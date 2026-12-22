@@ -45,6 +45,17 @@ describe('the Monday email', () => {
     expect(empty).toContain('They have nobody booked yet.')
   })
 
+  it('says the month in one sentence: booked, invoiced, received, spent and what is left', () => {
+    const month = { booked: 250000, invoiced: 118000, received: 90000, spent: 30000, profit: 60000 }
+    const { blocks, summary } = weeklyBlocks('https://app.test', facts({ month, monthLabel: 'December so far' }))
+    expect(blocks.join('')).toContain('December so far: ₹2,50,000 booked, ₹1,18,000 invoiced, ₹90,000 received and ₹30,000 spent, so <strong>₹60,000</strong> is left.')
+    expect(blocks.join('')).toContain('https://app.test/money')
+    expect(summary).toEqual([])
+    const short = weeklyBlocks('https://app.test', facts({ month: { ...month, received: 10000, profit: -20000 }, monthLabel: 'November' })).blocks.join('')
+    expect(short).toContain('<strong>₹20,000</strong> more went out than came in.')
+    expect(weeklyBlocks('https://app.test', facts({ month: { booked: 0, invoiced: 0, received: 0, spent: 0, profit: 0 } })).blocks).toEqual([])
+  })
+
   it('names late edits first and new leads with what was booked', () => {
     const { blocks, summary } = weeklyBlocks('https://app.test', facts({ editsLate: 2, editsDueWeek: 1, leadsNew: 5, leadsBooked: 1 }))
     const html = blocks.join('')

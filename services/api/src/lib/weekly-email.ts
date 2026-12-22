@@ -1,6 +1,7 @@
 import type { Env } from '../context'
-import { withService } from './db'
+import { withService, withUser } from './db'
 import { log, describeError } from './log'
+import { moneyTotals, monthBefore, type MoneyTotals } from './money-totals'
 import { timingSafeEqual } from './crypto'
 import { sendOnboardingMail, signFor, type OnboardingMail } from './onboarding-email'
 import { GOLD, NAVY, base, block, esc, firstName, inr, line, plural } from './morning-email'
@@ -29,6 +30,10 @@ export interface WeeklyFacts {
   editsDueWeek: number
   leadsNew: number
   leadsBooked: number
+  /** The month up to yesterday, by the Money page's own rules. Left out when it could not be read. */
+  month?: MoneyTotals | null
+  /** "December so far", or "November" when that month just closed. */
+  monthLabel?: string
 }
 
 export function weeklyStopToken(env: Env, userId: string): Promise<string> {
@@ -48,10 +53,17 @@ export function weeklyBlocks(app: string, f: WeeklyFacts): { blocks: string[]; s
   if (f.received > 0) money.push(`<strong>${inr(f.received)}</strong> came in last week (${plural(f.receivedCount, 'payment', 'payments')}).`)
   if (f.dueWeekCount > 0) money.push(`${inr(f.dueWeekAmount)} falls due this week on ${plural(f.dueWeekCount, 'invoice', 'invoices')}.`)
   if (f.overdueCount > 0) money.push(`<strong>${inr(f.overdueAmount)}</strong> is overdue on ${plural(f.overdueCount, 'invoice', 'invoices')}.`)
+  const m = f.month
+  if (m && (m.booked > 0 || m.invoiced > 0 || m.received > 0 || m.spent > 0)) {
+    const kept = m.profit >= 0 ? `<strong>${inr(m.profit)}</strong> is left` : `<strong>${inr(-m.profit)}</strong> more went out than came in`
+    money.push(
+      `${esc(f.monthLabel ?? 'This month')}: ${inr(m.booked)} booked, ${inr(m.invoiced)} invoiced, ${inr(m.received)} received and ${inr(m.spent)} spent, so ${kept}.`,
+    )
+  }
   if (money.length > 0) {
     if (f.received > 0) summary.push(`${inr(f.received)} in`)
     if (f.overdueCount > 0) summary.push(`${inr(f.overdueAmount)} overdue`)
-    blocks.push(block('Money', money.map(line).join(''), { label: 'Open payments', href: `${app}/billing/payments` }))
+    blocks.push(block('Money', money.map(line).join(''), { label: 'Open Money', href: `${app}/money` }))
   }
 
   if (f.shootsWeek > 0) {
@@ -167,7 +179,15 @@ export async function runWeeklyEmails(env: Env, dryRun: boolean): Promise<{ due:
         sql<{ ok: boolean }[]>`select weekly_email_mark(${d.user_id}, ${d.company_id}, ${d.week}::date) as ok`,
       )
       if (!m?.ok) continue
+      // As the owner, so the figures are the Money page's own; a failure here never holds the email.
+      const m0 = monthBefore(d.week)
+      const month = await withUser(env, d.user_id, (sql) => moneyTotals(sql, m0.from, m0.to)).catch((e: unknown) => {
+        log.error({ err: describeError(e) }, 'weekly email month figures failed')
+        return null
+      })
       const mail = await weeklyMail(env, {
+        month,
+        monthLabel: m0.label,
         userId: d.user_id,
         name: d.name,
         studio: d.studio,

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, CalendarClock, PhoneCall, Plus, Receipt, type LucideIcon } from 'lucide-react'
+import { ArrowRight, CalendarClock, PhoneCall, Plus, ReceiptIndianRupee, type LucideIcon } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { projectTrackingRow } from '@ipc/contracts'
 import { callApi } from '@/shared/api/client'
@@ -23,6 +23,7 @@ import { useMembers } from '@/features/allocation/api'
 import { useBillingDue } from '@/features/billing/api'
 import { useDashboardSummary } from '@/features/dashboard/api'
 import { StaffHome, YourDayStrip } from '@/features/dashboard/StaffHome'
+import { MoneyThisMonth } from '@/features/billing/MoneyThisMonth'
 import { WhoYouOwe } from '@/features/dashboard/WhoYouOwe'
 import { GettingStartedCard, useGettingStartedShowing } from '@/features/dashboard/GettingStartedCard'
 import { ConnectFacebookCard } from '@/features/facebook/ConnectFacebookCard'
@@ -147,7 +148,7 @@ function StudioCommandCenter() {
     access.hasModule('billing') && (
       <Tile
         key="money"
-        icon={Receipt}
+        icon={ReceiptIndianRupee}
         value={money ? inr(money.amount) : '–'}
         label="To collect"
         hint={money?.line}
@@ -248,6 +249,9 @@ function StudioCommandCenter() {
           {tiles}
         </div>
       )}
+      <PanelBoundary label="This month's money">
+        <MoneyThisMonth />
+      </PanelBoundary>
 
       <div className="mt-4 grid items-start gap-4 lg:grid-cols-[1.6fr_1fr]">
         {access.hasModule('projects') && (

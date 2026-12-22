@@ -25,6 +25,11 @@ export function moneyFilterQuery(f: MoneyFilterValue): string {
   return s ? `&${s}` : ''
 }
 
+/** What the Filter holds, in words, for the Excel file's first sheet. */
+export function moneyFilterWords(f: MoneyFilterValue): string | null {
+  return [f.client && 'One client', f.events.join(', '), f.sources.length ? `Leads from ${f.sources.join(', ')}` : ''].filter(Boolean).join(' · ') || null
+}
+
 const EVENT_NAMES = EVENT_TYPE_DEFAULTS.map((e) => e.value)
 
 /** Money → Overview's Filter: one client, event types, lead sources. */

@@ -17,8 +17,9 @@ import { useINR } from '@/shared/money/MoneyMask'
 import { screenINR } from '@/shared/money/hide'
 import { usePeriod } from '@/features/financials/use-period'
 import { PeriodSwitch } from '@/features/financials/PeriodSwitch'
-import { MoneyFilterBar, NO_MONEY_FILTER, moneyFilterCount, moneyFilterQuery, type MoneyFilterValue } from '@/features/billing/MoneyFilter'
+import { MoneyFilterBar, NO_MONEY_FILTER, moneyFilterCount, moneyFilterQuery, moneyFilterWords, type MoneyFilterValue } from '@/features/billing/MoneyFilter'
 import { MoneyOwedDialog } from '@/features/billing/MoneyOwedDialog'
+import { MoneyDownload } from '@/features/billing/MoneyDownload'
 import { Change, MoneyInsightCards, useMoneyInsights } from '@/features/billing/MoneyInsights'
 
 export function MoneyOverviewPage() {
@@ -103,6 +104,7 @@ function Overview() {
             <Button size="sm" variant={on ? 'default' : 'outline'} onClick={() => setFilterOpen((v) => !v)} aria-expanded={filterOpen}>
               <Filter /> Filter{on ? ` · ${on}` : ''}
             </Button>
+            <MoneyDownload data={q.isPlaceholderData ? undefined : q.data} label={period.label} query={query} filter={moneyFilterWords(filter)} />
           </>
         }
       />
