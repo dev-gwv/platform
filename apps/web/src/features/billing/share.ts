@@ -70,3 +70,25 @@ export async function emailInvoice(inv: InvoiceForShare, reminder = false): Prom
     : `Invoice ${inv.invoice_number} — ${formatINR(inv.total)}`
   window.location.href = buildMailtoUrl(inv.client_email ?? null, subject, invoiceMessage(inv, link, reminder))
 }
+
+/** What a reminder for a project's money with no invoice yet needs. */
+interface ProjectDueForShare {
+  client_name: string | null
+  client_phone: string | null
+  project_name: string | null
+  amount: number
+}
+
+/** The reminder for what a project still owes past its invoices (Money → Overview, phase 2). */
+export function projectDueMessage(p: ProjectDueForShare): string {
+  const hi = `Hi ${p.client_name?.split(' ')[0] || 'there'},`
+  const what = p.project_name ? ` for ${p.project_name}` : ''
+  return `${hi} a gentle reminder that ${formatINR(p.amount)} is still due${what}.\nPlease let us know when we can expect it. Thank you!`
+}
+
+/** Open WhatsApp with that reminder ready. */
+export function whatsappProjectDue(p: ProjectDueForShare): void {
+  const url = buildWhatsAppUrl(p.client_phone, projectDueMessage(p))
+  const tab = window.open(url, '_blank')
+  if (!tab) window.location.href = url
+}

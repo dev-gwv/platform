@@ -605,5 +605,63 @@ export const moneyOverview = z.object({
   /** The financial year (April to March) the period ends in, month by month. */
   months: z.array(z.object({ month: z.string(), invoiced: money, received: money, spent: money })),
   fy_label: z.string(),
+  /**
+   * A filter is on (phase 2): every figure is for the matching projects only,
+   * and money out leaves out salaries and overheads, which belong to the whole studio.
+   */
+  filtered: z.boolean().default(false),
 })
 export type MoneyOverview = z.infer<typeof moneyOverview>
+
+/** Money → Overview's filters (phase 2). Empty means everything. */
+export const moneyOverviewFilters = z.object({
+  clients: z.array(uuid).default([]),
+  events: z.array(z.string().trim().min(1).max(80)).default([]),
+  sources: z.array(z.string().trim().min(1).max(80)).default([]),
+  /** A project with GST: a live invoice with tax on it, or a paid payment marked GST. */
+  gst: z.enum(['with', 'without']).nullable().default(null),
+})
+export type MoneyOverviewFilters = z.infer<typeof moneyOverviewFilters>
+
+/** What a figure on the overview is made of, when it is tapped. */
+export const moneyOverviewListKind = z.enum(['booked', 'invoiced', 'received', 'owed'])
+export type MoneyOverviewListKind = z.infer<typeof moneyOverviewListKind>
+
+/** One line behind a figure: a project, an invoice or a payment. */
+export const moneyOverviewListRow = z.object({
+  kind: z.enum(['project', 'invoice', 'payment']),
+  id: uuid,
+  /** The project's name, the invoice's number, or what the payment was for. */
+  title: z.string(),
+  project_id: uuid.nullable(),
+  project_name: z.string().nullable(),
+  client_name: z.string().nullable(),
+  client_phone: z.string().nullable(),
+  client_email: z.string().nullable(),
+  /** The day that put it in the period: signed, invoiced, paid -- or due, for money owed. */
+  date: isoDate.nullable(),
+  /** The figure it adds: the value, the invoice total, the payment, or what is still owed. */
+  amount: money,
+  /** An invoice: its total and what is left on it. */
+  invoice_total: money.nullable(),
+  invoice_number: z.string().nullable(),
+  /** Money owed: how many days late (0 when not due yet), and its group. */
+  late_days: z.number().int().nullable(),
+  age: moneyOverviewAge.nullable(),
+})
+export type MoneyOverviewListRow = z.infer<typeof moneyOverviewListRow>
+
+export const moneyOverviewList = z.object({
+  kind: moneyOverviewListKind,
+  /** Everything that matched; rows are the first few hundred. */
+  count: z.number().int(),
+  amount: money,
+  rows: z.array(moneyOverviewListRow),
+})
+export type MoneyOverviewList = z.infer<typeof moneyOverviewList>
+
+/** The clients the Client filter offers: those with a live project, busiest first. */
+export const moneyOverviewClients = z.array(
+  z.object({ id: uuid, name: z.string(), projects: z.number().int() }),
+)
+export type MoneyOverviewClients = z.infer<typeof moneyOverviewClients>

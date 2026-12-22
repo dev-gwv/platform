@@ -5,6 +5,7 @@ import { requireModule } from '../../middleware/permissions'
 import { invoiceRoutes } from './routes-invoices'
 import { billingDueRoutes } from './routes-due'
 import { billingOverviewRoutes } from './routes-overview'
+import { billingOverviewListRoutes } from './routes-overview-list'
 import { invoiceActionRoutes } from './routes-invoice-actions'
 import { invoiceItemRoutes } from './routes-items'
 import { receivedPaymentRoutes } from './routes-payments'
@@ -17,6 +18,8 @@ export const billingRouter = new Hono<AppEnv>()
 
   // Money → Overview: the whole picture for a period.
   .route('/', billingOverviewRoutes)
+  // ...and what each figure is made of, with the Client filter's list.
+  .route('/', billingOverviewListRoutes)
 
   // GST states, and invoices: list, create, read, change, delete.
   .route('/', invoiceRoutes)

@@ -4753,6 +4753,56 @@ function extraMock(path: string, q: URLSearchParams, method: string, body?: unkn
 
   // ── money ──────────────────────────────────────────────────────────────
   if (method === 'GET' && path === '/billing/due') return dueFx()
+  // Money → Overview (phases 1-2): a filter halves the figures, so the page visibly answers it.
+  if (method === 'GET' && path === '/billing/money-overview') {
+    const k = q.getAll('client').length || q.getAll('event').length || q.getAll('source').length || q.getAll('gst').length ? 0.5 : 1
+    const m = (n: number) => Math.round(n * k)
+    const months = ['04', '05', '06', '07', '08', '09', '10', '11', '12', '01', '02', '03'].map((mm, i) => ({
+      month: `${i < 9 ? 2026 : 2027}-${mm}`,
+      invoiced: i < 9 ? m(180000 + i * 40000) : 0,
+      received: i < 9 ? m(150000 + i * 35000) : 0,
+      spent: i < 9 ? m(60000 + i * 9000) : 0,
+    }))
+    return {
+      from: q.get('from'), to: q.get('to'),
+      booked: { amount: m(650000), count: k === 1 ? 6 : 3 },
+      invoiced: { amount: m(531000), turnover: m(450000), gst: m(81000), count: k === 1 ? 5 : 2 },
+      received: { amount: m(320000), count: k === 1 ? 7 : 3 },
+      spent: { crew: m(84000), expenses: m(26000), salaries: k === 1 ? 90000 : 0, overheads: k === 1 ? 35000 : 0, total: m(110000) + (k === 1 ? 125000 : 0) },
+      profit: m(320000) - m(110000) - (k === 1 ? 125000 : 0),
+      to_collect: {
+        total: m(415000), not_invoiced: m(120000),
+        ages: [
+          { age: 'not_due', amount: m(140000), count: 2 }, { age: 'd1_15', amount: m(60000), count: 1 },
+          { age: 'd16_30', amount: m(45000), count: 1 }, { age: 'd31_45', amount: 0, count: 0 }, { age: 'd45_plus', amount: m(50000), count: 1 },
+        ],
+      },
+      months, fy_label: 'FY 2026-27', filtered: k !== 1,
+    }
+  }
+  if (method === 'GET' && path === '/billing/money-overview/clients') {
+    return [
+      { id: uid(0x9c1), name: 'Priya Mehta', projects: 3 }, { id: uid(0x9c2), name: 'Riya Kapoor', projects: 2 }, { id: uid(0x9c3), name: 'Aman Gupta', projects: 1 },
+    ]
+  }
+  if (method === 'GET' && path === '/billing/money-overview/list') {
+    const kind = q.get('kind') ?? 'owed'
+    const base = { project_id: uid(0x9d1), project_name: 'Mehta Wedding', client_name: 'Priya Mehta', client_phone: '9876500001', client_email: null, invoice_total: null, invoice_number: null, late_days: null, age: null }
+    const rows =
+      kind === 'owed'
+        ? [
+            { ...base, kind: 'invoice', id: uid(0x9e1), title: 'INV-2026-014', invoice_number: 'INV-2026-014', invoice_total: 118000, amount: 50000, date: '2026-10-28', late_days: 55, age: 'd45_plus' },
+            { ...base, kind: 'invoice', id: uid(0x9e2), title: 'INV-2026-019', project_name: 'Kapoor Engagement', client_name: 'Riya Kapoor', client_phone: null, invoice_number: 'INV-2026-019', invoice_total: 45000, amount: 45000, date: '2026-11-30', late_days: 22, age: 'd16_30' },
+            { ...base, kind: 'invoice', id: uid(0x9e3), title: 'INV-2026-022', invoice_number: 'INV-2026-022', invoice_total: 140000, amount: 140000, date: '2027-01-05', late_days: 0, age: 'not_due' },
+            { ...base, kind: 'project', id: uid(0x9d2), project_id: uid(0x9d2), title: 'Gupta Reception', project_name: 'Gupta Reception', client_name: 'Aman Gupta', amount: 120000, date: null },
+          ]
+        : kind === 'received'
+          ? [{ ...base, kind: 'payment', id: uid(0x9f1), title: 'Advance', amount: 100000, date: '2026-12-02' }, { ...base, kind: 'payment', id: uid(0x9f2), title: 'Second part', amount: 70000, date: '2026-12-15' }]
+          : kind === 'invoiced'
+            ? [{ ...base, kind: 'invoice', id: uid(0x9e1), title: 'INV-2026-014', invoice_number: 'INV-2026-014', invoice_total: 118000, amount: 118000, date: '2026-12-01' }]
+            : [{ ...base, kind: 'project', id: uid(0x9d1), title: 'Mehta Wedding', amount: 350000, date: '2026-12-04' }, { ...base, kind: 'project', id: uid(0x9d2), project_id: uid(0x9d2), title: 'Gupta Reception', project_name: 'Gupta Reception', client_name: 'Aman Gupta', amount: 300000, date: '2026-12-11' }]
+    return { kind, count: rows.length, amount: rows.reduce((n, r) => n + r.amount, 0), rows }
+  }
   if (method === 'GET' && path === '/billing/payments') {
     const rows = atStage(paymentsFx, 'full')
     const paid = rows.filter((p) => p.status === 'paid')

@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowDownRight, ArrowUpRight, FileText, HandCoins, IndianRupee, Wallet } from 'lucide-react'
-import { moneyOverview, type MoneyOverview, type MoneyOverviewAge } from '@ipc/contracts'
+import { ArrowDownRight, ArrowUpRight, FileText, Filter, HandCoins, IndianRupee, Wallet } from 'lucide-react'
+import { moneyOverview, type MoneyOverview, type MoneyOverviewAge, type MoneyOverviewFilters } from '@ipc/contracts'
 import { AuthedPage } from '@/shared/layout/AuthedPage'
 import { PageHeader } from '@/shared/layout/page-header'
 import { Card, CardContent } from '@/shared/ui/card'
@@ -16,6 +16,10 @@ import { useINR } from '@/shared/money/MoneyMask'
 import { screenINR } from '@/shared/money/hide'
 import { usePeriod } from '@/features/financials/use-period'
 import { PeriodSwitch } from '@/features/financials/PeriodSwitch'
+import { OverviewFilterBar, useOverviewFilters } from '@/features/financials/OverviewFilters'
+import { OverviewListSheet, type OverviewListTarget } from '@/features/financials/OverviewList'
+import { filterQuery } from '@/features/financials/overview-filters'
+import { Button } from '@/shared/ui/button'
 
 export function MoneyOverviewPage() {
   return (
@@ -25,11 +29,11 @@ export function MoneyOverviewPage() {
   )
 }
 
-function useMoneyOverview(from: string, to: string) {
+function useMoneyOverview(from: string, to: string, f: MoneyOverviewFilters) {
   const { session } = useAuth()
   return useQuery({
-    queryKey: ['billing', 'money-overview', from, to],
-    queryFn: () => callApi(`/billing/money-overview?from=${from}&to=${to}`, { responseSchema: moneyOverview }),
+    queryKey: ['billing', 'money-overview', from, to, f],
+    queryFn: () => callApi(`/billing/money-overview?from=${from}&to=${to}${filterQuery(f)}`, { responseSchema: moneyOverview }),
     enabled: !!session && !!from && !!to,
     staleTime: 30_000,
   })
@@ -78,10 +82,23 @@ export function bookedVsInvoiced(booked: number, invoiced: number, gst: number, 
  */
 function Overview() {
   const period = usePeriod()
-  const q = useMoneyOverview(period.from, period.to)
+  const filters = useOverviewFilters()
+  const q = useMoneyOverview(period.from, period.to, filters.value)
+  const [target, setTarget] = useState<OverviewListTarget | null>(null)
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title="Money" actions={<PeriodSwitch p={period} />} />
+      <PageHeader
+        title="Money"
+        actions={
+          <>
+            <Button variant={filters.count > 0 ? 'secondary' : 'outline'} onClick={filters.toggle} aria-pressed={filters.open}>
+              <Filter /> Filter{filters.count > 0 ? ` · ${filters.count}` : ''}
+            </Button>
+            <PeriodSwitch p={period} />
+          </>
+        }
+      />
+      {filters.open && <OverviewFilterBar value={filters.value} onChange={filters.set} onClear={filters.clear} />}
       {q.isLoading ? (
         <>
           <SkeletonTiles count={4} />
@@ -90,13 +107,24 @@ function Overview() {
       ) : q.isError || !q.data ? (
         <ErrorState onRetry={() => void q.refetch()} />
       ) : (
-        <Body data={q.data} label={period.label} onMonth={(from, to) => period.set('custom', { from, to })} />
+        <Body data={q.data} label={period.label} onMonth={(from, to) => period.set('custom', { from, to })} onOpen={setTarget} />
       )}
+      <OverviewListSheet target={target} onClose={() => setTarget(null)} from={period.from} to={period.to} filters={filters.value} />
     </div>
   )
 }
 
-function Body({ data, label, onMonth }: { data: MoneyOverview; label: string; onMonth: (from: string, to: string) => void }) {
+function Body({
+  data,
+  label,
+  onMonth,
+  onOpen,
+}: {
+  data: MoneyOverview
+  label: string
+  onMonth: (from: string, to: string) => void
+  onOpen: (t: OverviewListTarget) => void
+}) {
   const inr = useINR()
   const gap = bookedVsInvoiced(data.booked.amount, data.invoiced.amount, data.invoiced.gst, screenINR)
   const margin = data.received.amount > 0 ? Math.round((data.profit / data.received.amount) * 100) : null
@@ -105,16 +133,38 @@ function Body({ data, label, onMonth }: { data: MoneyOverview; label: string; on
       <section className="flex flex-col gap-2">
         <h2 className="text-sm font-semibold text-muted-foreground">Money in · {label}</h2>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <Tile icon={HandCoins} tone="violet" title="Booked" value={inr(data.booked.amount)} line={`${data.booked.count} ${data.booked.count === 1 ? 'project' : 'projects'} signed`} />
+          <Tile
+            icon={HandCoins}
+            tone="violet"
+            title="Booked"
+            value={inr(data.booked.amount)}
+            line={`${data.booked.count} ${data.booked.count === 1 ? 'project' : 'projects'} signed`}
+            onClick={() => onOpen({ kind: 'booked', title: `Booked · ${label}` })}
+          />
           <Tile
             icon={FileText}
             tone="blue"
             title="Invoiced (sales)"
             value={inr(data.invoiced.amount)}
             line={`${inr(data.invoiced.turnover)} turnover without GST · ${inr(data.invoiced.gst)} GST`}
+            onClick={() => onOpen({ kind: 'invoiced', title: `Invoiced · ${label}` })}
           />
-          <Tile icon={IndianRupee} tone="green" title="Received" value={inr(data.received.amount)} line={`${data.received.count} ${data.received.count === 1 ? 'payment' : 'payments'}, only money actually paid`} />
-          <Tile icon={Wallet} tone="amber" title="To collect (today)" value={inr(data.to_collect.total)} line="What clients still owe, on every project" to="/billing/payments" />
+          <Tile
+            icon={IndianRupee}
+            tone="green"
+            title="Received"
+            value={inr(data.received.amount)}
+            line={`${data.received.count} ${data.received.count === 1 ? 'payment' : 'payments'}, only money actually paid`}
+            onClick={() => onOpen({ kind: 'received', title: `Received · ${label}` })}
+          />
+          <Tile
+            icon={Wallet}
+            tone="amber"
+            title="To collect (today)"
+            value={inr(data.to_collect.total)}
+            line={data.filtered ? 'What these clients still owe' : 'What clients still owe, on every project'}
+            onClick={() => onOpen({ kind: 'owed', title: 'To collect today' })}
+          />
         </div>
         {gap && (
           <p className="text-sm text-muted-foreground">
@@ -141,6 +191,9 @@ function Body({ data, label, onMonth }: { data: MoneyOverview; label: string; on
               <Part label="Salaries" value={inr(data.spent.salaries)} />
               <Part label="Fixed overheads" value={inr(data.spent.overheads)} />
             </ul>
+            {data.filtered && (
+              <p className="text-xs text-muted-foreground">With a filter on, salaries and overheads are left out: they are the whole studio&apos;s.</p>
+            )}
           </CardContent>
         </Card>
         <Card className={cn(data.profit >= 0 ? 'border-tone-green/40' : 'border-destructive/40')}>
@@ -165,7 +218,7 @@ function Body({ data, label, onMonth }: { data: MoneyOverview; label: string; on
         </Card>
       </section>
 
-      <Ages data={data} />
+      <Ages data={data} onOpen={onOpen} />
       <Months data={data} onMonth={onMonth} />
     </>
   )
@@ -177,14 +230,15 @@ function Tile({
   title,
   value,
   line,
-  to,
+  onClick,
 }: {
   icon: typeof Wallet
   tone: 'violet' | 'blue' | 'green' | 'amber'
   title: string
   value: string
   line: string
-  to?: '/billing/payments'
+  /** Tap to see what the figure is made of. */
+  onClick: () => void
 }) {
   const body = (
     <CardContent className="flex items-start gap-3 p-4">
@@ -196,12 +250,10 @@ function Tile({
       </div>
     </CardContent>
   )
-  return to ? (
-    <Link to={to} className="rounded-lg focus-visible:outline-2">
+  return (
+    <button type="button" onClick={onClick} className="rounded-lg text-left focus-visible:outline-2" aria-label={`${title}: ${value}. See what it is made of`}>
       <Card className="h-full transition-colors hover:border-primary/40">{body}</Card>
-    </Link>
-  ) : (
-    <Card className="h-full">{body}</Card>
+    </button>
   )
 }
 
@@ -215,7 +267,7 @@ function Part({ label, value }: { label: string; value: string }) {
 }
 
 /** What clients owe today, by how late it is -- one bar, then each group. */
-function Ages({ data }: { data: MoneyOverview }) {
+function Ages({ data, onOpen }: { data: MoneyOverview; onOpen: (t: OverviewListTarget) => void }) {
   const inr = useINR()
   const t = data.to_collect
   const invoiced = t.ages.reduce((a, x) => a + x.amount, 0)
@@ -225,9 +277,9 @@ function Ages({ data }: { data: MoneyOverview }) {
       <CardContent className="flex flex-col gap-3 p-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <p className="text-sm font-semibold">What clients owe · {inr(t.total)}</p>
-          <Link to="/billing/payments" className="text-sm font-medium text-primary hover:underline">
+          <button type="button" onClick={() => onOpen({ kind: 'owed', title: 'What clients owe' })} className="text-sm font-medium text-primary hover:underline">
             See who and remind →
-          </Link>
+          </button>
         </div>
         <p className="text-sm text-muted-foreground">
           {t.total <= 0
@@ -245,7 +297,12 @@ function Ages({ data }: { data: MoneyOverview }) {
         )}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           {t.ages.map((a) => (
-            <div key={a.age} className="flex flex-col">
+            <button
+              key={a.age}
+              type="button"
+              onClick={() => onOpen({ kind: 'owed', age: a.age, title: `Owed · ${AGE_WORDS[a.age]}` })}
+              className="flex flex-col rounded-md p-1 text-left hover:bg-muted/60"
+            >
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <span className={cn('size-2 rounded-full', AGE_TONE[a.age])} aria-hidden />
                 {AGE_WORDS[a.age]}
@@ -254,16 +311,20 @@ function Ages({ data }: { data: MoneyOverview }) {
               <span className="text-xs text-muted-foreground">
                 {a.count} {a.count === 1 ? 'invoice' : 'invoices'}
               </span>
-            </div>
+            </button>
           ))}
-          <div className="flex flex-col">
+          <button
+            type="button"
+            onClick={() => onOpen({ kind: 'owed', age: 'none', title: 'Owed · No invoice yet' })}
+            className="flex flex-col rounded-md p-1 text-left hover:bg-muted/60"
+          >
             <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <span className="size-2 rounded-full bg-muted-foreground/50" aria-hidden />
               No invoice yet
             </span>
             <span className="text-base font-semibold tabular-nums">{inr(t.not_invoiced)}</span>
             <span className="text-xs text-muted-foreground">on projects</span>
-          </div>
+          </button>
         </div>
       </CardContent>
     </Card>

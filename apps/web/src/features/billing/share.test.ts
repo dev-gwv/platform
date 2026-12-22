@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { invoiceMessage } from './share'
+import { invoiceMessage, projectDueMessage } from './share'
 
 const inv = {
   id: '00000000-0000-4000-8000-000000000001',
@@ -24,5 +24,17 @@ describe('invoice messages', () => {
     const text = invoiceMessage({ ...inv, balance_due: 100000 }, 'L', false)
     expect(text).toContain('1,00,000')
     expect(text).not.toContain('still due')
+  })
+})
+
+describe('a reminder for work with no invoice yet', () => {
+  it('says what is due and for which project, by first name', () => {
+    const text = projectDueMessage({ client_name: 'Riya Sharma', client_phone: '9800000001', project_name: 'Riya & Aman Wedding', amount: 25000 })
+    expect(text).toContain('Hi Riya,')
+    expect(text).toContain('25,000 is still due for Riya & Aman Wedding.')
+  })
+
+  it('still reads well with no name or project', () => {
+    expect(projectDueMessage({ client_name: null, client_phone: null, project_name: null, amount: 5000 })).toMatch(/^Hi there, a gentle reminder that .*5,000 is still due\./)
   })
 })
