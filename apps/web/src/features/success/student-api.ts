@@ -56,12 +56,24 @@ export function setStudentToken(token: string | null): void {
 export const lastAppTitle = (): string => read(TITLE_KEY) || 'Success Tracker'
 export const rememberAppTitle = (title: string): void => write(TITLE_KEY, title)
 
-/** The batch's join code from `/success?j=`, remembered so the plain address still means that batch (0344). */
+/**
+ * The join code (`/success?j=`, 0344) of the batch this phone last signed in
+ * to, so the plain address still means that batch when the sign-in has run
+ * out. Kept only by a sign-in that worked (`keepSignIn`) and dropped on
+ * sign-out: a link that was merely opened leaves nothing behind.
+ */
 export const joinCode = (): string | null => read(JOIN_KEY)
 export const rememberJoinCode = (code: string | null): void => write(JOIN_KEY, code)
 /** The code this phone's sign-in was made with: the same link opened again goes straight in. */
 export const signedInWith = (): string | null => read(JOINED_KEY)
 export const setSignedInWith = (code: string | null): void => write(JOINED_KEY, code)
+
+/** A sign-in that worked: its token, and the join code it was made with (none at the plain address). */
+export function keepSignIn(token: string, code: string | null): void {
+  setStudentToken(token)
+  setSignedInWith(code)
+  rememberJoinCode(code)
+}
 
 // ── Calls ──────────────────────────────────────────────────────────────
 
@@ -77,6 +89,11 @@ const errorOf = (json: unknown, fallback: string): string =>
  * which looks like no network). So a request that could not be made is tried
  * once more without the header, and for the next two minutes the header is
  * left off: the app keeps working against the old API in the old words.
+ *
+ * A request that simply dropped (a change of network) looks the same, and
+ * the API is then the new one. So without the header the address says which
+ * client this is (`plainPath`): an old API ignores that, and the new one
+ * still answers in the new words.
  */
 const PLAIN_KEY = 'success-plain-until'
 let plainUntil = (() => {
@@ -97,6 +114,9 @@ const wentPlain = (): void => {
   }
 }
 
+/** The same request with the client said in its address, where a header cannot be sent. */
+export const plainPath = (path: string): string => `${path}${path.includes('?') ? '&' : '?'}client=${CLIENT['X-Success-Client']}`
+
 async function studentCall<T extends z.ZodTypeAny>(
   path: string,
   schema: T,
@@ -104,7 +124,7 @@ async function studentCall<T extends z.ZodTypeAny>(
 ): Promise<z.infer<T>> {
   const token = init.anonymous ? null : currentToken()
   const ask = (client: boolean) =>
-    fetch(`${config.apiBaseUrl}/public/success${path}`, {
+    fetch(`${config.apiBaseUrl}/public/success${client ? path : plainPath(path)}`, {
       method: init.method ?? 'GET',
       headers: {
         ...(client ? CLIENT : {}),
@@ -150,9 +170,9 @@ export const studentSignIn = (v: SignInInput) =>
 /**
  * A sign-in with the remembered join code. A code the server answers "nobody"
  * to (404) is forgotten and the sign-in tried once without it: a number that
- * is in another batch still gets in. `keep`: the person opened a link to a
- * real batch just now -- that is about that batch, so there is no second try
- * (it would sign them in, or join them, somewhere they did not ask for).
+ * is in another batch still gets in. `keep`: the person opened a link just
+ * now -- that is about its batch, so there is no second try (it would sign
+ * them in, or join them, somewhere they did not ask for).
  */
 export async function signInWithCode<R>(send: (join: string | null) => Promise<R>, join: string | null, forget: () => void, keep = false): Promise<R> {
   try {
@@ -181,6 +201,8 @@ export async function studentSignOut(): Promise<void> {
   await studentCall('/sign-out', z.object({ ok: z.boolean() }), { method: 'POST' }).catch(() => undefined)
   setStudentToken(null)
   setSignedInWith(null)
+  // Signing out is "someone else may use this phone": the plain address means no batch again.
+  rememberJoinCode(null)
 }
 
 /** Keyed under 'session' so the device's query cache never keeps a student's data. */

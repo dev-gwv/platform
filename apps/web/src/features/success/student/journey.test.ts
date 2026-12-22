@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { countingMission, figuresOf, journeyOf, monthlyGroups, sendQueue, serverIsOld, tileOf } from './journey'
-import { certificate, graduation, ist, istMs, mission, state, sub, work } from './test-state'
+import { certificateName, countingMission, figuresOf, isRealName, journeyOf, leftOf, meCertificateLine, monthlyGroups, ownName, sendQueue, sentLine, serverIsOld, tileOf } from './journey'
+import { certificate, graduation, ist, istMs, mission, state, sub, toDo, work } from './test-state'
 
 const NOW = istMs('2026-12-22', '18:00')
 
@@ -23,6 +23,111 @@ describe('the journey card', () => {
     // Everything met, the certificate minutes away: still a sentence that says what happens next.
     expect(of(null)).toMatchObject({ kind: 'waiting', headline: 'All sent', ring: { pct: 100 } })
     expect(of(null).line).toMatch(/being made/)
+  })
+
+  it('once the last live class is over, waits for its attendance, not for a class', () => {
+    const all = { done: 12, left: 0, pct: 100, blocked: 'course' as const, attendance: { came: 9, of: 11, need: 9 } }
+    const counting = state({ graduation: graduation({ ...all, counting: true }) })
+    expect(journeyOf(counting)).toMatchObject({
+      kind: 'waiting',
+      ring: { pct: 100 },
+      headline: null,
+      line: "All sent. Your certificate comes once the last class's attendance is counted.",
+      coach: null,
+    })
+    expect(meCertificateLine(counting)).toBe("All sent. Your certificate comes once the last class's attendance is counted.")
+    expect(sentLine(counting, 'x')).toBe("12 of 12. All sent. Your certificate comes once the last class's attendance is counted.")
+    // A class still to come (the server does not say "counting"): the old sentence stands, attendance asked or not.
+    expect(journeyOf(state({ graduation: graduation(all) })).line).toBe('All sent so far. Your certificate comes after the last live class.')
+  })
+
+  it('where an assignment counts once it has passed: all sent and waiting is "being checked", never work to do', () => {
+    // Three assignments, all sent; one has passed and two wait. The server says so with `checking` and nothing missing.
+    const waits = state({ graduation: graduation({ total: 3, needed: 3, done: 1, left: 2, pct: 33, missing: [], blocked: 'checking' }) })
+    expect(journeyOf(waits)).toEqual({
+      kind: 'waiting',
+      // The ring stays where it truly is: "1 of 3" is not drawn inside a full circle.
+      ring: { pct: 33, done: 1, needed: 3 },
+      headline: null,
+      line: 'All sent. 2 assignments are being checked.',
+      coach: null,
+    })
+    const none = state({ graduation: graduation({ total: 3, needed: 3, done: 0, left: 3, pct: 0, missing: [], blocked: 'checking' }) })
+    expect(journeyOf(none)).toMatchObject({ kind: 'waiting', ring: { pct: 0, done: 0, needed: 3 }, line: 'All sent. 3 assignments are being checked.' })
+    expect(journeyOf(state({ graduation: graduation({ total: 3, needed: 3, done: 2, left: 1, pct: 66, blocked: 'checking' }) })).line).toBe('All sent. 1 assignment is being checked.')
+    // Something still to send is still "to graduate".
+    const toSend = state({ graduation: graduation({ total: 3, needed: 3, done: 1, left: 2, pct: 33, blocked: null }) })
+    expect(journeyOf(toSend)).toMatchObject({ kind: 'going', headline: '2 assignments to graduate' })
+  })
+
+  it('where an assignment counts once it has passed: tells what is theirs to send from what is being checked', () => {
+    // Three assignments, none passed yet. One is sent and waits for its check; the server lists the other two as theirs.
+    const sent = work(1, { submission: sub('needs_review') })
+    const mixed = state({ graduation: graduation({ total: 3, needed: 3, done: 0, left: 3, pct: 0, missing: [toDo(2), toDo(3)] }) })
+    expect(leftOf(mixed.graduation)).toEqual({ toSend: 2, checked: 1 })
+    // Not "3 assignments to graduate": one of the three is done as far as the student can do it.
+    expect(journeyOf(mixed)).toMatchObject({ kind: 'going', ring: { pct: 0, done: 0, needed: 3 }, headline: '2 to send · 1 being checked', line: null })
+    expect(meCertificateLine(mixed)).toBe('2 to send · 1 being checked')
+    // Under "Sent", right after that send: never "0 of 3 · 3 to go".
+    expect(sentLine(mixed, sent.id)).toBe('2 to send · 1 being checked')
+    // One passed, one waiting, one to send.
+    const one = state({ graduation: graduation({ total: 3, needed: 3, done: 1, left: 2, pct: 33, missing: [toDo(3)] }) })
+    expect(journeyOf(one).headline).toBe('1 to send · 1 being checked')
+    expect(sentLine(one, sent.id)).toBe('1 to send · 1 being checked')
+
+    // Where a send counts the moment it is sent, nothing in the count is ever "being checked".
+    expect(leftOf(state().graduation)).toEqual({ toSend: 5, checked: 0 })
+    expect(meCertificateLine(state())).toBe('5 to go')
+    expect(sentLine(state({ graduation: graduation({ done: 8, left: 4, pct: 66 }) }), sent.id)).toBe('8 of 12 · 4 to go')
+    // Three of four are asked and three wait for their check: the fourth may be missed, so nothing more is theirs to send.
+    const spare = state({ graduation: graduation({ total: 4, needed: 3, done: 0, left: 3, pct: 0, missing: [toDo(4)] }) })
+    expect(leftOf(spare.graduation)).toEqual({ toSend: 0, checked: 3 })
+    expect(journeyOf(spare)).toMatchObject({ kind: 'waiting', headline: null, line: 'All sent. 3 assignments are being checked.' })
+  })
+
+  it('says the Certificate row on Me in one short line', () => {
+    expect(meCertificateLine(state({ graduation: graduation({ done: 12, left: 0, pct: 100, certificate: certificate() }) }))).toBe('WPM-0042')
+    expect(meCertificateLine(state({ graduation: graduation({ done: 12, left: 0, pct: 100, blocked: 'coach' }) }))).toBe('You have sent everything. Your coach is confirming your certificate.')
+    expect(meCertificateLine(state({ graduation: graduation({ certificate: certificate({ revoked_at: ist('2026-12-22') }) }) }))).toBe('Your coach has taken back your certificate.')
+    expect(meCertificateLine(state({ graduation: graduation({ total: 0, done: 0, needed: 0, left: 0, pct: 0 }) }))).toBe('Your certificate is not ready yet.')
+  })
+
+  it('says the line under "Sent" from the same count', () => {
+    const a = work(9, { submission: sub('needs_review') })
+    const g = (over: Parameters<typeof graduation>[0]) => state({ graduation: graduation(over) })
+    expect(sentLine(g({ done: 8, left: 4, pct: 66 }), a.id)).toBe('8 of 12 · 4 to go')
+    // The last one, while its check runs.
+    expect(sentLine(g({ done: 12, left: 0, pct: 100, blocked: 'checking' }), a.id)).toBe('12 of 12. We are checking it. Your certificate comes right after.')
+    expect(sentLine(g({ done: 12, left: 0, pct: 100, blocked: 'course' }), a.id)).toBe('12 of 12. All sent so far. Your certificate comes after the last live class.')
+    // Counts once passed, everything sent: nothing is "to go".
+    expect(sentLine(g({ total: 3, needed: 3, done: 1, left: 2, pct: 33, blocked: 'checking' }), a.id)).toBe('All sent. 2 assignments are being checked.')
+    // The server still lists this one as theirs to do.
+    const listed = g({ missing: [{ assignment_id: a.id, title: a.title, mission_number: 9, state: 'redo', open: true }] })
+    expect(sentLine(listed, a.id)).toBe('It counts once it passes.')
+    // Nothing is counted on an old server, or in a batch with no assignment.
+    expect(sentLine(g({ rule: '', total: 0, done: 0, needed: 0, left: 0, pct: 0 }), a.id)).toBeNull()
+    expect(sentLine(g({ total: 0, done: 0, needed: 0, left: 0, pct: 0 }), a.id)).toBeNull()
+  })
+
+  it('never takes "Student 2210" for a person’s name', () => {
+    expect(isRealName('Priya Nair')).toBe(true)
+    expect(isRealName('प्रिया नायर')).toBe(true)
+    expect(isRealName('Student 2210')).toBe(false)
+    // What a sheet row without a name was called before the last four digits were added.
+    expect(isRealName('Student')).toBe(false)
+    expect(isRealName('')).toBe(false)
+    // A name the coach typed is the student's name, even one that could not be printed as it is.
+    expect(isRealName('Priya Nair 2')).toBe(true)
+    expect(ownName({ name: 'Priya Nair 2' })).toBe('Priya Nair 2')
+    expect(ownName({ name: 'Student 2210' })).toBeNull()
+    expect(ownName({ name: 'Student' })).toBeNull()
+    expect(certificateName(state({ graduation: graduation({ certificate: certificate() }) }))).toBe('Priya Nair')
+    expect(certificateName(state({ graduation: graduation({ certificate: certificate({ name: 'Student 2210' }) }) }))).toBe('')
+    // Nor is anything drawn that the certificate's own page will ask them to replace first.
+    for (const name of ['Student', 'Priya Nair 2']) expect(certificateName(state({ graduation: graduation({ certificate: certificate({ name }) }) }))).toBe('')
+    // No certificate yet: their own name, when it is one.
+    expect(certificateName(state())).toBe('Priya Nair')
+    expect(certificateName(state({ me: { ...state().me, name: 'Student 2210', first_name: 'Student' } }))).toBe('')
   })
 
   it('graduates only with a certificate, and says taken back plainly', () => {

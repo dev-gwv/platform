@@ -5,6 +5,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { successSettings } from '../../packages/domain/src/success'
 import { CERT_CODE_ALPHABET, certificateNumber, normalCertCode } from '../../packages/domain/src/success-graduation'
+import { isPlaceholderName, placeholderName } from '../../packages/domain/src/success-roster'
 
 /**
  * Success Tracker v2 (0344): certificates given once and kept, a send's files
@@ -356,6 +357,22 @@ describe('0344 on the rows that were there before it', () => {
     await db.exec(`update st_missions set attendance_source = null where id = '${M73}'`)
   })
 
+  it('lets a row that stands for two devices keep each of them, and nothing that is not a list of them', async () => {
+    const zara = `member_id = '${ZARA}'`
+    expect((await one<{ p: unknown }>(`select parts as p from st_attendance where ${zara}`)).p).toBeNull()
+    const two = JSON.stringify([
+      { zoom_name: 'Zara', zoom_email: null, zoom_phone: null, joined_at: null, left_at: null, minutes: 90, stayed_to_end: false },
+      { zoom_name: 'iPhone', zoom_email: null, zoom_phone: null, joined_at: null, left_at: null, minutes: 20, stayed_to_end: false },
+    ])
+    await db.query(`update st_attendance set parts = $1::jsonb where ${zara}`, [two])
+    expect((await one<{ n: number }>(`select jsonb_array_length(parts) as n from st_attendance where ${zara}`)).n).toBe(2)
+    // One name alone is a plain row; anything but a list is refused.
+    for (const bad of ['[{"zoom_name": "Zara"}]', '{"zoom_name": "Zara"}', '"Zara"']) {
+      await expect(db.query(`update st_attendance set parts = $1::jsonb where ${zara}`, [bad]), bad).rejects.toThrow(/st_attendance_parts_check/)
+    }
+    await db.exec(`update st_attendance set parts = null where ${zara}`)
+  })
+
   it('runs a second time and changes nothing', async () => {
     // What people did after the release has to survive it.
     const N9 = id('a9')
@@ -381,7 +398,7 @@ describe('0344 on the rows that were there before it', () => {
     // One of each: an old signature left beside the new one makes every call ambiguous.
     const fns = await rows<{ proname: string; args: string }>(
       `select proname, pg_get_function_identity_arguments(oid) as args from pg_proc
-        where proname in ('st_sign_in', 'st_open_batches', 'st_join_info', 'st_issue_certificate', 'st_purge_files', 'st_code', 'st_keep_files_days')
+        where proname in ('st_sign_in', 'st_open_batches', 'st_join_info', 'st_issue_certificate', 'st_purge_files', 'st_code', 'st_keep_files_days', 'st_session_member')
         order by 1`,
     )
     expect(fns).toEqual([
@@ -391,6 +408,7 @@ describe('0344 on the rows that were there before it', () => {
       { proname: 'st_keep_files_days', args: 'p_settings jsonb' },
       { proname: 'st_open_batches', args: 'p_phone text, p_join text' },
       { proname: 'st_purge_files', args: 'p_limit integer' },
+      { proname: 'st_session_member', args: 'p_token_hash text' },
       { proname: 'st_sign_in', args: 'p_phone text, p_batch uuid, p_token_hash text, p_name text, p_join text' },
     ])
     const once = await one<{ policies: number; triggers: number; checks: number }>(
@@ -1062,6 +1080,8 @@ type SignIn = {
   program_name?: string
   joined?: boolean
   unknown?: boolean
+  known?: boolean
+  named?: boolean
   by_link?: boolean
   batches?: { batch_id: string; batch_name: string; program_name: string }[]
 }
@@ -1373,6 +1393,98 @@ describe('0344: who may sign in, and where a join link leads', () => {
     expect((await one<{ name: string }>(`select name from st_members where id = $1`, [r.member_id])).name).toBe('Neha Rao')
   })
 
+  it('knows the name a list writes for a student who has none, as the API and the screens know it', async () => {
+    const names = [
+      placeholderName('9876512210'),
+      'Student 2210',
+      'Student',
+      'STUDENT',
+      'student 0007',
+      'Student 221',
+      'Student 22100',
+      'Student  2210',
+      ' Student',
+      'Student Kumar',
+      'A Student',
+      'Priya Nair',
+      'Priya 2210',
+      '',
+    ]
+    for (const name of names) {
+      const inDb = (await one<{ p: boolean }>(`select st_placeholder_name($1) as p`, [name])).p
+      expect([name, inDb]).toEqual([name, isPlaceholderName(name)])
+    }
+    expect(names.filter(isPlaceholderName)).toEqual(['Student 2210', 'Student 2210', 'Student', 'STUDENT', 'student 0007'])
+    expect((await one<{ p: boolean }>(`select st_placeholder_name(null) as p`)).p).toBe(false)
+    // The studio's own list writes use it too; the browser key has no use for it.
+    expect((await as<{ p: boolean }>('authenticated', UA, `select st_placeholder_name('Student') as p`))[0]!.p).toBe(true)
+    await expect(as('anon', null, `select st_placeholder_name('Student')`)).rejects.toThrow(/permission denied/)
+  })
+
+  it('asks a student the list brought in without a name for it, once, and lets them in with it', async () => {
+    // Closed batches: only numbers already on a list get anywhere.
+    await open()
+    const nameOf = async (m: string) => (await one<{ name: string }>(`select name from st_members where id = $1`, [m])).name
+    const phone = '9876512210'
+    const m = await member(S7, { name: placeholderName(phone), phone })
+    expect(await nameOf(m.id)).toBe('Student 2210')
+
+    // A number the batch knows: asked for the name, never counted as an unknown number, and not let in yet.
+    const asked = await signIn(phone)
+    expect(asked).toEqual({
+      status: 'name',
+      batch_id: S7,
+      batch_name: 'Sign 7',
+      program_name: 'Wedding Photography Mastery',
+      unknown: false,
+      known: true,
+      by_link: false,
+      token: asked.token,
+    })
+    expect(await sessionOf(asked.token)).toBeNull()
+    expect((await one<{ seen: boolean }>(`select linked_at is not null as seen from st_members where id = $1`, [m.id])).seen).toBe(false)
+    expect(await signIn(phone, { join: code(S7) })).toMatchObject({ status: 'name', known: true, unknown: false, by_link: true })
+
+    // Their name is held to the rule a new student's is, and cannot be the stand-in again.
+    for (const bad of ['N', 'Neha2', 'neha@x.in', 'Student', 'student 2210', 'N'.repeat(61)]) {
+      await expect(signIn(phone, { name: bad }), bad).rejects.toThrow(/2 to 60/)
+    }
+    expect(await nameOf(m.id)).toBe('Student 2210')
+
+    const named = await signIn(phone, { name: '  Neha   Rao ' })
+    expect(named).toMatchObject({ status: 'ok', member_id: m.id, batch_id: S7, joined: false, named: true })
+    expect(await nameOf(m.id)).toBe('Neha Rao')
+    expect(await sessionOf(named.token)).toBe(m.id)
+    // Nobody new was made, and from now on they sign in as anyone does: a name sent again changes nothing.
+    expect(await membersOf(phone)).toEqual([S7])
+    expect(await signIn(phone)).toMatchObject({ status: 'ok', member_id: m.id, named: false })
+    expect(await signIn(phone, { name: 'Somebody Else' })).toMatchObject({ status: 'ok', member_id: m.id, named: false })
+    expect(await nameOf(m.id)).toBe('Neha Rao')
+  })
+
+  it('asks only where the name is the list’s stand-in, batch by batch', async () => {
+    await open()
+    // The bare "Student" a sheet row without a name was given before this release.
+    const old = await member(S7, { name: 'Student', phone: '9876512211' })
+    expect(await signIn('9876512211')).toMatchObject({ status: 'name', known: true, batch_id: S7 })
+    expect(await signIn('9876512211', { name: 'Om Puri' })).toMatchObject({ status: 'ok', member_id: old.id, named: true })
+    // A name the coach typed is a name, digits and all: nobody is asked to replace it.
+    const typed = await member(S7, { name: 'Priya 2', phone: '9876512212' })
+    expect(await signIn('9876512212')).toMatchObject({ status: 'ok', member_id: typed.id, named: false })
+    expect(await signIn('9876512212', { name: 'Priya Two' })).toMatchObject({ status: 'ok', named: false })
+    expect((await one<{ name: string }>(`select name from st_members where id = $1`, [typed.id])).name).toBe('Priya 2')
+
+    // In two batches, named in one: which batch first, then the name only for the batch that lacks it.
+    const both = '9876512213'
+    const in7 = await member(S7, { name: placeholderName(both), phone: both })
+    const in8 = await member(S8, { name: 'Tara Sen', phone: both })
+    expect((await signIn(both)).status).toBe('pick')
+    expect(await signIn(both, { batch: S8 })).toMatchObject({ status: 'ok', member_id: in8.id, named: false })
+    expect(await signIn(both, { batch: S7 })).toMatchObject({ status: 'name', known: true, batch_id: S7 })
+    expect(await signIn(both, { batch: S7, name: 'Tara Sen' })).toMatchObject({ status: 'ok', member_id: in7.id, named: true })
+    expect((await rows<{ name: string }>(`select name from st_members where phone_norm = $1 order by name`, [both])).map((r) => r.name)).toEqual(['Tara Sen', 'Tara Sen'])
+  })
+
   it('keeps a removed student out: no sign-in, no session, no joining that batch again', async () => {
     await open(S7, S8)
     const phone = '9876577777'
@@ -1393,6 +1505,33 @@ describe('0344: who may sign in, and where a join link leads', () => {
     // Brought back by the admin: in again.
     await db.query(`update st_members set archived_at = null where id = $1`, [first.member_id])
     expect(await signIn(phone, { join: code(S7) })).toMatchObject({ status: 'ok', member_id: first.member_id, joined: false })
+  })
+
+  it('shuts the app for phones already signed in when the batch goes back to Draft, and opens it again when it runs', async () => {
+    await open(S8)
+    const phone = '9876588888'
+    const dev = await signIn(phone, { join: code(S8), name: 'Dev Draft' })
+    expect(dev).toMatchObject({ status: 'ok', batch_id: S8 })
+    expect(await sessionOf(dev.token)).toBe(dev.member_id)
+    const used = async () => (await one<{ y: number }>(`select extract(year from last_used_at)::int as y from st_sessions where token_hash = $1`, [dev.token])).y
+    await db.query(`update st_sessions set last_used_at = '2020-01-01' where token_hash = $1`, [dev.token])
+
+    // The Settings screen says "students cannot open the app": so they cannot.
+    await db.exec(`update st_batches set status = 'draft' where id = '${S8}'`)
+    expect(await sessionOf(dev.token)).toBeNull()
+    expect(await used()).toBe(2020)
+    expect((await signIn(phone, { join: code(S8) })).status).toBe('none')
+    // Nothing was ended: the same sign-in works once the batch runs, and in a finished one (a graduate's certificate).
+    await db.exec(`update st_batches set status = 'finished' where id = '${S8}'`)
+    expect(await sessionOf(dev.token)).toBe(dev.member_id)
+    await db.exec(`update st_batches set status = 'archived' where id = '${S8}'`)
+    expect(await sessionOf(dev.token)).toBeNull()
+    await db.exec(`update st_batches set status = 'active' where id = '${S8}'`)
+    expect(await sessionOf(dev.token)).toBe(dev.member_id)
+    expect(await used()).toBeGreaterThan(2020)
+    // Still the server's alone.
+    await expect(as('authenticated', UA, `select st_session_member('${dev.token}')`)).rejects.toThrow(/permission denied/)
+    await expect(as('anon', null, `select st_session_member('${dev.token}')`)).rejects.toThrow(/permission denied/)
   })
 
   it('still answers a call made the old way, with four values', async () => {

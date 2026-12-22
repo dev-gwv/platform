@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Award, ChevronRight } from 'lucide-react'
 import { Sheet, SheetContent } from '@/shared/ui/sheet'
 import { pointRules } from './missions'
-import { Tile } from './ui'
+import { CLOSE_44, Tile } from './ui'
 import { W, num } from './words'
 
 /**
@@ -33,7 +33,7 @@ export function PointsRow({ lines }: { lines: string[] }) {
         <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
       </button>
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent title={W.points.title} className="sm:max-w-md">
+        <SheetContent title={W.points.title} className="sm:max-w-md" closeClassName={CLOSE_44}>
           <div className="flex-1 overflow-y-auto px-5 pb-8 pt-14">
             <div className="flex items-center gap-3">
               <Tile icon={Award} tone="blue" />

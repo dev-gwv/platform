@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -193,13 +194,22 @@ const student = <T = Record<string, unknown>>(token: string, path: string, metho
 
 let ipSeq = 0
 const freshIp = () => `198.51.100.${(ipSeq++ % 200) + 1}`
-async function signIn(phone: string, extra: Record<string, unknown> = {}, ip = freshIp()): Promise<Reply<{ status?: string; token?: string; batch_id?: string; batches?: unknown[] }>> {
+async function signIn(phone: string, extra: Record<string, unknown> = {}, ip = freshIp()): Promise<Reply<{ status?: string; token?: string; batch_id?: string; batches?: unknown[]; known?: boolean }>> {
   return call('/public/success/sign-in', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phone, ...extra }), ip })
 }
 async function tokenOf(phone: string): Promise<string> {
   const r = await signIn(phone)
   expect(r.body.status).toBe('ok')
   return r.body.token!
+}
+/** A phone that signed in before a name was asked on the way in: its session, stored as sign-in stores one. */
+async function signedInBefore(memberId: string): Promise<string> {
+  const token = randomUUID() + randomUUID()
+  await q(`insert into st_sessions (company_id, member_id, token_hash) select company_id, id, $2 from st_members where id = $1`, [
+    memberId,
+    createHash('sha256').update(token).digest('hex'),
+  ])
+  return token
 }
 
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46, 0x49, 0x46, 0, 1, 2, 3])
@@ -399,7 +409,8 @@ describe('signing in', () => {
     const ip = '203.0.113.10'
     const ask = await signIn('9123456780', {}, ip)
     expect(ask.body).toMatchObject({ status: 'name', batch_id: B7, batch_name: 'Batch 7' })
-    expect(Object.keys(ask.body).sort()).toEqual(['batch_id', 'batch_name', 'program_name', 'status'])
+    expect(Object.keys(ask.body).sort()).toEqual(['batch_id', 'batch_name', 'known', 'program_name', 'status'])
+    expect(ask.body.known).toBe(false)
     // Asking again is the same unknown number, not a second one.
     await signIn('9123456780', {}, ip)
     expect(recentMisses(ip, Date.now())).toBe(1)
@@ -419,6 +430,64 @@ describe('signing in', () => {
     expect((await q(`select 1 from st_members where phone_norm = '9123456780'`)).length).toBe(1)
   })
 
+  it('asks a student the list brought in without a name for it, counts nothing against the address, and looks for their Zoom name again', async () => {
+    const { recentMisses } = await import('./routes-student')
+    const ip = '203.0.113.40'
+    const onList = (phone: string, name: string) =>
+      q(`insert into st_members (company_id, batch_id, name, phone_norm, source, paid) values ($1, $2, $3, $4, 'sheet', true)`, [STUDIO, B7, name, phone])
+    await onList('9123402210', 'Student 2210')
+    const ask = await signIn('9123402210', {}, ip)
+    expect(ask.body).toEqual({ status: 'name', batch_id: B7, batch_name: 'Batch 7', program_name: 'Wedding Photography Mastery', known: true })
+    // A number the batch knows is never one of the address's unknown numbers.
+    expect(recentMisses(ip, Date.now())).toBe(0)
+    // The list's stand-in is not a name they can send back.
+    for (const bad of ['Student', 'Student 2210', 'Neha2']) {
+      const r = await signIn('9123402210', { name: bad }, ip)
+      expect([bad, r.status]).toEqual([bad, 422])
+      expect(r.body.error).toMatch(/your name/)
+    }
+    expect(box.relinked).toEqual([])
+    const named = await signIn('9123402210', { name: ' Neha\u200b  Rao ' }, ip)
+    expect(named.body.status).toBe('ok')
+    expect(await q(`select name, source, paid from st_members where phone_norm = '9123402210'`)).toEqual([{ name: 'Neha Rao', source: 'sheet', paid: true }])
+    // Last week's class may hold "Neha Rao" under Who is this?: looked at again by name too, as after the coach's own edit.
+    expect(box.relinked).toEqual([{ batch: B7, by: 'all' }])
+    expect(stStudentState.parse((await student(named.body.token!, '/me')).body).me).toMatchObject({ name: 'Neha Rao', first_name: 'Neha' })
+    // From then on: straight in, nothing asked and nothing looked at again; a name sent again is not taken.
+    box.relinked = []
+    expect((await signIn('9123402210', {}, ip)).body.status).toBe('ok')
+    expect((await signIn('9123402210', { name: 'Somebody Else' }, ip)).body.status).toBe('ok')
+    expect(box.relinked).toEqual([])
+    expect(await q(`select name from st_members where phone_norm = '9123402210'`)).toEqual([{ name: 'Neha Rao' }])
+    // A name with a digit that the coach typed is a name: its student is not asked.
+    await onList('9123402212', 'Priya 2')
+    expect((await signIn('9123402212', {}, ip)).body.status).toBe('ok')
+  })
+
+  it('lets a student on the list give their name at an address that has used its joins, and still makes nobody new there', async () => {
+    const { recordJoin, recentMisses } = await import('./routes-student')
+    const ip = '203.0.113.41'
+    await q(`insert into st_members (company_id, batch_id, name, phone_norm, source, paid) values ($1, $2, 'Student 2211', '9123402211', 'webhook', true)`, [STUDIO, B7])
+    for (let i = 0; i < 10; i++) recordJoin(ip, Date.now())
+    // A new number cannot join from here this hour; it is still one of the address's unknown numbers, and nobody is made.
+    const stranger = await signIn('9123402299', { name: 'New Person' }, ip)
+    expect(stranger.status).toBe(429)
+    expect(stranger.body.error).toMatch(/Too many tries/)
+    expect(await q(`select 1 from st_members where phone_norm = '9123402299'`)).toEqual([])
+    expect(recentMisses(ip, Date.now())).toBe(1)
+    // The student on the list is no join: they give their name and go in.
+    const named = await signIn('9123402211', { name: 'Om Puri' }, ip)
+    expect(named.body.status).toBe('ok')
+    expect(await q(`select name from st_members where phone_norm = '9123402211'`)).toEqual([{ name: 'Om Puri' }])
+    expect(recentMisses(ip, Date.now())).toBe(1)
+    // The same through a batch's link, at its own limit of sixty.
+    await q(`insert into st_members (company_id, batch_id, name, phone_norm, source, paid) values ($1, $2, 'Student 2213', '9123402213', 'sheet', true)`, [STUDIO, B8])
+    for (let i = 0; i < 50; i++) recordJoin(ip, Date.now())
+    expect((await signIn('9123402298', { name: 'New Person', join: 'JOINB888' }, ip)).status).toBe(429)
+    expect((await signIn('9123402213', { name: 'Tara Sen', join: 'JOINB888' }, ip)).body.status).toBe('ok')
+    expect(await q(`select name from st_members where phone_norm = '9123402213'`)).toEqual([{ name: 'Tara Sen' }])
+  })
+
   it('stops an address after eight unknown numbers an hour -- but a batch’s own link is not walking the number space', async () => {
     const ip = '203.0.113.11'
     for (let i = 0; i < 8; i++) expect((await signIn(`91234500${String(i).padStart(2, '0')}`, {}, ip)).body.status).toBe('name')
@@ -435,6 +504,28 @@ describe('signing in', () => {
     expect(stale.body).toMatchObject({ status: 'name', batch_id: B7 })
     const { recentMisses } = await import('./routes-student')
     expect(recentMisses('203.0.113.13', Date.now())).toBe(1)
+  })
+
+  it('lets a number already at the name step finish joining when its address is at the limit, and still takes no new number', async () => {
+    const { recentMisses } = await import('./routes-student')
+    const ip = '203.0.113.14'
+    const typed = Array.from({ length: 8 }, (_, i) => `91234800${String(i).padStart(2, '0')}`)
+    // A class on one Wi-Fi: eight new numbers, each asked its name.
+    for (const n of typed) expect((await signIn(n, {}, ip)).body.status).toBe('name')
+    expect(recentMisses(ip, Date.now())).toBe(8)
+    expect((await signIn('9123480099', {}, ip)).status).toBe(429)
+    // One of the eight asks again and then sends its name: it joins, and is no longer one of the address's unknown numbers.
+    expect((await signIn(typed[0]!, {}, ip)).body.status).toBe('name')
+    expect((await signIn(typed[0]!, { name: 'Asha Menon' }, ip)).body.status).toBe('ok')
+    expect(recentMisses(ip, Date.now())).toBe(7)
+    expect(await q(`select name, batch_id from st_members where phone_norm = $1`, [typed[0]])).toEqual([{ name: 'Asha Menon', batch_id: B7 }])
+    // That leaves room for one new number, and then the list is full again -- but the other seven can still finish.
+    expect((await signIn('9123480098', {}, ip)).body.status).toBe('name')
+    expect((await signIn('9123480097', {}, ip)).status).toBe(429)
+    // Not even a registered number is told so at a full address: that would say which numbers are students.
+    expect((await signIn('9876543210', {}, ip)).status).toBe(429)
+    expect((await signIn(typed[7]!, { name: 'Dev Menon' }, ip)).body.status).toBe('ok')
+    expect(recentMisses(ip, Date.now())).toBe(7)
   })
 
   it('a join link always means its batch: a member goes straight in, anyone else joins it', async () => {
@@ -754,7 +845,22 @@ describe('the coach’s queue', () => {
     await q(`update st_submissions set files_removed = 0, files_removed_at = null where id = $1`, [waiting.id])
     expect((await admin(`/submissions/${waiting.id}/recheck`, 'POST', undefined, 'other')).status).toBe(404)
     expect(seen).toHaveLength(0)
+    // The database counts today's checks and then cannot mark the send: nothing is asked of the AI, so none of
+    // the studio's checks for the day is used up, however often that happens.
+    await q(`create function st_test_no_write() returns trigger language plpgsql as $$ begin raise exception 'no space left' using errcode = '53100'; end $$`)
+    await q(`create trigger st_test_no_write before update on st_submissions for each row when (new.status = 'ai_checking') execute function st_test_no_write()`)
+    const usedToday = () => aiCounts.get(`c|${STUDIO}`)
+    const failed = await admin(`/submissions/${waiting.id}/recheck`, 'POST')
+    expect(failed.status).toBe(400)
+    expect(failed.body.error).toBe('We could not start the check.')
+    const afterOne = usedToday()
+    for (let i = 0; i < 3; i++) await admin(`/submissions/${waiting.id}/recheck`, 'POST')
+    expect(usedToday()).toBe(afterOne)
+    await q(`drop trigger st_test_no_write on st_submissions`)
+    await q(`drop function st_test_no_write()`)
+    expect(seen).toHaveLength(0)
     expect((await admin(`/submissions/${waiting.id}/recheck`, 'POST')).status).toBe(200)
+    expect(usedToday()).toBe(afterOne + 1)
     await until(async () => (await sub(ROHAN, a2))!.status === 'passed')
     expect(seen).toHaveLength(1)
   })
@@ -848,6 +954,18 @@ describe('certificates', () => {
     const renamed = stCertificateRow.parse((await admin(`/certificates/${id}`, 'PATCH', { name: 'Priya Shah Nair' })).body)
     expect(renamed).toMatchObject({ name: 'Priya Shah Nair', name_before: null })
     expect((await admin(`/certificates/${id}`, 'PATCH', {})).status).toBe(422)
+    // What the admin types is held to what may be printed, as the student's own correction is: said in a
+    // sentence, and nothing saved. (Saved, it read as "no name yet" on the phone, where the student could replace it.)
+    for (const bad of ['Priya Shah (Topper)', 'Priya Shah, Gold', 'Priya 2', 'Student 2210', 'Student', 'P', 'x'.repeat(61)]) {
+      const r = await admin(`/certificates/${id}`, 'PATCH', { name: bad })
+      expect([bad, r.status]).toEqual([bad, 422])
+      expect(r.body.error).toBe('Type the student’s own name, in letters only: no numbers, commas or brackets, and 60 letters at most.')
+    }
+    expect((await certOf(PRIYA))!.name).toBe('Priya Shah Nair')
+    expect(stStudentState.parse((await student(priya, '/me')).body).graduation.name_fix_left).toBe(false)
+    // Tidied as the student's is: what a paste brought along unseen is not held against the name.
+    expect(stCertificateRow.parse((await admin(`/certificates/${id}`, 'PATCH', { name: '\u202bDr.  Priya Shah-Nair\u202c' })).body).name).toBe('Dr. Priya Shah-Nair')
+    expect(stCertificateRow.parse((await admin(`/certificates/${id}`, 'PATCH', { name: 'Priya Shah Nair' })).body).name).toBe('Priya Shah Nair')
 
     const noWhy = await admin(`/certificates/${id}`, 'PATCH', { revoked: true })
     expect(noWhy.status).toBe(422)
@@ -878,6 +996,13 @@ describe('certificates', () => {
   it('can be given by hand to any student of the studio, whatever the rule says', async () => {
     // Neha joined by herself and has sent one of the two; the admin gives it anyway, with the name to print.
     const NEHA = (await q<{ id: string }>(`select id from st_members where phone_norm = '9123456780'`))[0]!.id
+    // The name to print is a name: nothing is given under one that is not.
+    for (const bad of ['Neha Rao (joined herself)', 'Student 6780', 'N']) {
+      const refused = await admin(`/members/${NEHA}/certificate`, 'POST', { name: bad })
+      expect([bad, refused.status]).toEqual([bad, 422])
+      expect(refused.body.error).toMatch(/in letters only/)
+    }
+    expect(await certOf(NEHA)).toBeUndefined()
     const made = await admin(`/members/${NEHA}/certificate`, 'POST', { name: '  Neha  R Rao ' })
     expect(made.status).toBe(201)
     expect(stCertificateRow.parse(made.body)).toMatchObject({ number: 'WPM-0003', name: 'Neha R Rao', member_id: NEHA })
@@ -982,5 +1107,143 @@ describe('certificates', () => {
     box.down = true
     expect(await afterChange(env, B7)).toBe(0)
     expect(await sweepGraduations(env)).toBe(0)
+  })
+})
+
+describe('the AI check, when a send was not stored or has been sent too often', () => {
+  const B11 = 'f3430000-0000-4000-8000-0000000000ac'
+  const ISHA = 'f3430000-0000-4000-8000-0000000000d1'
+  let isha = ''
+  let a1 = ''
+  const mine = () => aiCounts.get(`s|${ISHA}|${a1}`)
+
+  beforeAll(async () => {
+    // A batch in the middle of its course, its certificate never designed: nothing here can give one.
+    await q(`insert into st_batches (id, company_id, program_id, name, status, mission_count, certificate) values ($1, $2, $3, 'Batch 11', 'active', 2, '{}')`, [B11, STUDIO, PROGRAM])
+    await q(
+      `insert into st_missions (company_id, batch_id, number, title, live_at, duration_min, attendance_source) values
+         ($1, $2, 1, 'One', now() - interval '2 days', 120, 'csv'), ($1, $2, 2, 'Two', now() + interval '5 days', 120, null)`,
+      [STUDIO, B11],
+    )
+    await q(
+      `insert into st_members (id, company_id, batch_id, name, phone_norm, source, paid, created_at) values ($1, $2, $3, 'Isha Rao', '9000000051', 'sheet', true, now() - interval '30 days')`,
+      [ISHA, STUDIO, B11],
+    )
+    a1 = await assignmentOf(B11, 1)
+  })
+  beforeEach(async () => {
+    isha ||= await tokenOf('9000000051')
+  })
+
+  it('gives the check back when the studio’s space was full, so the link sent instead is still checked', async () => {
+    const { indiaMidnight } = await import('./limits')
+    const seen: unknown[] = []
+    aiCheckDeps.client = fakeAi({ verdict: 'needs_redo', score: 3, criteria: [], summary: 'Add your photos.' }, seen)
+    aiCheckDeps.fetch = async () => new Response('', { status: 200 })
+    const [answered] = await q<{ n: number }>(`select count(*)::int as n from st_submissions where company_id = $1 and ai_checked_at >= $2::timestamptz`, [STUDIO, indiaMidnight()])
+    await box.db!.exec(`
+      create function test_full() returns trigger language plpgsql as $$ begin raise exception 'Your Starter plan keeps 2.0 GB of uploads. Upgrade to add more.' using errcode = '54000'; end $$;
+      create trigger test_full before insert on files for each row execute function test_full();`)
+    const refused: number[] = []
+    for (let i = 0; i < 3; i++) refused.push((await send(isha, a1, { files: [file(JPEG, 'image/jpeg')] })).status)
+    await box.db!.exec(`drop trigger test_full on files; drop function test_full();`)
+    expect(refused).toEqual([409, 409, 409])
+    expect(await sub(ISHA, a1)).toBeUndefined()
+    // Nothing was sent, so nothing is counted: not one of her three, of the studio's day, or of her eight sends.
+    expect(mine()).toBe(0)
+    expect(aiCounts.get(`c|${STUDIO}`)).toBe(answered!.n)
+    expect(sendCounts.get(`${ISHA}|${a1}`)).toBe(0)
+    const link = await send(isha, a1, { links: ['https://drive.google.com/file/d/1abcDEF/view'] })
+    expect(link.body).toEqual({ ok: true, status: 'ai_checking' })
+    await until(async () => (await sub(ISHA, a1))!.status === 'needs_redo')
+    expect(seen).toHaveLength(1)
+    expect(mine()).toBe(1)
+  })
+
+  it('counts the same press of Send arriving twice as one check', async () => {
+    const seen: unknown[] = []
+    aiCheckDeps.client = fakeAi({ verdict: 'needs_redo', score: 3, criteria: [], summary: 'Add your photos.' }, seen)
+    const both = await Promise.all([1, 2].map(() => send(isha, a1, { note: 'Second try', send_id: UUID(60) })))
+    expect(both.map((r) => r.status).sort()).toEqual([200, 201])
+    await until(async () => (await sub(ISHA, a1))!.status === 'needs_redo')
+    expect((await sub(ISHA, a1))!.attempts).toBe(2)
+    // One earlier today and this one: two of the day's three, not all of them.
+    expect(mine()).toBe(2)
+    expect((await send(isha, a1, { note: 'Third try' })).body).toEqual({ ok: true, status: 'ai_checking' })
+    await until(async () => (await sub(ISHA, a1))!.status === 'needs_redo')
+    expect(seen).toHaveLength(2)
+  })
+
+  it('says an assignment sent more than five times is the coach’s for good -- not that today’s three checks are used', async () => {
+    const seen: unknown[] = []
+    aiCheckDeps.client = fakeAi({ verdict: 'passed', score: 8, criteria: [], summary: 'Lovely.' }, seen)
+    // Five sends so far, the first of them days ago: none of today's checks has been used.
+    await q(`update st_submissions set attempts = 5, first_submitted_at = now() - interval '3 days' where member_id = $1 and assignment_id = $2`, [ISHA, a1])
+    const sixth = await send(isha, a1, { note: 'Sixth try' })
+    expect(sixth.body).toEqual({ ok: true, status: 'needs_review' })
+    expect((await sub(ISHA, a1))!).toMatchObject({
+      status: 'needs_review',
+      attempts: 6,
+      ai_summary: COACH_WILL_CHECK,
+      ai_error: 'This one has been sent more than five times, so the AI no longer checks it. It waits for you.',
+    })
+    expect(seen).toHaveLength(0)
+    expect(mine()).toBe(0)
+  })
+})
+
+describe('a certificate printed with no name', () => {
+  it('takes the student’s own name without using up their one change, and gives it to their row too', async () => {
+    // A list row or a push with no name is stored as "Student 2210", and that is what the rule printed.
+    const id = await finished(B7, 'Student 2210', '9000002210', true)
+    expect(await afterChange(env, B7)).toBeGreaterThanOrEqual(1)
+    expect((await certOf(id))!).toMatchObject({ name: 'Student 2210', name_fixes: 0 })
+    // Their phone was signed in before a name was asked on the way in, so nobody has asked them yet.
+    const t = await signedInBefore(id)
+    for (const bad of ['Student 2210', 'Student', 'Rahul 🔥', 'Rahul Bose (Topper), Gold']) expect((await student(t, '/certificate/name', 'POST', { name: bad })).status).toBe(422)
+
+    const named = stCertificateDoc.parse((await student(t, '/certificate/name', 'POST', { name: ' rahul  bose ' })).body)
+    expect(named.certificate.name).toBe('Rahul Bose')
+    expect((await certOf(id))!).toMatchObject({ name: 'Rahul Bose', name_before: null, name_fixes: 0 })
+    expect(await q(`select name from st_members where id = $1`, [id])).toEqual([{ name: 'Rahul Bose' }])
+    const me = stStudentState.parse((await student(t, '/me')).body)
+    expect(me.me.first_name).toBe('Rahul')
+    expect(me.graduation.name_fix_left).toBe(true)
+    // The coach is not told of a "change": there was no name to change.
+    const row = stCertificateRow.array().parse((await admin(`/batches/${B7}/certificates`)).body).find((r) => r.member_id === id)!
+    expect(row).toMatchObject({ name: 'Rahul Bose', member_name: 'Rahul Bose', name_before: null })
+
+    // From here it is the one spelling change everyone has.
+    expect((await student(t, '/certificate/name', 'POST', { name: 'Rahul Bosé' })).status).toBe(200)
+    expect((await certOf(id))!).toMatchObject({ name: 'Rahul Bosé', name_before: 'Rahul Bose', name_fixes: 1 })
+    // ... which changes what is printed, not who they are on the coach's list.
+    expect(await q(`select name from st_members where id = $1`, [id])).toEqual([{ name: 'Rahul Bose' }])
+    expect((await student(t, '/certificate/name', 'POST', { name: 'Someone Else' })).status).toBe(409)
+  })
+
+  it('is still theirs to name when the one change is gone, and leaves a name the coach has typed on their row', async () => {
+    const id = (await q<{ id: string }>(`select id from st_members where phone_norm = '9000002210'`))[0]!.id
+    // As when someone typed the placeholder back onto the certificate after the student's own change.
+    await q(`update st_certificates set name = 'Student 2210' where member_id = $1`, [id])
+    await q(`update st_members set name = 'Rahul B' where id = $1`, [id])
+    const t = await tokenOf('9000002210')
+    expect(stStudentState.parse((await student(t, '/me')).body).graduation.name_fix_left).toBe(true)
+    expect((await student(t, '/certificate/name', 'POST', { name: 'Rahul Bose' })).status).toBe(200)
+    expect((await certOf(id))!).toMatchObject({ name: 'Rahul Bose', name_fixes: 1 })
+    expect(await q(`select name from st_members where id = $1`, [id])).toEqual([{ name: 'Rahul B' }])
+    expect((await student(t, '/certificate/name', 'POST', { name: 'Rahul Bosu' })).status).toBe(409)
+  })
+
+  it('does not come to that for a student who signs in today: their name is asked first, and is what gets printed', async () => {
+    const id = await finished(B7, 'Student 2214', '9000002214', true)
+    expect((await signIn('9000002214')).body).toMatchObject({ status: 'name', known: true })
+    const named = await signIn('9000002214', { name: 'kavya iyer' })
+    expect(named.body.status).toBe('ok')
+    // Sent everything already, so saving the name is what lets the rule give the certificate -- with the name on it.
+    expect((await certOf(id))!).toMatchObject({ name: 'Kavya Iyer', name_fixes: 0 })
+    const me = stStudentState.parse((await student(named.body.token!, '/me')).body)
+    // Typed in small letters: the list keeps it as a name.
+    expect(me.me.name).toBe('Kavya Iyer')
+    expect(me.graduation.certificate?.name).toBe('Kavya Iyer')
   })
 })

@@ -188,8 +188,13 @@ async function serviceToken(env: Env): Promise<string | null> {
   return j.access_token ?? null
 }
 
-/** The sheet's cells, by the service account when the server has one, else as a public CSV. */
-export async function readSheet(env: Env, url: string): Promise<string[][][]> {
+/**
+ * The sheet's cells, by the service account when the server has one, else as a public CSV.
+ * `whole`: every column and row of the tab, for a list whose columns the
+ * reader picks (a student list may keep its mobile numbers in column AB);
+ * without it, columns A to Z and 10,000 rows, which is all the member sheet needs.
+ */
+export async function readSheet(env: Env, url: string, whole = false): Promise<string[][][]> {
   const published = publishedCsvUrl(url)
   if (published) return [parseCsv(await fetchCsv(published))]
   const ref = sheetRef(url)
@@ -210,7 +215,9 @@ export async function readSheet(env: Env, url: string): Promise<string[][][]> {
       .filter((t) => !ref.gid || String(t.properties?.sheetId) === ref.gid)
       .map((t) => t.properties?.title)
       .filter((t): t is string => !!t)
-    const ranges = titles.length > 0 ? titles.map((t) => `'${t.replace(/'/g, "''")}'!A1:Z10000`) : ['A1:Z10000']
+    // A tab's name alone asks for all of it. With no names to go by, 201 columns: the most a column picker may point at.
+    const cells = whole ? '' : '!A1:Z10000'
+    const ranges = titles.length > 0 ? titles.map((t) => `'${t.replace(/'/g, "''")}'${cells}`) : [whole ? 'A1:GS20001' : 'A1:Z10000']
     const tabs: string[][][] = []
     for (const range of ranges) {
       // Unformatted, so a number cell is 9876543210, never "9.88E+09" or "98,765,43,210".

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { stBatchList, stMember, stStudentState } from './success'
+import { stBatchList, stLinkRequest, stMember, stSignInResponse, stStudentGraduation, stStudentState } from './success'
 
 /**
  * The website updates before the API (Cloudflare builds on merge; the API
@@ -74,5 +74,25 @@ describe('an answer from the server before 0344', () => {
       rank: 1,
     })
     expect(r).toMatchObject({ stage: 'on_way', certificate: null, work_needed: 0, removed_at: null })
+  })
+})
+
+describe('what was added to an answer after the screens were written', () => {
+  const batch = { batch_id: '11111111-1111-4111-8111-111111111111', batch_name: 'Batch 7', program_name: 'Wedding Photography Mastery' }
+
+  it('reads "what is your name?" as someone joining unless the server says the number is a student’s', () => {
+    expect(stSignInResponse.parse({ status: 'name', ...batch })).toEqual({ status: 'name', ...batch, known: false })
+    expect(stSignInResponse.parse({ status: 'name', ...batch, known: true })).toMatchObject({ known: true })
+  })
+
+  it('reads a certificate that waits for the course as waiting for a class, unless told it is the counting', () => {
+    const g = { total: 3, done: 3, needed: 3, left: 0, pct: 100, rule: 'To graduate, send every assignment.', missing: [], blocked: 'course', certificate: null, name_fix_left: false }
+    expect(stStudentGraduation.parse(g).counting).toBe(false)
+    expect(stStudentGraduation.parse({ ...g, counting: true }).counting).toBe(true)
+  })
+
+  it('takes a name off a joined row by its place alone, or by its place and the name shown there', () => {
+    expect(stLinkRequest.parse({ member_id: null, part: 1 })).toEqual({ member_id: null, ignore: false, remember: true, part: 1 })
+    expect(stLinkRequest.parse({ member_id: null, part: 1, part_name: 'iPhone' })).toMatchObject({ part: 1, part_name: 'iPhone' })
   })
 })

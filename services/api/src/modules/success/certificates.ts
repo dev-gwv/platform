@@ -1,5 +1,5 @@
 import type { TransactionSql } from 'postgres'
-import { printedName, successSettings } from '@ipc/domain'
+import { printedName, successSettings, tidyName } from '@ipc/domain'
 import type { StCertificateDoc, StCertificateRow } from '@ipc/contracts'
 import type { Env } from '../../context'
 import { withService } from '../../lib/db'
@@ -15,10 +15,8 @@ import { courseDone, designSaved, dueCertificates } from './graduation'
  * undo an admin's "taken back".
  */
 
-/** A name as it is stored: no control characters, spaces tidied. */
-export const tidyName = (raw: string): string =>
-  // eslint-disable-next-line no-control-regex
-  raw.replace(/[\u0000-\u001f\u007f-\u009f\u200b\u2028\u2029\ufeff]/g, ' ').replace(/\s+/g, ' ').trim()
+/** A name as it is stored (the rule is the domain's, shared with the box it is typed in). */
+export { tidyName }
 
 /**
  * Can this batch give any certificate by itself right now? The three things

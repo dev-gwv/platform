@@ -5,6 +5,7 @@ import {
   atRiskWords,
   canRecheck,
   chipOf,
+  coachSummary,
   groupWords,
   missionOfChip,
   notSent,
@@ -88,6 +89,19 @@ describe("a send's photos", () => {
     expect(canRecheck({ status: 'passed', files_removed: null })).toBe(false)
     expect(canRecheck({ status: 'ai_checking', files_removed: null })).toBe(false)
     expect(canRecheck({ status: 'needs_review', files_removed: { count: 2, at: '2026-12-29T03:00:00.000Z' } })).toBe(false)
+  })
+})
+
+describe('the AI check box on a To check card', () => {
+  it('never tells the coach "Your coach will check this one."', () => {
+    // The student's sentence, kept by the server on a send the AI did not check.
+    expect(coachSummary('Your coach will check this one.')).toBeNull()
+    expect(coachSummary(null)).toBeNull()
+    expect(coachSummary('')).toBeNull()
+  })
+
+  it('keeps what the AI wrote about the work', () => {
+    expect(coachSummary('Photo 3 is dark; the rest are sharp.')).toBe('Photo 3 is dark; the rest are sharp.')
   })
 })
 

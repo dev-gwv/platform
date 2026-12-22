@@ -1,12 +1,13 @@
-import { useCallback, useRef, useState, type ReactNode } from 'react'
+import { createContext, use, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import type { StBatch } from '@ipc/contracts'
 import { Button } from '@/shared/ui/button'
 import { useConfirm } from '@/shared/ui/confirm'
 import { cn } from '@/shared/ui/cn'
 import { dryRunBatch, useSaveBatch, type BatchPatch, type SaveAnswer } from '../../api-graduation'
+import { carefulSave, type CarefulOpts } from './careful'
 import { sayError } from './kit'
-import { dryRunAsk, same, type Ask } from './logic'
+import { same } from './logic'
 
 /**
  * A section's form. It follows the server until something is typed, then
@@ -28,11 +29,19 @@ export function useDraft<T>(server: T): { value: T; set: (next: T | ((prev: T) =
   return { value, set: setValue, dirty: !same(value, server), reset }
 }
 
+/**
+ * How a section tells Settings that it holds something typed and not saved.
+ * The drafts live in the sections and go when the tab or the batch is left,
+ * so the page asks before it lets that happen.
+ */
+export const UnsavedContext = createContext<((key: string, unsaved: boolean) => void) | null>(null)
+
 /** One Settings section: its heading, its groups, and its one Save. */
 export function SectionFrame({
   title,
   children,
   dirty,
+  unsaved = dirty,
   busy,
   onSave,
   canSave = true,
@@ -42,6 +51,8 @@ export function SectionFrame({
   title: string
   children: ReactNode
   dirty: boolean
+  /** Something was typed here and is not saved. The same as `dirty`, unless Save is also offered with nothing typed. */
+  unsaved?: boolean
   busy: boolean
   onSave: () => void
   /** False while a box that must be filled is empty. */
@@ -50,6 +61,13 @@ export function SectionFrame({
   /** What the bar says while there is nothing to save. */
   idle?: string
 }) {
+  const report = use(UnsavedContext)
+  useEffect(() => {
+    report?.(title, unsaved)
+    return () => {
+      report?.(title, false)
+    }
+  }, [report, title, unsaved])
   return (
     <section aria-label={title} className="rounded-2xl border border-border bg-card shadow-sm">
       <h2 className="border-b border-border px-5 py-3.5 text-lg font-semibold">{title}</h2>
@@ -97,41 +115,25 @@ export function More({ open, onToggle, children, label = 'More' }: { open: boole
  * that too, then save. Resolves with the server's answer once it is saved,
  * and with null when it was not (declined, or it failed and said so).
  */
-export function useCarefulSave(
-  batch: StBatch,
-  fresh: boolean,
-): { save: (patch: BatchPatch, opts?: { done?: string; asks?: (Ask | null)[] }) => Promise<SaveAnswer | null>; busy: boolean } {
+export function useCarefulSave(batch: StBatch, fresh: boolean): { save: (patch: BatchPatch, opts?: CarefulOpts) => Promise<SaveAnswer | null>; busy: boolean } {
   const confirm = useConfirm()
   const write = useSaveBatch()
   const [checking, setChecking] = useState(false)
   const save = useCallback(
-    async (patch: BatchPatch, opts: { done?: string; asks?: (Ask | null)[] } = {}) => {
-      for (const ask of opts.asks ?? []) {
-        if (ask && !(await confirm(ask))) return null
-      }
-      // Only these can give a certificate or remove a file; an older server knows neither.
-      if (fresh && (patch.settings || patch.certificate || patch.status)) {
-        setChecking(true)
-        try {
-          const ask = dryRunAsk(await dryRunBatch(batch.id, patch))
-          if (ask && !(await confirm(ask))) return null
-        } catch (e) {
-          toast.error(sayError(e, 'We could not check what saving would do, so nothing was saved. Try again.'))
-          return null
-        } finally {
-          setChecking(false)
-        }
-      }
-      try {
-        const answer = await write.mutateAsync({ id: batch.id, patch })
-        const given = answer.issued > 0 ? ` ${answer.issued === 1 ? '1 certificate was given.' : `${answer.issued} certificates were given.`}` : ''
-        if (opts.done) toast.success(`${opts.done}${given}`)
-        return answer
-      } catch (e) {
-        toast.error(sayError(e, 'We could not save that.'))
-        return null
-      }
-    },
+    (patch: BatchPatch, opts: CarefulOpts = {}) =>
+      carefulSave(
+        {
+          fresh,
+          confirm,
+          dryRun: (p) => dryRunBatch(batch.id, p),
+          write: (p) => write.mutateAsync({ id: batch.id, patch: p }),
+          ok: toast.success,
+          bad: (e, fallback) => toast.error(sayError(e, fallback)),
+          checking: setChecking,
+        },
+        patch,
+        opts,
+      ),
     [batch.id, confirm, fresh, write],
   )
   return { save, busy: checking || write.isPending }

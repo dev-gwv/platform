@@ -1,5 +1,5 @@
 import type { StCertificateDesign, StCertificateDoc } from '@ipc/contracts'
-import { certificateNumber } from '@ipc/domain'
+import { certificateNumber, isPlaceholderName, printedName, tidyName, validPrintedName } from '@ipc/domain'
 import { CERT_LOOKS } from '../certificate/draw'
 
 /**
@@ -56,6 +56,31 @@ export function insertWord(text: string, token: string, start: number, end: numb
   if (next.length > max) return { text, caret: to }
   return { text: next, caret: before.length + lead.length + token.length }
 }
+
+// ── The name an admin types for a certificate ───────────────────────────
+
+/** Said while the name typed cannot go on a certificate. The server refuses it in the same words. */
+export const PRINTED_NAME_RULE = 'Type the student’s own name, in letters only: no numbers, commas or brackets, and 60 letters at most.'
+
+/**
+ * The name an admin gives a certificate, or corrects it to: as it will be
+ * saved, whether it may be printed, and the sentence to show while it may
+ * not. The test is the one a student's own correction is held to, so what
+ * the studio saves always reads as a name on the student's phone. An empty
+ * box, or one letter, is only "not yet": nothing is said.
+ */
+export function typedCertificateName(typed: string): { name: string; ok: boolean; why: string | null } {
+  const name = tidyName(typed.normalize('NFC'))
+  const ok = validPrintedName(name)
+  return { name, ok, why: ok || name.length < 2 ? null : PRINTED_NAME_RULE }
+}
+
+/**
+ * What the box starts with when a certificate is given by hand: the
+ * student's name as it would be printed, or nothing when the list had no
+ * name for them ("Student 2210" is never offered as the name to print).
+ */
+export const firstCertificateName = (memberName: string): string => (isPlaceholderName(memberName.trim()) ? '' : printedName(memberName))
 
 // ── Making an uploaded picture small ────────────────────────────────────
 export interface PictureRule {

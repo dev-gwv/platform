@@ -20,26 +20,30 @@ import {
   useLinkAttendance,
   useMarkAttendance,
   useOverview,
-  useZoomSync,
 } from '../api'
 import { istTime, istWhen, minutesText, plural } from '../format'
 import {
+  canUploadEarly,
   closeOffer,
   ignoredItems,
   likeliest,
   linkedWords,
   markOf,
-  replaceWords,
+  previewWords,
+  readAsk,
+  savedWords,
   studentLines,
   summaryWords,
   unmatchedRows,
   type IgnoredItem,
   type Mark,
+  type PartLine,
   type Row,
   type StudentLine,
 } from './attendance'
 import { Pill } from './parts'
 import { liveClock, zoomReads } from './week'
+import { useZoomRead } from './zoom-read'
 
 const ZONES = [
   { label: 'India time', offset: 330 },
@@ -58,6 +62,8 @@ const MARKS: { mark: Mark; label: string }[] = [
 ]
 
 const UNLINK = '__unlink__'
+
+const say = (e: unknown, fallback: string) => toast.error(e instanceof ApiError ? e.message : fallback)
 
 export interface ZoomFile {
   name: string
@@ -96,10 +102,12 @@ export function AttendanceDialog({
   const q = useAttendance(missionId)
   const o = useOverview(batch.id).data
   const confirm = useConfirm()
-  const link = useLinkAttendance(missionId)
-  const mark = useMarkAttendance(missionId)
+  // Links and marks are made quickly, one after another: every one that fails is said, not only the last one pressed.
+  // A link the server refuses ("Someone else changed this row just now…") is said in its words, and the class read again.
+  const link = useLinkAttendance(missionId, (e) => say(e, 'We could not save that change.'))
+  const mark = useMarkAttendance(missionId, (e) => say(e, 'We could not save that mark.'))
   const close = useCloseAttendance(missionId)
-  const zoom = useZoomSync()
+  const zoom = useZoomRead()
   const undo = useIgnoreUndo()
   const csv = useAttendanceCsv()
   const picker = useRef<HTMLInputElement>(null)
@@ -126,7 +134,7 @@ export function AttendanceDialog({
       {
         onSuccess: (r) => {
           if (!r.saved) return
-          toast.success(`Saved: ${plural(r.rows.filter((x) => x.member_id).length, 'student')} came.`)
+          toast.success(savedWords(r.rows))
           setFile(null)
           setStartedWith(0)
         },
@@ -153,8 +161,6 @@ export function AttendanceDialog({
     setStartedWith((n) => Math.max(n, toLink.length))
   }, [toLink.length])
 
-  const say = (e: unknown, fallback: string) => toast.error(e instanceof ApiError ? e.message : fallback)
-
   async function pick(f: File | undefined) {
     const next = await readZoomFile(f)
     if (picker.current) picker.current.value = ''
@@ -163,40 +169,43 @@ export function AttendanceDialog({
     readFile(next)
   }
 
-  async function sure(title: string): Promise<boolean> {
-    const words = view && mission ? replaceWords(view, mission) : null
-    return !words || confirm({ title, description: words, confirmLabel: 'Replace it' })
+  /** Before a file is saved or Zoom is read: ask when it replaces something, or will change nobody. */
+  async function sure(how: 'file' | 'zoom'): Promise<boolean> {
+    const ask = view && mission ? readAsk(view, mission, how) : null
+    return !ask || confirm(ask)
   }
 
   async function save() {
-    if (!file || !(await sure('Save this Zoom file?'))) return
+    if (!file || !(await sure('file'))) return
     readFile(file, offset, true)
   }
 
   async function fromZoom() {
-    if (!missionId || !(await sure('Get it from Zoom again?'))) return
-    zoom.mutate(missionId, {
-      onSuccess: (r) => (r.ok ? toast.success(r.message) : toast.error(r.message)),
-      onError: (e) => say(e, 'Zoom could not be reached. Upload the Zoom file instead.'),
-    })
+    if (!mission || !(await sure('zoom'))) return
+    zoom.read(mission)
   }
 
   function setMark(l: StudentLine, m: Mark | 'clear') {
-    mark.mutate({ member_id: l.id, name: l.name, mark: m }, { onError: (e) => say(e, 'We could not save that mark.') })
+    mark.mutate({ member_id: l.id, name: l.name, mark: m })
     if (!hand) setOpenRow(null)
   }
 
-  function linkTo(r: Row, to: { id: string; name: string } | null, how?: { ignore: boolean; remember: boolean }) {
-    link.mutate(
-      { id: r.key, member_id: to?.id ?? null, member_name: to?.name, ignore: how?.ignore ?? false, remember: how?.remember ?? true },
-      { onError: (e) => say(e, 'We could not link that name.') },
-    )
+  /** `part`: on a row joined from several Zoom names, the one name meant (its place, and the name shown there); the rest of the row stays. */
+  function linkTo(r: Row, to: { id: string; name: string } | null, how?: { ignore?: boolean; remember?: boolean; part?: PartLine }) {
+    link.mutate({
+      id: r.key,
+      member_id: to?.id ?? null,
+      member_name: to?.name,
+      ignore: how?.ignore ?? false,
+      remember: how?.remember ?? true,
+      part: how?.part?.index,
+      part_name: how?.part?.name,
+    })
   }
 
   function undoIgnored(item: IgnoredItem) {
-    const done = { onError: (e: unknown) => say(e, 'We could not undo that.') }
-    if (item.row) link.mutate({ id: item.row.key, member_id: null, ignore: false }, done)
-    if (item.remembered) undo.mutate({ batchId: batch.id, name: item.remembered }, done)
+    if (item.row) link.mutate({ id: item.row.key, member_id: null, ignore: false })
+    if (item.remembered) undo.mutate({ batchId: batch.id, name: item.remembered }, { onError: (e: unknown) => say(e, 'We could not undo that.') })
   }
 
   async function everyoneElse(rest: number) {
@@ -213,6 +222,8 @@ export function AttendanceDialog({
   }
 
   const started = mission ? liveClock(mission, Date.now()).started : false
+  // Held earlier than planned that day: the file can come in now, and the mission moves to when it ran.
+  const early = !!mission && !started && canUploadEarly(mission, Date.now())
   const zoomOn = !!o && !!mission && zoomReads(o, mission)
   const rest = view && mission ? closeOffer(view, mission) : null
   const needle = search.trim().toLowerCase()
@@ -221,6 +232,43 @@ export function AttendanceDialog({
   const pickList = [...lines.filter((l) => !l.row), ...lines.filter((l) => l.row)].map((l) => ({ value: l.id, label: l.name, hint: l.row ? 'in already' : undefined }))
   const zone = ZONES.find((z) => z.offset === offset) ?? ZONES[0]!
   const fileError = csv.isError ? (csv.error instanceof ApiError ? csv.error.message : 'We could not read that file.') : null
+  // Before its planned time a class can only be saved as one that already ran, at another time: never one still to come.
+  const tooSoon = !!preview && !started && !preview.moved
+
+  // How to export the file, and whose clock its times are on.
+  const zoneLine = (
+    <>
+      <p className="text-xs text-muted-foreground">
+        In Zoom: Reports › Usage › this meeting › Participants › Export, with Show unique users unticked. Times are {zone.label} ·{' '}
+        <button
+          type="button"
+          aria-expanded={zones}
+          className="rounded-full border border-border bg-card px-2 py-0.5 font-medium text-foreground hover:bg-accent"
+          onClick={() => setZones(!zones)}
+        >
+          Change
+        </button>
+      </p>
+      {zones && (
+        <Select
+          value={String(offset)}
+          aria-label="The time zone of the Zoom account"
+          className="h-9 w-56"
+          onChange={(e) => {
+            const v = Number(e.target.value)
+            setOffset(v)
+            if (file) readFile(file, v)
+          }}
+        >
+          {ZONES.map((z) => (
+            <option key={z.offset} value={z.offset}>
+              {z.label}
+            </option>
+          ))}
+        </Select>
+      )}
+    </>
+  )
 
   return (
     <Dialog open={open} onOpenChange={(x) => !x && onClose()}>
@@ -231,55 +279,37 @@ export function AttendanceDialog({
         className="flex max-w-2xl flex-col overflow-hidden pb-0"
       >
         <div className="-mx-4 min-h-0 flex-1 overflow-y-auto px-4 pb-1">
+        <input ref={picker} type="file" accept=".csv,text/csv" className="sr-only" aria-label="Zoom participants file" onChange={(e) => void pick(e.target.files?.[0])} />
         {!started && mission ? (
-          <p className="rounded-xl border border-border bg-muted px-3 py-2 text-sm text-muted-foreground">
-            {mission.live_at ? `Attendance comes in after the live class on ${istWhen(mission.live_at)}.` : 'This mission has no date yet.'}
-          </p>
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border bg-muted px-3 py-2">
+              <p className="min-w-0 flex-1 basis-56 text-sm text-muted-foreground">
+                {mission.live_at ? `Attendance comes in after the live class on ${istWhen(mission.live_at)}.` : 'This mission has no date yet.'}
+              </p>
+              {early && !file && (
+                <Button variant="outline" size="sm" className="bg-card" onClick={() => picker.current?.click()}>
+                  <Upload aria-hidden /> Held earlier? Upload the Zoom file
+                </Button>
+              )}
+            </div>
+            {file && zoneLine}
+          </div>
         ) : (
           <div className="space-y-2">
             <div className="flex flex-wrap gap-2">
               {zoomOn && (
-                <Button variant="outline" disabled={zoom.isPending} onClick={() => void fromZoom()}>
-                  <RefreshCw className={cn(zoom.isPending && 'animate-spin')} aria-hidden /> Get from Zoom
+                <Button variant="outline" disabled={zoom.busy} onClick={() => void fromZoom()}>
+                  <RefreshCw className={cn(zoom.busy && 'animate-spin')} aria-hidden /> Get from Zoom
                 </Button>
               )}
               <Button variant="outline" onClick={() => picker.current?.click()}>
                 <Upload aria-hidden /> Upload Zoom file
               </Button>
-              <input ref={picker} type="file" accept=".csv,text/csv" className="sr-only" aria-label="Zoom participants file" onChange={(e) => void pick(e.target.files?.[0])} />
               <Button variant={hand ? 'default' : 'outline'} aria-pressed={hand} onClick={() => setHand(!hand)}>
                 <Hand aria-hidden /> {hand ? 'Done marking' : 'Mark by hand'}
               </Button>
             </div>
-            <p className="text-xs text-muted-foreground">
-              In Zoom: Reports › Usage › this meeting › Participants › Export, with Show unique users unticked. Times are {zone.label} ·{' '}
-              <button
-                type="button"
-                aria-expanded={zones}
-                className="rounded-full border border-border bg-card px-2 py-0.5 font-medium text-foreground hover:bg-accent"
-                onClick={() => setZones(!zones)}
-              >
-                Change
-              </button>
-            </p>
-            {zones && (
-              <Select
-                value={String(offset)}
-                aria-label="The time zone of the Zoom account"
-                className="h-9 w-56"
-                onChange={(e) => {
-                  const v = Number(e.target.value)
-                  setOffset(v)
-                  if (file) readFile(file, v)
-                }}
-              >
-                {ZONES.map((z) => (
-                  <option key={z.offset} value={z.offset}>
-                    {z.label}
-                  </option>
-                ))}
-              </Select>
-            )}
+            {zoneLine}
           </div>
         )}
 
@@ -293,18 +323,14 @@ export function AttendanceDialog({
               </p>
             ) : preview ? (
               <>
-                <p className="text-sm font-medium">
-                  {plural(preview.rows.filter((r) => r.member_id).length, 'student')} matched
-                  {unmatchedRows(preview.rows).length > 0 ? ` · ${plural(unmatchedRows(preview.rows).length, 'name')} to link after you save` : ''}
-                  {preview.skipped > 0 ? ` · ${plural(preview.skipped, 'row')} skipped` : ''}
-                  {preview.session_minutes ? ` · the class ran ${minutesText(preview.session_minutes)}` : ''}
-                </p>
+                <p className="text-sm font-medium">{previewWords(preview)}</p>
                 {preview.moved && <p className="mt-1 text-sm text-tone-amber">{preview.moved.note}</p>}
+                {tooSoon && <p className="mt-1 text-sm text-tone-amber">By these times the class has not started yet. Check the time zone, or save it after the class.</p>}
               </>
             ) : null}
             <div className="mt-2 flex flex-wrap gap-2">
               {preview && (
-                <Button disabled={csv.isPending} onClick={() => void save()} className="bg-tone-amber text-white hover:bg-tone-amber/90">
+                <Button disabled={csv.isPending || tooSoon} onClick={() => void save()} className="bg-tone-amber text-white hover:bg-tone-amber/90">
                   {preview.moved && mission ? `Save it and move Mission ${mission.number} to ${istTime(preview.moved.live_at)}` : 'Save attendance'}
                 </Button>
               )}
@@ -476,6 +502,25 @@ export function AttendanceDialog({
                         />
                       </p>
                     )}
+                    {/* A second device joined into this row: each name comes off alone, so the student's own time stays. */}
+                    {l.row &&
+                      l.parts.map((p) => (
+                        <p key={p.index} className="mt-1 flex flex-wrap items-center gap-2 pl-11 text-sm text-muted-foreground">
+                          as “{p.name}” · {p.detail}
+                          <QuickSelect
+                            value={null}
+                            onChange={(v) => {
+                              if (v === UNLINK) return linkTo(l.row!, null, { part: p })
+                              const to = lines.find((x) => x.id === v)
+                              if (to && to.id !== l.id) linkTo(l.row!, to, { part: p })
+                            }}
+                            options={[{ value: UNLINK, label: 'Nobody yet · ask me again' }, ...pickList.filter((o) => o.value !== l.id)]}
+                            placeholder="Not theirs"
+                            aria-label={`${p.name} is not ${l.name}’s: give it to someone else`}
+                            className="h-7 border-solid border-border bg-card text-foreground"
+                          />
+                        </p>
+                      ))}
                   </li>
                 )
               })}

@@ -60,6 +60,8 @@ export interface Ask {
   title: string
   description: string
   confirmLabel: string
+  /** The other button, when "Cancel" would read as undoing what is already done. */
+  cancelLabel?: string
   destructive?: boolean
 }
 
@@ -71,6 +73,26 @@ export function statusAsk(from: Status, to: Status, batch: string, students: num
   if (to === 'draft') return { title: `Move ${batch} back to Draft?`, description: shut, confirmLabel: 'Move to Draft' }
   if (to === 'finished' && from === 'active') return { title: `Mark ${batch} finished?`, description: 'Nobody new can join. Students keep the app and their certificates.', confirmLabel: 'Mark finished' }
   return null
+}
+
+/** Asked before the Settings tab, or its batch, is left with something typed and not saved: leaving drops it. */
+export const LEAVE_SETTINGS_ASK: Ask = { title: 'Leave without saving?', description: 'Your changes in Settings are not saved yet.', confirmLabel: 'Leave', cancelLabel: 'Stay', destructive: true }
+
+/**
+ * Which Settings sections hold something unsaved. Each section says so as its
+ * form changes; `onChange` hears only when "is anything unsaved?" flips.
+ */
+export function unsavedBook(onChange: (any: boolean) => void): { report: (key: string, unsaved: boolean) => void; any: () => boolean } {
+  const keys = new Set<string>()
+  return {
+    report(key, unsaved) {
+      const had = keys.size > 0
+      if (unsaved) keys.add(key)
+      else keys.delete(key)
+      if (keys.size > 0 !== had) onChange(keys.size > 0)
+    },
+    any: () => keys.size > 0,
+  }
 }
 
 /** Asked when "New students can join by themselves" is switched off; `unpaidSelf` = joined by themselves and not marked paid. */
@@ -143,6 +165,18 @@ export function ingestAddress(apiBase: string, origin: string, key: string): str
   const base = /^https?:\/\//i.test(apiBase) ? apiBase : `${origin}${apiBase.startsWith('/') ? '' : '/'}${apiBase}`
   return `${base.replace(/\/+$/, '')}/webhooks/success/${key}`
 }
+
+/**
+ * The three steps written beside the address, in Pabbly Connect's own names:
+ * its TagMango app has the trigger "New Order", and the step that posts to an
+ * address is "API by Pabbly › Execute API Request" ("Webhook by Pabbly" only
+ * receives, so there is no such action to pick).
+ */
+export const PABBLY_STEPS = [
+  'Trigger: TagMango, New Order.',
+  'Action: API by Pabbly, Execute API Request, method POST.',
+  'Paste this address as the URL; send name, phone and email.',
+] as const
 
 /** "12 min ago" without importing the screen's clock: the caller passes `ago`. */
 export function ingestWords(

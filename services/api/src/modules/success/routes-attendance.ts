@@ -31,6 +31,9 @@ const missionOf = async (sql: TransactionSql, id: string, companyId: string): Pr
 const stayedRule = async (sql: TransactionSql, batchId: string) =>
   successSettings((await sql<{ settings: unknown }[]>`select settings from st_batches where id = ${batchId}`)[0]?.settings).stayed
 
+/** Said when a link meets a row that is no longer as the screen showed it. */
+export const STALE_ROW = 'Someone else changed this row just now. Check it and try again.'
+
 /** A plain "no": the status and the sentence. */
 const no = (status: 404 | 409 | 422, why: string) => ({ no: status, why }) as const
 
@@ -145,19 +148,28 @@ export const attendanceRoutes = new Hono<AppEnv>()
 
   // Link one Zoom row to a student, say it is not a student, or put it back.
   // A student who already has a row for the mission gets the two as one.
+  // With `part`, only that one name of a row joined from several is taken off
+  // and dealt with; the rest of the row stays where it is. `part_name` is the
+  // name the screen showed there: when the row has changed since, it is
+  // refused rather than the next name along taken off.
   .patch('/attendance/:id', edit, async (c) => {
     const id = uuidParam(c)
     const body = stLinkRequest.safeParse(await c.req.json().catch(() => ({})))
     if (!body.success) fail(422, 'Choose a student.')
     const auth = c.get('auth')
-    const { member_id, ignore, remember } = body.data
+    const { member_id, ignore, remember, part, part_name } = body.data
     const out = await attempt(
       c,
       'success.attendance_link',
-      () => withUser(c.env, auth.userId, (sql) => linkAttendance(sql, auth.companyId, id, member_id, { ignore, remember }, (batchId) => stayedRule(sql, batchId))),
+      () =>
+        withUser(c.env, auth.userId, (sql) =>
+          linkAttendance(sql, auth.companyId, id, member_id, { ignore, remember, part, partName: part_name }, (batchId) => stayedRule(sql, batchId)),
+        ),
       { onCode: (code) => (code === '23505' ? ('twice' as const) : undefined) },
     )
-    if (out === 'twice') fail(409, 'Someone else changed this row just now. Refresh and try again.')
+    // `stale`: the row no longer holds that name (someone took it off, or the class was read again).
+    // The dialog reads the class again by itself when it hears this, so nobody is told to refresh.
+    if (out === 'twice' || out === 'stale') fail(409, STALE_ROW)
     if (!out) fail(400, 'We could not link that row.')
     if (out === 'missing') fail(404, 'We could not find that row or student.')
     await afterChange(c.env, out.batch_id)
@@ -184,7 +196,8 @@ export const attendanceRoutes = new Hono<AppEnv>()
 
   // "Get from Zoom": only for a studio switched on for the server's Zoom keys.
   // A class that ran at another time that day is scored on its real time and
-  // the answer says so; sent again with `move: true`, the mission moves to it.
+  // the answer says so, with `moved` (the sentence and the real start) for
+  // the screen to offer; sent again with `move: true`, the mission moves to it.
   .post('/missions/:id/zoom-sync', edit, async (c) => {
     const id = uuidParam(c)
     const auth = c.get('auth')

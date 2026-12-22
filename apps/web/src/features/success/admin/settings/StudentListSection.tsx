@@ -14,7 +14,7 @@ import { useNewKey, useSyncSheet } from '../../api-graduation'
 import { ago } from '../../format'
 import { Group, SectionFrame, useCarefulSave, useDraft } from './frame'
 import { copyText, Field, need, sayError } from './kit'
-import { ingestAddress, ingestWords, pickSheetMap, sheetShareWords, type SheetMap } from './logic'
+import { ingestAddress, ingestWords, PABBLY_STEPS, pickSheetMap, sheetShareWords, type SheetMap } from './logic'
 
 const COLS = [
   { key: 'name', label: 'Name' },
@@ -185,7 +185,7 @@ export function StudentListSection({ batch, overview, fresh }: { batch: StBatch;
           {!pushed.started && (
             <ol className="space-y-1 text-sm">
               <li className="font-medium">In Pabbly:</li>
-              {['Trigger: TagMango, new order.', 'Action: Webhook, POST.', 'Paste this address; send name, phone and email.'].map((line, i) => (
+              {PABBLY_STEPS.map((line, i) => (
                 <li key={line} className="flex gap-2">
                   <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold tabular-nums">{i + 1}</span>
                   {line}

@@ -66,16 +66,21 @@ export const W = {
     go: 'Continue',
     join: 'Join',
     joining: (batch: string) => `You are joining ${batch}.`,
+    /** Under "What is your name?" for a student already on the list, whose name it did not have. */
+    knownWhy: 'So your coach knows who you are.',
     oldLink: 'This link is old. Ask your coach for the new one.',
     unknown: 'We could not find this number. Open the join link your coach sent you.',
     notInBatch: (batch: string) => `We could not find this number in ${batch}. Use the number you gave your coach.`,
   },
 
   home: {
-    hi: (first: string) => `Hi ${first}`,
+    /** Without a name (a student still called "Student 2210"), the greeting stands alone. */
+    hi: (first: string | null) => (first ? `Hi ${first}` : 'Hello'),
     ring: (done: number, needed: number) => `${done} of ${needed}`,
     ringLabel: (done: number, needed: number) => `${done} of ${needed} assignments done`,
     toGo: (left: number) => (left === 1 ? '1 to go. Almost there.' : `${left} assignments to graduate`),
+    /** Where an assignment counts once it has passed: what is still theirs to send, and what is sent and with the coach. */
+    toSendChecked: (toSend: number, checked: number) => `${toSend} to send · ${checked} being checked`,
     allSent: 'All sent',
     graduated: 'You graduated',
     points: 'Points',
@@ -104,7 +109,11 @@ export const W = {
   /** Everything is sent and the certificate waits: the same words on Home, the Certificate page and Me. */
   waiting: {
     course: 'All sent so far. Your certificate comes after the last live class.',
+    /** The last live class is over, and who came to it is still being counted. */
+    counting: "All sent. Your certificate comes once the last class's attendance is counted.",
     checking: 'Checking your last assignment. Your certificate comes right after.',
+    /** Where an assignment counts once it has passed: all are sent, and this many still wait for their check. */
+    sentAll: (left: number) => `All sent. ${many(left, 'assignment')} ${left === 1 ? 'is' : 'are'} being checked.`,
     coach: 'You have sent everything. Your coach is confirming your certificate.',
     attendance: (came: number, of: number, need: number) =>
       `All sent. You joined ${came} of ${many(of, 'live class', 'live classes')}. The certificate needs ${need}.`,
@@ -118,6 +127,8 @@ export const W = {
     liveToday: (iso: string, now: number) => `${whenWords(iso, now)} · ${inWords(iso, now)}`,
     noLink: 'Your coach will send the Zoom link',
     zoomName: { before: 'In Zoom, keep your name as ', after: '. That is how you are counted.' },
+    /** The same advice for a student whose name the app does not have yet: there is none to show. */
+    zoomNoName: 'In Zoom, use your own full name. That is how you are counted.',
     again: (a: { mission_number: number | null; title: string }) =>
       a.mission_number ? `Send Mission ${a.mission_number} again` : `Send “${a.title}” again`,
     againNoNote: 'Your coach asked for a small change.',
@@ -395,7 +406,9 @@ export const W = {
 
   /** What "Message your coach" opens with. The blank at the end is for them to finish. */
   toCoach: {
-    hello: (name: string, batch: string, last4: string) => `Hi, I am ${name} from ${batch}${last4 ? ` (my number ends ${last4})` : ''}.`,
+    /** Without a name (the list had none for them yet), they are a student of the batch, by their number. */
+    hello: (name: string | null, batch: string, last4: string) =>
+      `Hi, I am ${name ? `${name} from` : 'a student of'} ${batch}${last4 ? ` (my number ends ${last4})` : ''}.`,
     help: 'I need help with ',
     confirm: 'I have sent every assignment. Could you confirm my certificate?',
     attendance: 'I have sent every assignment. Could you check my live class attendance for the certificate?',

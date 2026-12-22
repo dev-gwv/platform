@@ -40,7 +40,12 @@ export function StudentLeaders({ s }: { s: StStudentState }) {
                 type="button"
                 onClick={() => setScope(k)}
                 aria-pressed={scope === k}
-                className={cn('h-[44px] min-w-0 truncate rounded-full px-4 text-[14px] font-medium', scope === k ? 'bg-tone-blue text-white' : 'text-muted-foreground')}
+                // Only the batch's own name gives way to a long one: "All time" is always read whole.
+                className={cn(
+                  'h-[44px] rounded-full px-4 text-[14px] font-medium',
+                  k === 'batch' ? 'min-w-0 truncate' : 'shrink-0 whitespace-nowrap',
+                  scope === k ? 'bg-tone-blue text-white' : 'text-muted-foreground',
+                )}
               >
                 {k === 'batch' ? s.batch_name : W.leaders.allTime}
               </button>

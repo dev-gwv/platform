@@ -21,7 +21,7 @@ import { withUser } from '../../lib/db'
 import { attempt } from '../../lib/attempt'
 import { BATCH_COLUMNS, batchOut, loadBatch, type BatchRow } from './shared'
 import { overviewOf } from './overview'
-import { readStudentSheet, sheetReader, SheetError, syncPaidList } from './sync'
+import { readStudentSheet, sheetAccountFor, sheetReader, SheetError, syncPaidList } from './sync'
 import { meetingIdFrom, zoomAllowed } from './zoom'
 import { dryRun, meetingIdToStore } from './batch-change'
 import { afterChange } from './certificates'
@@ -172,6 +172,20 @@ export const batchesRoutes = new Hono<AppEnv>()
     const sheetGone = sent('paid_sheet_url') && !d.paid_sheet_url
     const row = await attempt(c, 'success.batch_update', () =>
       withUser(c.env, auth.userId, async (sql) => {
+        // A mission that only repeats the batch's weekly link or meeting (every
+        // mission set up before 0344 holds its own copy) follows the new one;
+        // a mission really given another keeps it. Before the batch changes,
+        // while its old values are still there to compare with.
+        if (sent('join_url') || meeting !== undefined) {
+          await sql`
+            update st_missions m
+               set join_url = case when ${sent('join_url')} and m.join_url is not distinct from b.join_url then null else m.join_url end,
+                   zoom_meeting_id = case when ${meeting !== undefined} and m.zoom_meeting_id is not distinct from b.zoom_meeting_id then null
+                                          else m.zoom_meeting_id end
+              from st_batches b
+             where b.id = m.batch_id and b.id = ${id} and b.company_id = ${auth.companyId}
+               and (m.join_url is not null or m.zoom_meeting_id is not null)`
+        }
         const rows = await sql<{ paid_sheet_url: string | null; has_map: boolean }[]>`
           update st_batches set
             program_id = coalesce(${d.program_id ?? null}, program_id),
@@ -247,17 +261,27 @@ export const batchesRoutes = new Hono<AppEnv>()
       }),
     )
     if (!out) fail(404, 'We could not find that batch.')
-    return c.json(stOverview.parse(overviewOf(out.data, Date.now(), out.zoom, sheetReader(c.env))))
+    // Only a studio that may use the server's Google account is told the address to share a sheet with.
+    const reader = (await sheetAccountFor(c.env, out.data.batch.company_id)) ? sheetReader(c.env) : null
+    return c.json(stOverview.parse(overviewOf(out.data, Date.now(), out.zoom, reader)))
   })
 
-  // The first rows of the sheet, to choose which column is which.
+  // The first rows of the sheet, to choose which column is which. The batch
+  // must be this studio's, and the server's own Google account reads only for
+  // the platform's own studios: it can open any sheet shared with it, so
+  // another studio could have read one that is not theirs by pasting its link.
   .post('/batches/:id/sheet/preview', edit, async (c) => {
-    uuidParam(c)
+    const id = uuidParam(c)
     const body = stSheetPreviewRequest.safeParse(await c.req.json().catch(() => ({})))
     if (!body.success) fail(422, 'Paste the Google Sheet’s link.')
+    const auth = c.get('auth')
+    const mine = await attempt(c, 'success.sheet_owner', () =>
+      withUser(c.env, auth.userId, async (sql) => (await sql`select 1 from st_batches where id = ${id} and company_id = ${auth.companyId}`).length > 0),
+    )
+    if (!mine) fail(404, 'We could not find that batch.')
     let rows: string[][]
     try {
-      rows = await readStudentSheet(c.env, body.data.url)
+      rows = await readStudentSheet(c.env, body.data.url, await sheetAccountFor(c.env, auth.companyId))
     } catch (e) {
       fail(422, e instanceof SheetError ? e.message : 'The sheet could not be read just now.')
     }

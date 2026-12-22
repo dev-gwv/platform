@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { howPointsWork, validPrintedName } from '@ipc/domain'
+import { howPointsWork, printedName, validPrintedName } from '@ipc/domain'
 import { stLeaders, stSignInRequest, stSignInResponse, stStudentState, type StStudentState } from '@ipc/contracts'
 import type { AppEnv } from '../../context'
 import { fail } from '../../middleware/errors'
@@ -12,7 +12,7 @@ import { newRawToken, sha256Hex } from '../../lib/auth-token'
 import { loadBatch, studentStateOf } from './shared'
 import { leaderInputs, leadersOf, type LeaderInput } from './leaders'
 import { relinkUnmatched } from './attendance'
-import { tidyName } from './certificates'
+import { afterChange, tidyName } from './certificates'
 import { bearerToken, studentBatch, studentMember } from './student-session'
 import { studentWorkRoutes } from './routes-student-work'
 import { studentCertificateRoutes } from './routes-student-certificate'
@@ -32,6 +32,9 @@ export { studentMember } from './student-session'
  *   * a join link (0344, `/success?j=<code>`) always means its batch. With a
  *     good code the name step is not counted as an unknown number, and an
  *     address may make 60 new joins an hour (a class on one Wi-Fi);
+ *   * a student a list brought in without a name is asked for it on the way
+ *     in. Their number is a known one: the name step is no unknown number,
+ *     and sending the name takes none of the address's joins;
  *   * the answer to an unknown number says nothing about anyone;
  *   * a session is a random token the phone keeps; the server keeps its hash;
  *   * a student sees only their own details. Everyone else is a first name,
@@ -58,6 +61,11 @@ export function recentMisses(ip: string, now: number): number {
   if (list.length) missesFrom.set(ip, list)
   else missesFrom.delete(ip)
   return list.length
+}
+
+/** Is this number one of the unknown numbers the address typed in the last hour? */
+function isRecentMiss(ip: string, now: number, digits: string): boolean {
+  return (missesFrom.get(ip) ?? []).some((m) => m.n === digits && m.at > now - HOUR)
 }
 
 export function recordMiss(ip: string, now: number, digits: string) {
@@ -109,11 +117,15 @@ export function recordJoin(ip: string, now: number) {
 
 /**
  * Their name as they typed it: invisible and control characters out, spaces
- * tidied; null unless it is 2 to 60 letters (any script), with no digits,
- * links or symbols -- the same test the database makes.
+ * tidied, and a name typed all in small letters or all in capitals given its
+ * capitals (a desktop keyboard does not do that by itself, and "neha rao"
+ * would stand on the coach's list for good); null unless it is a name that
+ * may be printed (`validPrintedName`: 2 to 60 letters of any script, nothing
+ * else). The database keeps its own, looser floor for a caller that is not
+ * this route.
  */
 export function joinName(raw: string | null | undefined): string | null {
-  const name = tidyName((raw ?? '').normalize('NFC'))
+  const name = printedName(tidyName((raw ?? '').normalize('NFC')))
   return validPrintedName(name) ? name : null
 }
 
@@ -133,7 +145,12 @@ export function resetSignInLimits() {
 const TOO_MANY = 'Too many tries. Please wait a while and try again, or ask your coach to check your number.'
 const NAME_WORDS = 'Type your name: first and last, 2 to 60 letters.'
 
-/** What st_sign_in answers (0344). `unknown`: no batch knew the number; `by_link`: it came with a good join code. */
+/**
+ * What st_sign_in answers (0344). `unknown`: no batch knew the number;
+ * `by_link`: it came with a good join code. `known` (with 'name'): the number
+ * is a student's, on a list that had no name for them; `named` (with 'ok'):
+ * the name they sent was saved over that stand-in.
+ */
 interface SignInAnswer {
   status: 'ok' | 'pick' | 'name' | 'none' | 'invalid'
   batches?: unknown
@@ -144,6 +161,8 @@ interface SignInAnswer {
   program_name?: string
   unknown?: boolean
   by_link?: boolean
+  known?: boolean
+  named?: boolean
 }
 
 /** Should this answer count as one of the address's unknown numbers? Not when it came through a batch's own link. */
@@ -178,7 +197,10 @@ export const studentRouter = new Hono<AppEnv>()
     if (!/^[6-9]\d{9}$/.test(digits)) fail(422, 'Enter your 10-digit mobile number.')
     const now = Date.now()
     const ip = addressKey(resolveClientIp(c.req.raw.headers, c.env.CLIENT_IP_HEADER))
-    if (recentMisses(ip, now) >= MISS_LIMIT) fail(429, TOO_MANY)
+    // At the limit an address may type no new number. One already counted is let on: it learns nothing by
+    // asking again, and it has to get past here to send its name -- the join is what takes it off the list.
+    // Without this, eight people at the name step on one Wi-Fi shut each other out for the hour.
+    if (recentMisses(ip, now) >= MISS_LIMIT && !isRecentMiss(ip, now, digits)) fail(429, TOO_MANY)
     const typed = parsed.data.name?.trim() ? parsed.data.name : null
     const name = typed === null ? null : joinName(typed)
     if (typed !== null && !name) fail(422, NAME_WORDS)
@@ -188,10 +210,12 @@ export const studentRouter = new Hono<AppEnv>()
     // A name means a new student may be made: one of the address's joins for this hour is set aside
     // before anyone is. At the plain address that is known here and now; with a link's code, once
     // the database has said whether the code is a batch's (60 an hour then, 10 otherwise).
+    // `full`: the address has no join left, so this call may make nobody.
     let reserved = false
+    let full = false
     if (name && !join) {
-      if (!reserveJoin(ip, now, JOIN_LIMIT)) fail(429, TOO_MANY)
-      reserved = true
+      reserved = reserveJoin(ip, now, JOIN_LIMIT)
+      full = !reserved
     }
     const token = newRawToken()
     const hash = await sha256Hex(token)
@@ -202,12 +226,20 @@ export const studentRouter = new Hono<AppEnv>()
         withService(c.env, async (sql) => {
           if (name && join) {
             const byLink = !!(await sql<{ r: unknown }[]>`select st_join_info(${join}) as r`)[0]?.r
-            if (!reserveJoin(ip, now, byLink ? JOIN_LIMIT_BY_LINK : JOIN_LIMIT)) return 'too_many' as const
-            reserved = true
+            reserved = reserveJoin(ip, now, byLink ? JOIN_LIMIT_BY_LINK : JOIN_LIMIT)
+            full = !reserved
           }
-          const [row] = await sql<{ r: SignInAnswer | null }[]>`
-            select st_sign_in(${digits}, ${parsed.data.batch_id ?? null}, ${hash}, ${name}, ${join}) as r`
-          return row?.r ?? null
+          const ask = async (as: string | null) =>
+            (
+              await sql<{ r: SignInAnswer | null }[]>`
+                select st_sign_in(${digits}, ${parsed.data.batch_id ?? null}, ${hash}, ${as}, ${join}) as r`
+            )[0]?.r ?? null
+          if (!full) return ask(name)
+          // Asked without the name, the database makes nobody. A number that would be joining stops
+          // here; a student a list brought in without a name is no join, and goes on to give theirs.
+          const first = await ask(null)
+          if (first?.status !== 'name') return first
+          return first.known === true ? ask(name) : { ...first, refused: true as const }
         }),
       // The database's own "a name is 2 to 60 letters".
       { onCode: (code) => (code === '22023' ? ('bad_name' as const) : undefined) },
@@ -215,16 +247,29 @@ export const studentRouter = new Hono<AppEnv>()
     const joined = !!out && typeof out === 'object' && out.status === 'ok' && out.joined === true
     // Only a student who was really made keeps the join that was set aside for them.
     if (reserved && !joined) releaseJoin(ip, now)
-    if (out === 'too_many') fail(429, TOO_MANY)
     if (out === 'bad_name') fail(422, NAME_WORDS)
     if (!out) fail(503, 'We could not sign you in just now. Try again in a minute.')
+    if ('refused' in out) {
+      // Still one of the address's unknown numbers, however it was asked.
+      if (countsAsUnknown(out)) recordMiss(ip, now, digits)
+      fail(429, TOO_MANY)
+    }
     if (out.status === 'ok') {
+      const batchId = out.batch_id
+      if (out.named === true && batchId) {
+        // Their own name over the list's stand-in: Zoom may have seen it at a class already. Looked at
+        // again by name too, as when the coach types a student's name -- the number was on the list.
+        await withService(c.env, (sql) => relinkUnmatched(sql, batchId, 'all')).catch((err: unknown) => {
+          const d = describeError(err)
+          log.warn({ batch: batchId, code: d.code, message: d.message }, 'success: attendance could not be linked after a name')
+        })
+        await afterChange(c.env, batchId)
+      }
       if (joined) {
         // Counted once, as a join -- not also as the unknown number it was a moment ago.
         forgetMiss(ip, digits)
         // Zoom may have seen this number or email at a live already: those rows are theirs now.
         // By phone and email only -- a stranger typing a name Zoom saw must not take over its attendance.
-        const batchId = out.batch_id
         if (batchId)
           await withService(c.env, (sql) => relinkUnmatched(sql, batchId, 'contact')).catch((err: unknown) => {
             const d = describeError(err)
@@ -237,7 +282,7 @@ export const studentRouter = new Hono<AppEnv>()
     if (out.status === 'pick') return c.json(stSignInResponse.parse({ status: 'pick', batches: out.batches }))
     if (out.status === 'name') {
       const { batch_id, batch_name, program_name } = out
-      return c.json(stSignInResponse.parse({ status: 'name', batch_id, batch_name, program_name }))
+      return c.json(stSignInResponse.parse({ status: 'name', batch_id, batch_name, program_name, known: out.known === true }))
     }
     fail(404, 'We could not find this number. Use the number you registered with, or open the join link your coach sent you.')
   })

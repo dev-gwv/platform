@@ -1,4 +1,5 @@
 import { graduationRule, type GraduationRule } from './success-graduation'
+import { isPlaceholderName } from './success-roster'
 
 /**
  * The Success Tracker's points engine (0324, docs/decisions/success-tracker.md).
@@ -172,9 +173,10 @@ const MIN = 60_000
  * a notetaker that never leaves, must not decide when the class ended: the
  * room counts as open while at least a fifth of its fullest (and never fewer
  * than two people) is still there. Fewer than three people: first join to
- * last leave.
+ * last leave. `share`: the part of its fullest that counts as open (0.5 =
+ * while at least half the class was in the room).
  */
-export function roomSpan(visits: ReadonlyArray<Interval>): { start: number; end: number } | null {
+export function roomSpan(visits: ReadonlyArray<Interval>, share = 0.2): { start: number; end: number } | null {
   const spans = visits
     .map((v) => ({ from: ms(v.joined_at), to: ms(v.left_at) }))
     .filter((v) => Number.isFinite(v.from) && Number.isFinite(v.to) && v.to > v.from)
@@ -195,7 +197,7 @@ export function roomSpan(visits: ReadonlyArray<Interval>): { start: number; end:
     n += e.d
     peak = Math.max(peak, n)
   }
-  const need = Math.max(2, Math.ceil(peak * 0.2))
+  const need = Math.max(2, Math.ceil(peak * share))
   let start = first
   let end = last
   let seen = false
@@ -219,7 +221,10 @@ export function roomSpan(visits: ReadonlyArray<Interval>): { start: number; end:
  * at most two hours past the planned end; with nobody's times known, at the
  * planned end. A class that ran at another time than the
  * mission says (set for 11 am, held at 4 pm) is measured on its own real
- * time and marked `moved`, so nobody scores zero for a wrong clock.
+ * time and marked `moved`, so nobody scores zero for a wrong clock. So is a
+ * class held early that still ran into its slot (set for 8 pm, held 7 to 9):
+ * half the room was there, and gone again, half an hour or more ahead of the
+ * plan. A room opened early with a few people waiting is not that.
  */
 export function sessionWindow(
   liveAt: string | null,
@@ -232,7 +237,11 @@ export function sessionWindow(
   const planned = start + durationMin * MIN
   if (!real) return { start, end: planned }
   const overlap = Math.min(real.end, planned + 120 * MIN) - Math.max(real.start, start)
-  if (overlap < 15 * MIN && real.end - real.start >= 15 * MIN) {
+  // Held early: without this the part before the planned start counted for
+  // nothing, and someone in the room from 7:00 to 7:58 read "did not come".
+  const bulk = roomSpan(everyone, 0.5)
+  const early = !!bulk && start - bulk.start >= 30 * MIN && planned - bulk.end >= 30 * MIN
+  if ((overlap < 15 * MIN || early) && real.end - real.start >= 15 * MIN) {
     return { start: real.start, end: Math.min(real.end, real.start + (durationMin + 120) * MIN), moved: true }
   }
   // A host who opens the room late: the class began when the room filled, not when the clock said.
@@ -474,10 +483,15 @@ export function rankMembers<T extends Rankable>(rows: ReadonlyArray<T>): (T & { 
   })
 }
 
-/** "Priya Shah" -> "Priya S." -- all the leaderboard ever shows of anyone else. */
+/**
+ * "Priya Shah" -> "Priya S." -- all the leaderboard ever shows of anyone
+ * else. Someone a list brought in without a name ("Student 3210") is
+ * "Student" there, as one with no name at all is: the digits of their number
+ * are not a surname ("Student 3.").
+ */
 export function publicName(full: string): string {
   const parts = full.trim().split(/\s+/).filter(Boolean)
-  if (!parts.length) return 'Student'
+  if (!parts.length || isPlaceholderName(parts.join(' '))) return 'Student'
   const first = parts[0]!
   const last = parts.length > 1 ? parts[parts.length - 1]! : ''
   return last ? `${first} ${last[0]!.toUpperCase()}.` : first

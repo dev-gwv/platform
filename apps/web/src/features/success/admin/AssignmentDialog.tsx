@@ -12,9 +12,11 @@ import { Segmented } from '@/shared/ui/segmented'
 import { Skeleton } from '@/shared/ui/skeleton'
 import { ErrorState } from '@/shared/ui/states'
 import { cn } from '@/shared/ui/cn'
+import { useOverview } from '../api'
 import { useDeleteAssignment, useSaveAssignment } from '../api-work'
 import { istInstant, istParts, istWhen, plural } from '../format'
 import { Field } from './parts'
+import { removeAssignmentWords } from './week'
 
 /**
  * Add or edit an assignment (0326): a mission's weekly one, or a monthly one
@@ -92,6 +94,8 @@ export function AssignmentDialog({
   const save = useSaveAssignment()
   const remove = useDeleteAssignment()
   const confirm = useConfirm()
+  // With graduation on, taking an assignment away can leave students with everything sent: said before it is removed.
+  const graduationOn = !!useOverview(batch.id).data?.graduation.rule
   useEffect(() => {
     if (!open) return
     setF(formOf(assignment, kind))
@@ -145,10 +149,7 @@ export function AssignmentDialog({
     if (!assignment) return
     const yes = await confirm({
       title: `Remove “${assignment.title}”?`,
-      description:
-        assignment.submitted > 0
-          ? `${assignment.submitted === 1 ? '1 student’s' : `${assignment.submitted} students’`} sent work goes with it, photos and points too.`
-          : 'Nobody has sent anything to it yet.',
+      description: removeAssignmentWords(assignment.submitted, graduationOn),
       confirmLabel: 'Remove',
       destructive: true,
     })

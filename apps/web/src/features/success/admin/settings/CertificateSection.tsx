@@ -51,7 +51,8 @@ export function CertificateSection({ batch, overview, active }: { batch: StBatch
   }
 
   return (
-    <SectionFrame title="Certificate" dirty={dirty || first} busy={careful.busy} onSave={() => void save()} saveLabel={first && !dirty ? 'Save the certificate' : 'Save'}>
+    // Save is offered before anything is typed (the first look), but only a change is work that could be lost.
+    <SectionFrame title="Certificate" dirty={dirty || first} unsaved={dirty} busy={careful.busy} onSave={() => void save()} saveLabel={first && !dirty ? 'Save the certificate' : 'Save'}>
       {first && (
         <div className="flex items-center gap-3 rounded-xl border border-tone-amber/40 bg-tone-amber-soft px-4 py-3">
           <IconTile icon={Award} tone="amber" />

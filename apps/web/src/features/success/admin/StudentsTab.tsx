@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Award, Check, ChevronRight, Download, FileUp, Link2, ListFilter, Plus, QrCode, RefreshCw, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
 import type { StBatch, StMember } from '@ipc/contracts'
@@ -15,7 +15,7 @@ import { SkeletonCards } from '@/shared/ui/skeleton'
 import { downloadCsv, toCsv } from '@/shared/ui/csv'
 import { TONE_BG, TONE_CHIP, type ToneName } from '@/shared/ui/tones'
 import { cn } from '@/shared/ui/cn'
-import { useOverview } from '../api'
+import { afterWrite, useOverview } from '../api'
 import { fetchCertificateDocs, useEditStudent, useIssueReady, useStudents, useSyncSheet } from '../api-graduation'
 import { certificatesPdf, saveFile } from '../certificate/render'
 import { istDay } from '../format'
@@ -89,6 +89,15 @@ export function StudentsTab({ batch }: { batch: StBatch }) {
   const hasSheet = !!batch.paid_sheet_url && !!batch.paid_sheet_map
   const filtering = !!show.stage || show.unpaid
   const setShow = (next: typeof show) => setShowParam(writeShow(next))
+
+  // A dialog or drawer whose subject has gone (certificates given, the student removed, here or by someone
+  // else) is shut for good: left "open", it would come up by itself the next time anyone is ready or brought back.
+  const nobodyReady = !ready
+  const openGone = !!openId && !!q.data && !open
+  useEffect(() => {
+    if (nobodyReady) setGiving(false)
+    if (openGone) setOpenId(null)
+  }, [nobodyReady, openGone])
 
   // The overview says whether the server knows graduation yet: wait for it, so rows do not change shape under the eye.
   if (q.isPending || ov.isPending) return <SkeletonCards count={4} />
@@ -368,12 +377,11 @@ function Removed({ rows }: { rows: StMember[] }) {
             variant="outline"
             disabled={edit.isPending}
             onClick={() =>
-              edit.mutate(
-                { id: m.id, archived: false },
-                {
-                  onSuccess: () => toast.success(`${m.name} is back in the batch.`),
-                  onError: (e) => toast.error(sayError(e, 'We could not bring them back.')),
-                },
+              // Bringing back the last one takes this list away before the write is done.
+              afterWrite(
+                edit.mutateAsync({ id: m.id, archived: false }),
+                () => toast.success(`${m.name} is back in the batch.`),
+                (e) => toast.error(sayError(e, 'We could not bring them back.')),
               )
             }
           >
@@ -387,16 +395,15 @@ function Removed({ rows }: { rows: StMember[] }) {
 
 function GiveDialog({ open, words, batch, onClose }: { open: boolean; words: ReadyWords; batch: StBatch; onClose: () => void }) {
   const give = useIssueReady()
+  // Once they are given nobody is "ready" and this dialog is gone before the write is done: the answer is taken from the promise.
   const run = (include_unpaid: boolean) =>
-    give.mutate(
-      { batchId: batch.id, include_unpaid },
-      {
-        onSuccess: (r) => {
-          toast.success(givenWords(r.given))
-          onClose()
-        },
-        onError: (e) => toast.error(sayError(e, 'We could not give the certificates.')),
+    afterWrite(
+      give.mutateAsync({ batchId: batch.id, include_unpaid }),
+      (r) => {
+        toast.success(givenWords(r.given))
+        onClose()
       },
+      (e) => toast.error(sayError(e, 'We could not give the certificates.')),
     )
   // The batch's own rule picks the bold button: only the paid when it asks for the paid list.
   const paidFirst = batch.settings.graduation.paid_only

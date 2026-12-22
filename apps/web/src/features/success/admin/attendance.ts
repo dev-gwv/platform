@@ -1,5 +1,6 @@
 import type { StAttendanceRow, StMission } from '@ipc/contracts'
-import { minutesText, plural } from '../format'
+import { istTime, minutesText, plural } from '../format'
+import type { Ask } from './settings/logic'
 
 /**
  * A mission's attendance as the dialog reads it (0344): one line for every
@@ -12,11 +13,22 @@ export type Mark = 'present' | 'left' | 'absent'
 
 export interface View {
   rows: Row[]
-  absent: { id: string; name: string }[]
+  /** `joined_after`: they joined the batch after this class was over, so it never counts against them. */
+  absent: { id: string; name: string; joined_after: boolean }[]
   ignored: string[]
 }
 
-export type StudentState = 'came' | 'left' | 'absent' | 'none'
+/** `after` = joined the batch after this class: neither came nor missed. */
+export type StudentState = 'came' | 'left' | 'absent' | 'none' | 'after'
+
+/** One Zoom name on a row joined from several (a second device linked to the same student). */
+export interface PartLine {
+  /** Its place in the row's `parts`: what the server is told when this one name is taken off. */
+  index: number
+  name: string
+  /** "8:01 pm–9:58 pm · 1 h 57 min", so the admin can tell the devices apart. */
+  detail: string
+}
 
 export interface StudentLine {
   id: string
@@ -24,8 +36,10 @@ export interface StudentLine {
   state: StudentState
   /** "Came 1 h 52 min · stayed" / "Left early · 48 min" / "Did not come" / "Not counted yet". */
   sentence: string
-  /** The Zoom name they came under, when it is not their own. */
+  /** The Zoom name they came under, when it is not their own. Null on a row joined from several names: see `parts`. */
   as: string | null
+  /** On a row joined from several Zoom names: the ones that are not the student's own, each to be taken off alone. */
+  parts: PartLine[]
   byHand: boolean
   /** Their attendance row, when they have one. */
   row: Row | null
@@ -51,6 +65,9 @@ function sentenceOf(r: Row | null, recorded: boolean): { state: StudentState; se
   return { state: 'absent', sentence: 'Did not come' }
 }
 
+const partDetail = (p: Row['parts'][number]): string =>
+  [p.joined_at && p.left_at ? `${istTime(p.joined_at)}–${istTime(p.left_at)}` : null, minutesText(p.minutes)].filter(Boolean).join(' · ')
+
 /** Every student of the batch with what the mission says about them, by name. */
 export function studentLines(view: View, mission: Pick<StMission, 'attendance_source' | 'recorded'>): StudentLine[] {
   const recorded = mission.recorded || mission.attendance_source !== null
@@ -61,11 +78,14 @@ export function studentLines(view: View, mission: Pick<StMission, 'attendance_so
     seen.add(r.member_id)
     const name = r.member_name ?? r.zoom_name
     const zoom = r.zoom_name.trim()
+    const joined = r.parts.length > 1
     lines.push({
       id: r.member_id,
       name,
       ...sentenceOf(r, recorded),
-      as: zoom && plainName(zoom) !== plainName(name) ? zoom : null,
+      // A joined row is changed one name at a time: moving all of it would take the student's own attendance along.
+      as: !joined && zoom && plainName(zoom) !== plainName(name) ? zoom : null,
+      parts: joined ? r.parts.map((p, index) => ({ index, name: p.name, detail: partDetail(p) })).filter((p) => plainName(p.name) !== plainName(name)) : [],
       byHand: r.by_hand,
       row: r,
     })
@@ -73,7 +93,9 @@ export function studentLines(view: View, mission: Pick<StMission, 'attendance_so
   for (const a of view.absent) {
     if (seen.has(a.id)) continue
     seen.add(a.id)
-    lines.push({ id: a.id, name: a.name, ...sentenceOf(null, recorded), as: null, byHand: false, row: null })
+    // A class that was over before they joined is never held against them, recorded or not.
+    const says = a.joined_after ? ({ state: 'after', sentence: 'Joined after this class' } as const) : sentenceOf(null, recorded)
+    lines.push({ id: a.id, name: a.name, ...says, as: null, parts: [], byHand: false, row: null })
   }
   return lines.sort((a, b) => a.name.localeCompare(b.name))
 }
@@ -174,22 +196,98 @@ export function summaryWords(view: View, mission: Pick<StMission, 'attendance_so
   return `${came} of ${lines.length} came · ${stayed} stayed till the end${from}`
 }
 
+/** Students whose mark was made by hand: a Zoom read or a file leaves them as they are. */
+const handMarks = (rows: ReadonlyArray<Row>): number => rows.filter((r) => r.member_id && r.by_hand).length
+
 /**
- * The question before a Zoom read or a file replaces attendance that came
- * from Zoom; null when there is nothing from Zoom to replace.
+ * What a Zoom read or a file would run into, said before it is saved: it
+ * replaces attendance that came from Zoom, or (a class finished by hand) it
+ * changes nobody who holds a hand mark. Null when there is nothing to say.
  */
 export function replaceWords(view: View, mission: Pick<StMission, 'attendance_source' | 'recorded'>): string | null {
   const src = mission.attendance_source
+  if (src === 'manual') {
+    const kept = handMarks(view.rows)
+    if (!kept) return null
+    return `This class was finished by hand: ${plural(kept, 'student')} ${kept === 1 ? 'keeps' : 'keep'} the mark you gave them, whatever Zoom says. Press Undo on a student to use Zoom’s.`
+  }
   if (src !== 'csv' && src !== 'zoom') return null
   const came = studentLines(view, mission).filter((l) => l.state === 'came' || l.state === 'left').length
   return `This replaces the attendance from ${SOURCE[src]} (${came} came). Marks made by hand stay.`
 }
 
-/** "Done · everyone else did not come (5)": offered once someone is marked by hand and nothing has recorded the mission. */
+/** The question before a Zoom file is saved (`file`) or Zoom is read (`zoom`); null when nothing needs asking. */
+export function readAsk(view: View, mission: Pick<StMission, 'attendance_source' | 'recorded'>, how: 'file' | 'zoom'): Ask | null {
+  const description = replaceWords(view, mission)
+  if (!description) return null
+  // After a class finished by hand nothing from Zoom is being replaced, so the button does not say "Replace".
+  const byHand = mission.attendance_source === 'manual'
+  if (how === 'file') return { title: 'Save this Zoom file?', description, confirmLabel: byHand ? 'Save it' : 'Replace it' }
+  return { title: byHand ? 'Get it from Zoom?' : 'Get it from Zoom again?', description, confirmLabel: byHand ? 'Get it' : 'Replace it' }
+}
+
+type Read = { rows: ReadonlyArray<Row>; skipped: number; session_minutes: number | null }
+
+/**
+ * What a read holds, counted as it will be stored: a student whose hand mark
+ * stands is counted by that mark, not by what Zoom saw.
+ */
+function readCounts(rows: ReadonlyArray<Row>) {
+  return {
+    matched: rows.filter((r) => r.member_id).length,
+    came: rows.filter((r) => r.member_id && (r.minutes > 0 || r.stayed_to_end)).length,
+    kept: handMarks(rows),
+  }
+}
+
+/** The preview's line: "8 students matched · 4 keep your mark by hand · 2 names to link after you save · the class ran 2 h". */
+export function previewWords(p: Read): string {
+  const { matched, kept } = readCounts(p.rows)
+  const toLink = unmatchedRows(p.rows).length
+  return [
+    `${plural(matched, 'student')} matched`,
+    kept > 0 ? `${kept} ${kept === 1 ? 'keeps' : 'keep'} your mark by hand` : null,
+    toLink > 0 ? `${plural(toLink, 'name')} to link after you save` : null,
+    p.skipped > 0 ? `${plural(p.skipped, 'row')} skipped` : null,
+    p.session_minutes ? `the class ran ${minutesText(p.session_minutes)}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+/** After a file is saved: "Saved: 6 students came. 4 marks made by hand stayed as they were." */
+export function savedWords(rows: ReadonlyArray<Row>): string {
+  const { came, kept } = readCounts(rows)
+  return `Saved: ${plural(came, 'student')} came.${kept > 0 ? ` ${plural(kept, 'mark')} made by hand stayed as ${kept === 1 ? 'it was' : 'they were'}.` : ''}`
+}
+
+/** Zoom or the file found the class at another time that day: ask before the mission is moved to it. */
+export function moveAsk(missionNumber: number, moved: { note: string; live_at: string }): Ask {
+  return { title: `Move Mission ${missionNumber} to ${istTime(moved.live_at)}?`, description: moved.note, confirmLabel: 'Move it', cancelLabel: 'No, leave it' }
+}
+
+/** The server takes a file whose class began within 12 hours of the planned time, before it or after. */
+const SAME_LIVE_MS = 12 * 3_600_000
+
+/**
+ * A class held earlier than planned the same day: its Zoom file can be
+ * uploaded before the planned time, so the mission can be moved to when it ran.
+ */
+export function canUploadEarly(mission: Pick<StMission, 'live_at'>, now: number): boolean {
+  if (!mission.live_at) return false
+  const start = new Date(mission.live_at).getTime()
+  return start > now && start - now <= SAME_LIVE_MS
+}
+
+/**
+ * "Done · everyone else did not come (5)": offered once someone is marked by
+ * hand and nothing has recorded the mission. Students who joined the batch
+ * after this class are not among "everyone else".
+ */
 export function closeOffer(view: View, mission: Pick<StMission, 'attendance_source'>): number | null {
   if (mission.attendance_source !== null) return null
   if (!view.rows.some((r) => r.by_hand)) return null
-  return studentLines(view, { attendance_source: null, recorded: false }).filter((l) => !l.row).length
+  return studentLines(view, { attendance_source: null, recorded: false }).filter((l) => !l.row && l.state !== 'after').length
 }
 
 /** The mark a student's row stands for today, to light the right choice. */
@@ -204,7 +302,7 @@ export function withMark(view: View, memberId: string, name: string, mark: Mark 
   if (mark === 'clear') {
     // A row Zoom never saw goes; one with Zoom's times is worked out again by the server.
     if (has && !has.joined_at) {
-      return { ...view, rows: view.rows.filter((r) => r !== has), absent: [...view.absent, { id: memberId, name }] }
+      return { ...view, rows: view.rows.filter((r) => r !== has), absent: [...view.absent, { id: memberId, name, joined_after: false }] }
     }
     return { ...view, rows: view.rows.map((r) => (r === has ? { ...r, by_hand: false } : r)) }
   }
@@ -221,10 +319,46 @@ export function withMark(view: View, memberId: string, name: string, mark: Mark 
     stayed_to_end: mark === 'present',
     matched_by: 'manual',
     by_hand: true,
+    parts: has?.parts ?? [],
   }
   return {
     ...view,
     rows: has ? view.rows.map((r) => (r === has ? next : r)) : [...view.rows, next],
     absent: view.absent.filter((a) => a.id !== memberId),
   }
+}
+
+/** As the server joins the names of a row made from several devices. */
+const NAME_JOIN = ' + '
+
+/**
+ * What taking one Zoom name off a joined row does at once, before the server
+ * answers: the row keeps its other names, and the name goes to the student it
+ * was given to, or back under "Who is this?". The minutes of what is left are
+ * the server's to work out.
+ */
+export function withoutPart(view: View, rowKey: string, index: number, to: { id: string; name: string } | null): View {
+  const from = view.rows.find((r) => r.key === rowKey)
+  const part = from?.parts[index]
+  if (!from || !part) return view
+  const left = from.parts.filter((_, i) => i !== index)
+  const kept: Row = { ...from, zoom_name: left.map((p) => p.name).join(NAME_JOIN), parts: left.length > 1 ? left : [] }
+  const rows = view.rows.map((r) => (r === from ? kept : r))
+  // Given to a student who is in already: the server joins it into their row.
+  if (to && rows.some((r) => r.member_id === to.id)) return { ...view, rows }
+  const own: Row = {
+    key: `${rowKey}:${index}`,
+    member_id: to?.id ?? null,
+    member_name: to?.name ?? null,
+    zoom_name: part.name,
+    zoom_email: part.email,
+    joined_at: part.joined_at,
+    left_at: part.left_at,
+    minutes: part.minutes,
+    stayed_to_end: false,
+    matched_by: to ? 'manual' : null,
+    by_hand: false,
+    parts: [],
+  }
+  return { ...view, rows: [...rows, own], absent: to ? view.absent.filter((a) => a.id !== to.id) : view.absent }
 }

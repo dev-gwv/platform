@@ -1,7 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_ST_CERTIFICATE, stCertificateDoc } from '@ipc/contracts'
 import { indiaDay } from '../certificate/render'
-import { accentOf, fitWidth, hasAlpha, insertWord, kbOf, LOGO_RULE, pictureProblem, sampleDoc, SIGNATURE_RULE, widthSteps } from './certificate-logic'
+import {
+  accentOf,
+  firstCertificateName,
+  fitWidth,
+  hasAlpha,
+  insertWord,
+  kbOf,
+  LOGO_RULE,
+  pictureProblem,
+  PRINTED_NAME_RULE,
+  sampleDoc,
+  SIGNATURE_RULE,
+  typedCertificateName,
+  widthSteps,
+} from './certificate-logic'
 
 describe("the designer's sample certificate", () => {
   const doc = sampleDoc({ design: DEFAULT_ST_CERTIFICATE, program: 'Wedding Photography Mastery', batch: 'Batch 7', studio: 'Asha Wedding Films', origin: 'https://app.test', today: '2026-12-22' })
@@ -21,6 +35,36 @@ describe("the designer's sample certificate", () => {
     expect(accentOf({ look: 'classic', accent: null })).toBe('#b8892b')
     expect(accentOf({ look: 'royal', accent: null })).toBe('#d4af6a')
     expect(accentOf({ look: 'modern', accent: '#0f766e' })).toBe('#0f766e')
+  })
+})
+
+describe('the name an admin types for a certificate', () => {
+  it('is saved tidied, and only when it may be printed', () => {
+    expect(typedCertificateName('  Priya   Shah-Nair ')).toEqual({ name: 'Priya Shah-Nair', ok: true, why: null })
+    expect(typedCertificateName("Dr. Anne-Marie D'Souza")).toMatchObject({ ok: true, why: null })
+    expect(typedCertificateName('प्रिया नायर')).toMatchObject({ ok: true })
+    // A text-direction mark a paste brought along is taken out, not held against the name.
+    expect(typedCertificateName('\u202bPriya Shah\u202c')).toEqual({ name: 'Priya Shah', ok: true, why: null })
+  })
+
+  it('says why in a sentence when it may not, the sentence the server would answer', () => {
+    expect(PRINTED_NAME_RULE).toBe('Type the student’s own name, in letters only: no numbers, commas or brackets, and 60 letters at most.')
+    // A comma, a bracket or a digit read as "no name yet" on the student's phone, who could then replace it.
+    for (const bad of ['Priya Shah (Topper)', 'Priya Shah, Gold', 'Priya 2', 'Student 2210', 'Student', 'x'.repeat(61)]) {
+      expect(typedCertificateName(bad), bad).toMatchObject({ ok: false, why: PRINTED_NAME_RULE })
+    }
+    // Still being typed: the box is amber and the button off, and nothing is said yet.
+    for (const early of ['', ' ', 'P']) expect(typedCertificateName(early), early).toMatchObject({ ok: false, why: null })
+  })
+
+  it('starts from the student’s name as it would be printed, and from nothing when the list had none for them', () => {
+    expect(firstCertificateName('PRIYA SHAH')).toBe('Priya Shah')
+    expect(firstCertificateName('Anne-Marie D’Souza')).toBe('Anne-Marie D’Souza')
+    expect(firstCertificateName('Student 2210')).toBe('')
+    expect(firstCertificateName('Student')).toBe('')
+    // A name that cannot be printed as it stands is shown, so the admin sees what to change.
+    expect(firstCertificateName('Priya Shah (Batch 7)')).toBe('Priya Shah (Batch 7)')
+    expect(typedCertificateName(firstCertificateName('Priya Shah (Batch 7)')).why).toBe(PRINTED_NAME_RULE)
   })
 })
 

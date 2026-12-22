@@ -6,8 +6,10 @@
  *
  * It signs a fresh studio up, signs in through the login page, opens every
  * page in the menu and fails on a page error, a route error boundary, or a
- * page with no heading. Then it adds a client through the form, and checks
- * the plan page's Talk to us buttons, and the number check on a Diamond price.
+ * page with no heading. It opens the Success Tracker's public pages and taps
+ * "Use another number" on the student's sign-in. Then it adds a client through
+ * the form, and checks the plan page's Talk to us buttons, and the number
+ * check on a Diamond price.
  *
  *   WEB=http://localhost:4173 API=http://localhost:8787 PLAYWRIGHT=<path to playwright/index.mjs> node e2e/smoke.mjs
  */
@@ -113,6 +115,63 @@ try {
       else ok(`${name} opens (${path})`)
     } catch (e) {
       bad(`${name} (${path})`, `no heading: ${e.message.split('\n')[0]}`)
+    }
+  }
+
+  // The student's sign-in, one tap: "Use another number" on the name step goes back to an empty number box
+  // and sends nothing. The steps are forms in the same place on the page; when one was turned into the next
+  // in place, the button under the finger became the number form's Continue and the tap sent the same number
+  // again. No unit test can press a button (the suite has no DOM), so the tap is made here. The sign-in is
+  // answered in the browser, as the server answers a number no batch knows, so no batch or student is needed.
+  {
+    const SIGN_IN = '**/public/success/sign-in'
+    const name = 'the student sign-in, Use another number'
+    const before = errors.length
+    let sent = 0
+    await page.route(SIGN_IN, async (route) => {
+      const request = route.request()
+      if (request.method() !== 'POST') return route.fallback()
+      sent += 1
+      await route.fulfill({
+        status: 200,
+        headers: {
+          'content-type': 'application/json',
+          // The app and the API are two addresses: without these the browser hides the answer, and the app tries once more.
+          'access-control-allow-origin': (await request.headerValue('origin')) ?? '*',
+          'access-control-allow-credentials': 'true',
+        },
+        body: JSON.stringify({
+          status: 'name',
+          batch_id: '7b1d2c3e-4f50-4a6b-8c7d-9e0f1a2b3c4d',
+          batch_name: 'Batch 7',
+          program_name: 'Wedding Photography Mastery',
+          unknown: true,
+          by_link: false,
+        }),
+      })
+    })
+    try {
+      await page.goto(`${WEB}/success`)
+      await page.locator('#st-phone').fill('9876543210')
+      await page.getByRole('button', { name: 'Continue', exact: true }).click()
+      await page.getByRole('heading', { name: 'What is your name?' }).waitFor({ timeout: 20_000 })
+      await page.getByRole('button', { name: 'Use another number', exact: true }).click()
+      // A second sign-in, had the tap made one, has left and been answered by now.
+      await page.waitForTimeout(1_000)
+      const heading = (await page.locator('h1').first().innerText()).trim()
+      const box = await page
+        .locator('#st-phone')
+        .inputValue({ timeout: 2_000 })
+        .catch(() => null)
+      if (sent !== 1) bad(name, `the tap sent the number again: ${sent} sign-in requests, expected 1`)
+      else if (heading !== 'Your mobile number') bad(name, `still on "${heading}", expected "Your mobile number"`)
+      else if (box !== '') bad(name, box === null ? 'the number box is not there' : `the number box still holds "${box}"`)
+      else if (errors.length > before) bad(name, errors.slice(before).join(' | '))
+      else ok('Use another number goes back to an empty number box and sends nothing')
+    } catch (e) {
+      bad(name, e.message.split('\n')[0])
+    } finally {
+      await page.unroute(SIGN_IN)
     }
   }
 

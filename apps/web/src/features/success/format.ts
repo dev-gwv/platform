@@ -89,10 +89,14 @@ export function comingWords(iso: string, now = Date.now()): string {
   return `In ${d} days`
 }
 
-/** A deadline inside a sentence: "due Thu 24 Dec" while it is open, "closed Thu 24 Dec" after; '' without one. */
+/**
+ * A deadline inside a sentence: "due Thu 24 Dec" before it, "was due Thu 24
+ * Dec" after; '' without one. Never "closed": a late send is still taken
+ * (for half the points) and still counts for graduating.
+ */
 export function dueShort(dueAt: string | null | undefined, now = Date.now()): string {
   if (!dueAt) return ''
-  return `${new Date(dueAt).getTime() > now ? 'due' : 'closed'} ${istDayLong(dueAt)}`
+  return `${new Date(dueAt).getTime() > now ? 'due' : 'was due'} ${istDayLong(dueAt)}`
 }
 
 /** "Due today", "Due tomorrow", "Due in 2 days", "1 day late" -- by the India calendar. */

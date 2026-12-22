@@ -28,6 +28,22 @@ describe('the one next step on Home', () => {
     expect(nextStep(over, NOW)).toBeNull()
   })
 
+  it('1: someone already counted in a class that is still on can join it again', () => {
+    // Marked "left early" by hand twenty minutes in; the phone dropped off and the class runs till 7:30 pm.
+    const dropped = (over = {}) =>
+      state({
+        missions: [mission(10, 'left', { live_at: ist('2026-12-22', '17:30'), duration_min: 120, join_url: 'https://zoom.us/j/1', ...over })],
+        assignments: [work(9, { due_at: ist('2026-12-24', '23:59') })],
+      })
+    expect(nextStep(dropped(), NOW)).toMatchObject({ kind: 'join', live: true, mission: { number: 10 } })
+    expect(nextStep(dropped({ state: 'done' }), NOW)).toMatchObject({ kind: 'join', live: true })
+    // Half an hour past its planned end the class is over, and so is Join.
+    expect(nextStep(dropped(), istMs('2026-12-22', '19:59'))).toMatchObject({ kind: 'join' })
+    expect(nextStep(dropped(), istMs('2026-12-22', '20:00'))).toMatchObject({ kind: 'send', a: { mission_number: 9 } })
+    // The server sends no link once it is over: without one there is nothing to join.
+    expect(nextStep(dropped({ join_url: null }), NOW)).toMatchObject({ kind: 'send' })
+  })
+
   it('1: a class that is over today, with attendance still being counted, is never the next step', () => {
     const s = state({ missions: [mission(9, 'pending', { live_at: ist('2026-12-22', '11:00') }), mission(10, 'next', { live_at: ist('2026-12-29', '20:00') })], assignments: [work(9, { submission: sub('passed') })] })
     expect(nextStep(s, NOW)).toMatchObject({ kind: 'done', mission: { number: 10 } })

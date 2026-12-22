@@ -6,7 +6,7 @@ import type { StStudentAssignment, StStudentState } from '@ipc/contracts'
 import { ApiError } from '@/shared/api/client'
 import { cn } from '@/shared/ui/cn'
 import { fetchStudentFile, SendStalled, useSendAssignment } from '../student-api'
-import { heldCertificate, journeyOf, serverIsOld } from './journey'
+import { heldCertificate, sentLine, serverIsOld } from './journey'
 import { clearDraft, MAX_FILE_BYTES, newSendId, readDraft, roomFor, sendHint, writeDraft } from './send-check'
 import { kindOfFile, smallPhoto } from './shrink'
 import { CheckBlock, proofWords, SentFiles, SentLink } from './WorkCards'
@@ -498,20 +498,8 @@ function SentScreen({ s, a, sent, now, onChange }: { s: StStudentState; a: StStu
   const sub = a.submission
   // Read back from the server, not only written here: the counts are then true.
   const fresh = !!sub && sub.id !== sent.sendId
-  const g = s.graduation
-  const counts = fresh && !serverIsOld(s) && g.needed > 0
-  const stillMissing = g.missing.some((m) => m.assignment_id === a.id)
-  const j = journeyOf(s)
   const certificate = fresh ? heldCertificate(s) : null
-  const line = !counts
-    ? null
-    : stillMissing
-      ? W.sent.countsOncePassed
-      : g.left > 0
-        ? W.sent.count(g.done, g.needed, g.left)
-        : g.blocked === 'checking'
-          ? W.sent.last(g.done, g.needed)
-          : `${W.sent.count(g.done, g.needed, 0)}. ${j.line ?? ''}`.trim()
+  const line = fresh ? sentLine(s, a.id) : null
   return (
     <div className="space-y-4 pb-4">
       <section className="rounded-2xl border border-tone-green/40 bg-tone-green-soft/60 p-5 text-center">

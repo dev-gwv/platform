@@ -9,7 +9,7 @@ import { attempt } from '../../lib/attempt'
 import { serve } from '../files/router'
 import { loadBatch } from './shared'
 import { dueOf, isOpen } from './work'
-import { AI_CAP_WORDS, COACH_WILL_CHECK, aiConfigured, probeLinks, runAiCheck, takeAiCheck } from './ai-check'
+import { AI_CAP_WORDS, COACH_WILL_CHECK, aiConfigured, probeLinks, releaseAiCheck, runAiCheck, takeAiCheck } from './ai-check'
 import { afterChange } from './certificates'
 import { DayCounts, indiaDayOf, indiaMidnight } from './limits'
 import { studentMember } from './student-session'
@@ -63,10 +63,10 @@ export function sniffMime(b: Uint8Array): FileMime | null {
   return null
 }
 
-/** How many times today (India) this send's row already shows it was sent: all of them, when its first send was today. */
 /** AI checks one student gets on one assignment, ever, before a coach takes over (audit, 22 Dec). */
 const AI_MAX_TRIES = 5
 
+/** How many times today (India) this send's row already shows it was sent: all of them, when its first send was today. */
 export const sentToday = (prev: { first_submitted_at: string; attempts: number } | undefined, now: number): number =>
   prev && indiaDayOf(prev.first_submitted_at) === indiaDayOf(now) ? prev.attempts : 0
 
@@ -158,10 +158,11 @@ export const studentWorkRoutes = new Hono<AppEnv>()
     const sentAt = new Date(now).toISOString()
     // On time is the first send's, by this student's own deadline (never earlier than their joining day plus the batch's days).
     const onTime = prev ? prev.on_time : isOnTime(sentAt, dueOf(ctx.d, a, me.created_at))
+    // Five sends ever is its own reason, with its own words: unlike the day's caps it does not lift tomorrow.
     const ai = !aiConfigured(c.env)
       ? ('off' as const)
       : tries >= AI_MAX_TRIES
-        ? ('student' as const)
+        ? ('tries' as const)
         : takeAiCheck(ctx.company, { member: memberId, assignment: id, floor: already }, ctx.checkedToday)
     const status = ai === 'ok' ? 'ai_checking' : 'needs_review'
     const aiError =
@@ -213,12 +214,17 @@ export const studentWorkRoutes = new Hono<AppEnv>()
         // The studio's plan has no room left for uploads: not the student's to fix, and never "upgrade your plan".
         { onCode: (code) => (code === '54000' ? ('full' as const) : undefined) },
       )
-    // A send that was not stored, for whatever reason, is not one of today's eight.
-    const saved = await save().catch((err: unknown) => {
+    // A send that was not stored, for whatever reason, is not one of today's eight -- and the AI check set
+    // aside for it was never made, so it is not one of the student's three or the studio's day either.
+    const notStored = () => {
       sendCounts.release(countKey)
+      if (ai === 'ok') releaseAiCheck(ctx.company, { member: memberId, assignment: id })
+    }
+    const saved = await save().catch((err: unknown) => {
+      notStored()
       throw err
     })
-    if (!saved || saved === 'full' || !saved.id) sendCounts.release(countKey)
+    if (!saved || saved === 'full' || !saved.id) notStored()
     if (saved === 'full') fail(409, 'Your coach’s space for uploads is full. Send a Google Drive link for now.')
     if (!saved) fail(503, 'We could not save your work just now. Please try again in a minute.')
     if (saved.replay) return c.json(sent.parse({ ok: true, status: saved.replay }))

@@ -210,6 +210,10 @@ describe('ranking and what others see', () => {
     expect(publicName('Rohan kumar Verma')).toBe('Rohan V.')
     expect(publicName('Sneha')).toBe('Sneha')
     expect(publicName('  ')).toBe('Student')
+    // The list's stand-in for a missing name: the last digits of a phone number are nobody's surname.
+    expect(publicName('Student 3210')).toBe('Student')
+    expect(publicName('Student')).toBe('Student')
+    expect(publicName('Student Kumar')).toBe('Student K.')
   })
 
   it('writes how points work from the batch’s own numbers', () => {
@@ -310,6 +314,32 @@ describe('when the class really ended (0344)', () => {
     expect(new Date(w.start).toISOString()).toBe(new Date(at('16:00')).toISOString())
     expect(stayedTillEnd([visit('16:00', '18:00')], w, S.stayed)).toBe(true)
     expect(sessionWindow(at('11:00'), 120, room)!.moved).toBeUndefined()
+  })
+
+  it('measures a class held an hour early on its own clock too, though it ran into its slot', () => {
+    // Set for 8 pm, two hours; the coach held it 7 to 9.
+    const held = [...Array.from({ length: 10 }, () => visit('19:00', '21:00')), visit('19:00', '19:58'), visit('19:01', '20:10')]
+    const w = sessionWindow(at('20:00'), 120, held)!
+    expect(w.moved).toBe(true)
+    expect([new Date(w.start).toISOString(), new Date(w.end).toISOString()]).toEqual([new Date(at('19:00')).toISOString(), new Date(at('21:00')).toISOString()])
+    // In the room from 7:00 to 7:58: 58 minutes, not "did not come".
+    expect(minutesWithin([visit('19:00', '19:58')], w.start, w.end)).toBe(58)
+    expect(stayedTillEnd([visit('19:00', '21:00')], w, S.stayed)).toBe(true)
+  })
+
+  it('does not take a room opened early, with a few people waiting, for a class held early', () => {
+    // Four of twelve wait from 7:20; the class starts at 8 and ends at 9:20.
+    const waiting = [...Array.from({ length: 4 }, () => visit('19:20', '21:20')), ...Array.from({ length: 8 }, () => visit('20:00', '21:20'))]
+    const w = sessionWindow(at('20:00'), 120, waiting)!
+    expect(w.moved).toBeUndefined()
+    expect(new Date(w.start).toISOString()).toBe(new Date(at('20:00')).toISOString())
+    expect(stayedTillEnd([visit('20:00', '21:20')], w, S.stayed)).toBe(true)
+    // Everyone early, but the class ran to its planned end: on its planned clock.
+    const keen = Array.from({ length: 8 }, () => visit('19:25', '22:00'))
+    expect(sessionWindow(at('20:00'), 120, keen)!.moved).toBeUndefined()
+    // Half the room counts as the room for this, a fifth for when it emptied.
+    expect(new Date(roomSpan(waiting, 0.5)!.start).toISOString()).toBe(new Date(at('20:00')).toISOString())
+    expect(new Date(roomSpan(waiting)!.start).toISOString()).toBe(new Date(at('19:20')).toISOString())
   })
 
   it('starts when the room filled, for a class the host opened late', () => {

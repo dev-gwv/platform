@@ -9,7 +9,7 @@ import { attempt } from '../../lib/attempt'
 import { serve } from '../files/router'
 import { loadBatch } from './shared'
 import { ASSIGNMENT_COLUMNS, assignmentOut, missionFilter, queueOf, queuePage, type AssignmentRow } from './work'
-import { aiConfigured, runAiCheck, takeAiCheck } from './ai-check'
+import { aiConfigured, releaseAiCheck, runAiCheck, takeAiCheck } from './ai-check'
 import { afterChange } from './certificates'
 import { indiaMidnight } from './limits'
 
@@ -205,6 +205,7 @@ export const assignmentsRoutes = new Hono<AppEnv>()
     const id = uuidParam(c)
     const auth = c.get('auth')
     if (!aiConfigured(c.env)) fail(409, 'The AI check is not switched on. Check this one yourself.')
+    let counted = false
     const out = await attempt(c, 'success.recheck', () =>
       withUser(c.env, auth.userId, async (sql) => {
         const [cur] = await sql<{ status: string; files_removed_at: string | null }[]>`
@@ -218,6 +219,7 @@ export const assignmentsRoutes = new Hono<AppEnv>()
           select count(*)::int as n from st_submissions
            where company_id = ${auth.companyId} and ai_checked_at >= ${indiaMidnight()}::timestamptz`
         if (takeAiCheck(auth.companyId, null, today?.n ?? 0) !== 'ok') return 'cap' as const
+        counted = true
         // ai_checked_at = when this check began: the hourly tick leaves it alone for ten minutes.
         await sql`
           update st_submissions
@@ -227,6 +229,8 @@ export const assignmentsRoutes = new Hono<AppEnv>()
         return 'ok' as const
       }),
     )
+    // Counted, and then the send could not be marked for checking: the AI is asked nothing, so the studio keeps that check.
+    if (counted && out !== 'ok') releaseAiCheck(auth.companyId, null)
     if (out === null) fail(400, 'We could not start the check.')
     if (out === 'missing') fail(404, 'We could not find that send.')
     if (out === 'passed') fail(409, 'This one has passed already. Ask for a redo if you mean to take it back.')

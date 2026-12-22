@@ -4,9 +4,10 @@ import { mergeIntervals, minutesWithin, phoneNorm, sessionWindow, stayedTillEnd,
 /**
  * Getting people into the Success Tracker (0324, grown in 0344): Zoom's
  * participants report (an uploaded CSV, or the same rows from Zoom's API),
- * matched to the batch's students, and the student list read from a Google
- * Sheet, a paste or a push from TagMango / Pabbly. Pure, so every rule here
- * is tested without Zoom or Google.
+ * matched to the batch's students. The student list itself (a Google Sheet,
+ * a paste, a push from TagMango / Pabbly) is in success-roster.ts, and is
+ * exported from here too. Pure, so every rule here is tested without Zoom
+ * or Google.
  */
 
 // ── Zoom participants ──────────────────────────────────────────────────
@@ -508,6 +509,17 @@ export function aliasFor(p: Pick<ZoomPerson, 'email' | 'name'>): string {
 /** Between the Zoom names of one student who came on two devices: "Priya Shah + iPhone". */
 export const ZOOM_NAME_JOIN = ' + '
 
+/** One Zoom name of a row that stands for several (a phone and a laptop), as it would be on a row of its own. */
+export interface AttendancePart {
+  zoom_name: string
+  zoom_email: string | null
+  zoom_phone: string | null
+  joined_at: string | null
+  left_at: string | null
+  minutes: number
+  stayed_to_end: boolean
+}
+
 export interface AttendanceRow {
   /** The (first) Zoom person's key: how an admin's link finds the row in a preview. */
   key: string
@@ -520,6 +532,8 @@ export interface AttendanceRow {
   minutes: number
   stayed_to_end: boolean
   matched_by: MatchedBy | null
+  /** Each Zoom person the row was joined from, when there are several: kept so one can be taken off again. */
+  parts?: AttendancePart[]
 }
 
 /**
@@ -540,26 +554,38 @@ export function attendanceRows(
     const k = p.member_id ?? `?${p.key}`
     groups.set(k, [...(groups.get(k) ?? []), p])
   }
+  /** First join to last leave, the minutes inside the session and "stayed", for one person's visits or several people's. */
+  const score = (visits: ReadonlyArray<Interval>) => {
+    const spans = mergeIntervals(visits.map((v) => ({ from: new Date(v.joined_at).getTime(), to: new Date(v.left_at).getTime() })))
+    if (!spans.length) return null
+    const minutes = w ? minutesWithin(visits, w.start, w.end) : Math.round(spans.reduce((n, s) => n + s.to - s.from, 0) / 60_000)
+    return {
+      joined_at: new Date(spans[0]!.from).toISOString(),
+      left_at: new Date(spans[spans.length - 1]!.to).toISOString(),
+      minutes: Math.min(1440, minutes),
+      stayed_to_end: !!w && stayedTillEnd(visits, w, rule),
+    }
+  }
   const out: AttendanceRow[] = []
   for (const list of groups.values()) {
     const first = list[0]!
-    const visits = list.flatMap((p) => p.visits)
-    const spans = mergeIntervals(visits.map((v) => ({ from: new Date(v.joined_at).getTime(), to: new Date(v.left_at).getTime() })))
-    if (!spans.length) continue
-    const minutes = w ? minutesWithin(visits, w.start, w.end) : Math.round(spans.reduce((n, s) => n + s.to - s.from, 0) / 60_000)
+    const whole = score(list.flatMap((p) => p.visits))
+    if (!whole) continue
     // A second device linked to the same student is kept in the name, so the link is still known after a re-read.
     const names = [...new Set(list.map(shownZoomName))]
+    const parts = list.flatMap((p): AttendancePart[] => {
+      const own = score(p.visits)
+      return own ? [{ zoom_name: shownZoomName(p), zoom_email: p.email, zoom_phone: p.phone, ...own }] : []
+    })
     out.push({
       key: first.key,
       member_id: first.member_id,
       zoom_name: first.member_id ? names.join(ZOOM_NAME_JOIN) : names[0]!,
       zoom_email: first.email ?? list.find((p) => p.email)?.email ?? null,
       zoom_phone: list.find((p) => p.phone)?.phone ?? null,
-      joined_at: new Date(spans[0]!.from).toISOString(),
-      left_at: new Date(spans[spans.length - 1]!.to).toISOString(),
-      minutes: Math.min(1440, minutes),
-      stayed_to_end: !!w && stayedTillEnd(visits, w, rule),
+      ...whole,
       matched_by: first.matched_by,
+      ...(parts.length > 1 ? { parts } : {}),
     })
   }
   return out
@@ -579,202 +605,4 @@ export function rowPersonKeys(zoomName: string | null | undefined, email: string
   return [...keys]
 }
 
-// ── The student list (a Google Sheet, a paste, a push) ─────────────────
-
-/** Which column holds what; -1 when the sheet has no such column. */
-export interface SheetMap {
-  name: number
-  phone: number
-  email: number
-  paid: number
-}
-
-/** A first guess from the header row, for the admin to correct. */
-export function guessSheetMap(header: ReadonlyArray<string>): SheetMap {
-  const find = (re: RegExp, skip: number[] = []) => header.findIndex((h, i) => !skip.includes(i) && re.test(h.trim()))
-  const phone = find(/phone|mobile|whats\s*app|contact|number/i)
-  const email = find(/e-?mail/i)
-  const paid = find(/paid|payment|status|amount/i, [phone, email])
-  const name = find(/name/i, [phone, email, paid])
-  return { name, phone, email, paid }
-}
-
-export interface StudentRow {
-  name: string
-  phone: string
-  email: string | null
-  paid: boolean
-}
-
-const PAID_YES = new Set(['yes', 'y', 'paid', 'success', 'successful', 'captured', 'completed', 'complete', 'done', 'true', '1'])
-
-/**
- * Is a "paid" cell a yes? Only what is known to mean yes: yes, y, paid,
- * success, successful, captured, completed, complete, done, true, 1, a tick,
- * or an amount over 0. Anything else -- empty, "pending", "failed",
- * "refunded", "not paid", a word nobody has seen -- is not paid. (It used to
- * be the other way round, and "Payment failed" counted as paid.)
- */
-export function paidCell(raw: string | undefined | null): boolean {
-  const s = String(raw ?? '').trim().toLowerCase()
-  if (!s) return false
-  if (/^[✓✔✅☑]+$/u.test(s.replace(/\s+/g, ''))) return true
-  if (PAID_YES.has(s.replace(/[^\p{L}\p{N}]+/gu, ' ').trim())) return true
-  const amount = /^(?:₹|rs\.?|inr)?\s*([\d,]*\d(?:\.\d+)?)\s*(?:\/-|inr|rs\.?)?$/i.exec(s)
-  return !!amount && Number(amount[1]!.replace(/,/g, '')) > 0
-}
-
-/**
- * The Indian mobile in a sheet cell, as its ten digits, or null. Forgiving
- * where a sheet is: "+91 98765 43210", "98765-43210", "9876543210.0", a
- * number cell written "98,765,43,210", two numbers in one cell (the first
- * counts). Never invents one: an 11-digit typo, a number from another
- * country and a cell Google rounded ("9.87654E+09") are left out.
- */
-export function sheetPhone(raw: string | number | undefined | null): string | null {
-  let s = String(raw ?? '').trim()
-  if (!s) return null
-  const sci = /^(\d)(?:\.(\d+))?e\+?(\d{1,2})$/i.exec(s)
-  if (sci) {
-    // Only when every digit is there: 9.876543210E+09, never 9.87654E+09.
-    if ((sci[2]?.length ?? 0) < Number(sci[3])) return null
-    s = Number(s).toFixed(0)
-  }
-  s = s.replace(/\.0+$/, '')
-  const ten = (part: string) => /^(?:91|0)?([6-9]\d{9})$/.exec(part.replace(/\D/g, ''))?.[1] ?? null
-  const whole = ten(s)
-  if (whole) return whole
-  for (const part of s.split(/[/,;|]|\s{2,}|\bor\b|\band\b|&/i)) {
-    const hit = ten(part)
-    if (hit) return hit
-  }
-  // Two numbers with one space between them, or a number inside a few words.
-  const alone = /(?<!\d)(?:\+?91[\s-]*|0)?([6-9]\d{4})[\s-]?(\d{5})(?!\d)/.exec(s)
-  return alone ? `${alone[1]}${alone[2]}` : null
-}
-
-/** A name as it is stored: control characters out, spaces tidied, 120 at most. */
-export function cleanName(raw: string | number | undefined | null): string {
-  return String(raw ?? '')
-    .replace(/[\p{Cc}\p{Cf}]+/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 120)
-}
-
-/** What a student is called until their name is known: "Student 3210". */
-export const placeholderName = (phone: string): string => `Student ${phone.slice(-4)}`
-
-const cleanEmail = (raw: string | undefined | null): string | null => {
-  const email = String(raw ?? '').trim().toLowerCase()
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email.slice(0, 200) : null
-}
-
-export interface Roster {
-  students: StudentRow[]
-  /** Rows that hold something but no mobile number that can be read. */
-  skipped: number
-}
-
-/**
- * The students in the sheet: rows with a valid Indian mobile, once each. A
- * number on several rows is one student: the last name and email written,
- * and paid when any of its rows says so (a failed try after a paid one does
- * not undo it). With no paid column, everyone listed is paid. Rows without a
- * readable number are counted, so the sync can say so.
- */
-export function rosterFromSheet(rows: ReadonlyArray<ReadonlyArray<string>>, map: SheetMap): Roster {
-  const out = new Map<string, StudentRow>()
-  let skipped = 0
-  for (const r of rows.slice(1)) {
-    if (!r.some((c) => String(c ?? '').trim())) continue
-    const phone = map.phone >= 0 ? sheetPhone(r[map.phone]) : null
-    if (!phone) {
-      skipped++
-      continue
-    }
-    const prev = out.get(phone)
-    const name = (map.name >= 0 ? cleanName(r[map.name]) : '') || prev?.name || placeholderName(phone)
-    const email = (map.email >= 0 ? cleanEmail(r[map.email]) : null) ?? prev?.email ?? null
-    const paid = (map.paid >= 0 ? paidCell(r[map.paid]) : true) || !!prev?.paid
-    out.set(phone, { name, phone, email, paid })
-  }
-  return { students: [...out.values()], skipped }
-}
-
-/** A pasted list of students: "name, phone, email" per line, with or without a header; and the lines it could not read. */
-export function pasteRoster(text: string): Roster {
-  const rows = parseCsv(text.replace(/\t/g, ',')).filter((r) => r.some((c) => c.trim()))
-  if (!rows.length) return { students: [], skipped: 0 }
-  const header = rows[0]!
-  const hasHeader = !header.some((c) => sheetPhone(c))
-  const map = hasHeader ? guessSheetMap(header) : { name: 0, phone: 1, email: 2, paid: -1 }
-  if (!hasHeader) {
-    // Without a header, find the phone wherever it is.
-    const first = rows[0]!
-    const pi = first.findIndex((c) => sheetPhone(c))
-    map.phone = pi
-    map.name = first.findIndex((c, i) => i !== pi && c.trim() && !c.includes('@'))
-    map.email = first.findIndex((c) => c.includes('@'))
-  }
-  return rosterFromSheet(hasHeader ? rows : [[], ...rows], { ...map, paid: hasHeader ? map.paid : -1 })
-}
-
-/** A pasted list of students: "name, phone, email" per line, with or without a header. */
-export function rosterFromPaste(text: string): StudentRow[] {
-  return pasteRoster(text).students
-}
-
-/**
- * The sync's result in one sentence: "84 students · 5 new · 3 rows skipped
- * (no mobile number) · 1 removed here, left out · 1 marked not paid here,
- * left as is". Only what happened is said.
- */
-export function rosterSentence(r: { total: number; added: number; skipped?: number; removed?: number; unpaid_kept?: number }): string {
-  const n = (count: number, one: string, many: string) => `${count.toLocaleString('en-IN')} ${count === 1 ? one : many}`
-  const parts = [n(r.total, 'student', 'students'), r.added > 0 ? `${r.added.toLocaleString('en-IN')} new` : 'no one new']
-  if (r.skipped) parts.push(`${n(r.skipped, 'row', 'rows')} skipped (no mobile number)`)
-  if (r.removed) parts.push(`${r.removed.toLocaleString('en-IN')} removed here, left out`)
-  if (r.unpaid_kept) parts.push(`${r.unpaid_kept.toLocaleString('en-IN')} marked not paid here, left as is`)
-  return parts.join(' · ')
-}
-
-// ── A buyer pushed by TagMango / Pabbly ────────────────────────────────
-
-/** The fields a push is read from, as a person would name them (for the message when none holds a number). */
-export const PUSH_PHONE_FIELDS = ['phone', 'mobile', 'whatsapp', 'contact', 'phone_number', 'mobile_number'] as const
-const PUSH_NAME_FIELDS = ['name', 'full_name', 'customer_name'] as const
-const PUSH_STATUS_FIELDS = ['status', 'payment_status', 'order_status', 'transaction_status'] as const
-
-const fieldKey = (k: string) => k.toLowerCase().replace(/[^a-z0-9]+/g, '')
-
-/**
- * One buyer out of a pushed body: the fields at the top, or inside `data`.
- * Field names are read loosely ("Full Name", "fullName" and "full_name" are
- * one field). A status field that is not a yes adds or keeps the student
- * without turning paid on; no status field at all means paid (the push is
- * the purchase). `no_phone` when no field holds an Indian mobile number.
- */
-export function buyerFromPush(body: unknown): { ok: true; student: StudentRow } | { ok: false; reason: 'empty' | 'no_phone' } {
-  const one = Array.isArray(body) && body.length === 1 ? (body[0] as unknown) : body
-  const top = one && typeof one === 'object' && !Array.isArray(one) ? (one as Record<string, unknown>) : null
-  if (!top) return { ok: false, reason: 'empty' }
-  const inner = top['data'] && typeof top['data'] === 'object' && !Array.isArray(top['data']) ? (top['data'] as Record<string, unknown>) : null
-  const fields = new Map<string, string>()
-  for (const src of [top, inner]) {
-    if (!src) continue
-    for (const [k, v] of Object.entries(src)) {
-      if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') fields.set(fieldKey(k), String(v).trim())
-    }
-  }
-  if (!fields.size) return { ok: false, reason: 'empty' }
-  const read = (names: ReadonlyArray<string>) => names.map((n) => fields.get(fieldKey(n)) ?? '').find((v) => v !== '')
-  const phone = PUSH_PHONE_FIELDS.map((f) => sheetPhone(fields.get(fieldKey(f)))).find((p) => !!p) ?? null
-  if (!phone) return { ok: false, reason: 'no_phone' }
-  const name = cleanName(read(PUSH_NAME_FIELDS) ?? [fields.get('firstname'), fields.get('lastname')].filter(Boolean).join(' '))
-  const status = read(PUSH_STATUS_FIELDS)
-  return {
-    ok: true,
-    student: { name: name || placeholderName(phone), phone, email: cleanEmail(read(['email', 'email_address', 'customer_email'])), paid: status === undefined ? true : paidCell(status) },
-  }
-}
+export * from './success-roster'

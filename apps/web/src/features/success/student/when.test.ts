@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clock, dayGap, dayWords, dueWords, inWords, isOver, longDay, minutesWords, monthName, ordinal, sameMonth, shortDay, sizeWords, weekDay, whenWords } from './when'
+import { clock, dayGap, dayWords, dueWords, inWords, isOver, joinableNow, longDay, minutesWords, monthName, ordinal, sameMonth, shortDay, sizeWords, weekDay, whenWords } from './when'
 
 // Sun 27 Dec 2026, 8 pm in India.
 const LIVE = '2026-12-27T14:30:00Z'
@@ -43,6 +43,16 @@ describe('the student app’s dates', () => {
     expect(isOver(due, istNow('2026-12-25', '00:01'))).toBe(true)
     expect(isOver(due, istNow('2026-12-24', '23:00'))).toBe(false)
     expect(isOver(null, 0)).toBe(false)
+  })
+
+  it('knows when a live class can be joined: from its start to half an hour past its planned end, with a link', () => {
+    const m = { join_url: 'https://zoom.us/j/1', live_at: LIVE, duration_min: 120 }
+    expect(joinableNow(m, istNow('2026-12-27', '19:59'))).toBe(false)
+    expect(joinableNow(m, istNow('2026-12-27', '20:00'))).toBe(true)
+    expect(joinableNow(m, istNow('2026-12-27', '22:29'))).toBe(true)
+    expect(joinableNow(m, istNow('2026-12-27', '22:30'))).toBe(false)
+    expect(joinableNow({ ...m, join_url: null }, istNow('2026-12-27', '20:30'))).toBe(false)
+    expect(joinableNow({ ...m, live_at: null }, istNow('2026-12-27', '20:30'))).toBe(false)
   })
 
   it('knows the India month', () => {

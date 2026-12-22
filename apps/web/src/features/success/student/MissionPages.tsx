@@ -2,11 +2,12 @@ import { Link } from '@tanstack/react-router'
 import { Award, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, PlayCircle, Upload, Video, type LucideIcon } from 'lucide-react'
 import type { StStudentAssignment, StStudentMission, StStudentState } from '@ipc/contracts'
 import { cn } from '@/shared/ui/cn'
-import { isToSend, monthlyGroups, workByMission } from './journey'
+import { coachLink } from './coach'
+import { isToSend, monthlyGroups, ownName, workByMission } from './journey'
 import { earnedParts, missionRow, pointRules, workWords, type EarnedPart, type RowIcon } from './missions'
 import { AssignmentCard } from './WorkCards'
-import { CARD, CoachButton, EYEBROW, OUTLINE, PRIMARY, Tile, useNow, type TileTone } from './ui'
-import { dayGap, isOver, minutesWords, monthName, whenWords } from './when'
+import { CARD, CoachButton, EYEBROW, OUTLINE, PRIMARY, Tile, useNow, ZoomNameLine, type TileTone } from './ui'
+import { dayGap, isOver, joinableNow, minutesWords, monthName, whenWords } from './when'
 import { W, num } from './words'
 
 const ROW_ICON: Record<RowIcon, { icon: LucideIcon; tone: TileTone }> = {
@@ -140,10 +141,13 @@ export function StudentMission({ s, n }: { s: StStudentState; n: number }) {
 }
 
 /** The live class: one sentence for its state, Join while it is on or coming, and "Were you there?" when not counted. */
-function LiveCard({ s, m, now }: { s: StStudentState; m: StStudentMission; now: number }) {
+export function LiveCard({ s, m, now }: { s: StStudentState; m: StStudentMission; now: number }) {
   const a = m.attendance
   const coming = m.state === 'next' || m.state === 'later'
   const today = !!m.live_at && dayGap(m.live_at, now) === 0
+  // Still on by the clock: Join stays for someone already counted in it, who may have dropped off.
+  const on = joinableNow(m, now)
+  const about = W.toCoach.iWasThere(m.number, m.live_at)
   return (
     <section className={CARD}>
       <h2 className={cn(EYEBROW, 'mb-2')}>{W.live.heading}</h2>
@@ -179,17 +183,13 @@ function LiveCard({ s, m, now }: { s: StStudentState; m: StStudentMission; now: 
         </>
       )}
 
-      {(m.state === 'live' || coming) && (
+      {(m.state === 'live' || coming || on) && (
         <>
-          {(m.state === 'live' || today) && (
-            <p className="mt-2.5 text-[14.5px] leading-snug">
-              {W.next.zoomName.before}
-              <strong className="font-semibold">{s.me.name}</strong>
-              {W.next.zoomName.after}
-            </p>
+          {(m.state === 'live' || today || on) && (
+            <ZoomNameLine name={ownName(s.me)} className="mt-2.5 text-[14.5px] leading-snug" />
           )}
           {m.join_url ? (
-            <a href={m.join_url} target="_blank" rel="noreferrer" className={cn(m.state === 'live' || today ? PRIMARY : OUTLINE, 'mt-3')}>
+            <a href={m.join_url} target="_blank" rel="noreferrer" className={cn(m.state === 'live' || today || on ? PRIMARY : OUTLINE, 'mt-3')}>
               <Video className="size-5" aria-hidden /> {W.next.join}
             </a>
           ) : (
@@ -198,10 +198,11 @@ function LiveCard({ s, m, now }: { s: StStudentState; m: StStudentMission; now: 
         </>
       )}
 
-      {m.state === 'missed' && (
+      {/* Only with somewhere to send the answer: a batch with no help number or email gets no question it cannot answer. */}
+      {m.state === 'missed' && coachLink(s, about) && (
         <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-muted px-3.5 py-2.5">
           <p className="text-[15px] font-medium">{W.live.wereYouThere}</p>
-          <CoachButton s={s} about={W.toCoach.iWasThere(m.number, m.live_at)} label={W.live.tellCoach} />
+          <CoachButton s={s} about={about} label={W.live.tellCoach} />
         </div>
       )}
     </section>

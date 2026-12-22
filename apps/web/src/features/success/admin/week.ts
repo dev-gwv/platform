@@ -476,7 +476,7 @@ export interface MissionLine {
   leadTone: Tone
   /** "7 of 14 sent": drawn as the button that opens Who has not. */
   sent: string | null
-  /** "due Thu" / "closed". */
+  /** "due Thu" before the deadline, "was due Thu" after (a late send is still taken). */
   due: string | null
 }
 
@@ -498,7 +498,7 @@ export function missionLine(m: OvMission, students: number, now: number): Missio
     lead,
     leadTone,
     sent: `${m.work.submitted} of ${students} sent`,
-    due: m.work.due_at ? (open ? `due ${istWeekday(m.work.due_at)}` : 'closed') : null,
+    due: m.work.due_at ? `${open ? 'due' : 'was due'} ${istWeekday(m.work.due_at)}` : null,
   }
 }
 
@@ -515,6 +515,9 @@ export function zoomIdFromLink(link: string): string | null {
   return hit ? hit[1]! : null
 }
 
+/** Said before anything is removed that students may be waiting on: once it is gone they may have sent everything. */
+const THEN_CERTIFICATES = ' Students who have then sent everything get their certificates.'
+
 /** What goes with a mission, said before it is removed. */
 export function removeMissionWords(m: Pick<OvMission, 'work'>, graduationOn: boolean): string {
   const sends = m.work?.submitted ?? 0
@@ -524,5 +527,15 @@ export function removeMissionWords(m: Pick<OvMission, 'work'>, graduationOn: boo
       : m.work
         ? 'its attendance and its assignment'
         : 'its attendance'
-  return `This takes away ${what}.${graduationOn && m.work ? ' Students who have then sent everything get their certificates.' : ''}`
+  return `This takes away ${what}.${graduationOn && m.work ? THEN_CERTIFICATES : ''}`
+}
+
+/**
+ * What goes with an assignment, said before it is removed. With one fewer to
+ * send, students who lacked only this one graduate at once, and a
+ * certificate given is kept: the question says so first.
+ */
+export function removeAssignmentWords(sends: number, graduationOn: boolean): string {
+  const what = sends > 0 ? `${sends === 1 ? '1 student’s' : `${sends} students’`} sent work goes with it, photos and points too.` : 'Nobody has sent anything to it yet.'
+  return `${what}${graduationOn ? THEN_CERTIFICATES : ''}`
 }

@@ -154,6 +154,7 @@ export function StudentShell({
 }
 
 /** A round badge with someone's initials, in one of the tones. */
+/** A person's initials on a round tile; with none to show (their name is not known yet), a plain figure. */
 export function Initials({ text, tone = 'blue', size = 40, ring }: { text: string; tone?: Tone; size?: number; ring?: boolean }) {
   return (
     <span
@@ -161,7 +162,7 @@ export function Initials({ text, tone = 'blue', size = 40, ring }: { text: strin
       style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }}
       aria-hidden
     >
-      {text}
+      {text || <UserRound style={{ width: Math.round(size * 0.5), height: Math.round(size * 0.5) }} />}
     </span>
   )
 }

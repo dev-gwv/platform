@@ -16,6 +16,12 @@ export const PRIMARY = cn(BIG, 'bg-tone-blue text-white active:opacity-90 disabl
 export const OUTLINE = cn(BIG, 'border border-border bg-card text-foreground active:bg-muted disabled:opacity-50')
 /** A quiet second action: still a box you can see, just lighter. */
 export const QUIET = 'inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3.5 text-[15px] font-medium text-foreground active:bg-muted'
+/**
+ * A sheet's Close in the student app: the shared one is a bare 24 px icon,
+ * right for a mouse; a thumb gets 44 px and a box it can see. In px, since
+ * the app's root is 14 px.
+ */
+export const CLOSE_44 = 'flex size-[44px] items-center justify-center border border-border bg-card p-0'
 export const EYEBROW = 'text-[13px] font-semibold uppercase tracking-[0.08em] text-muted-foreground'
 
 /** The time, kept fresh: "Today 8 pm · in 2 hours" must not sit still on an open screen. */
@@ -83,6 +89,27 @@ export function CoachButton({
         </>
       )}
     </a>
+  )
+}
+
+/**
+ * "In Zoom, keep your name as Priya Nair. That is how you are counted." With
+ * no name of their own yet, the same advice with none in it: the list's
+ * "Student 2210" is never shown as theirs, least of all as the name to keep.
+ */
+export function ZoomNameLine({ name, className }: { name: string | null; className?: string }) {
+  return (
+    <p className={className}>
+      {name ? (
+        <>
+          {W.next.zoomName.before}
+          <strong className="font-semibold">{name}</strong>
+          {W.next.zoomName.after}
+        </>
+      ) : (
+        W.next.zoomNoName
+      )}
+    </p>
   )
 }
 

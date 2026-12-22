@@ -11,7 +11,7 @@ import { CertificateCanvas } from '../certificate/CertificateCanvas'
 import { canShareFile, isIos, saveFile, shareFile, shareWords } from '../certificate/render'
 import { useCertificateFiles } from '../certificate/useCertificateFiles'
 import { studentKeys, useFixCertificateName, useStudentCertificate } from '../student-api'
-import { heldCertificate, journeyOf } from './journey'
+import { heldCertificate, journeyOf, leftOf } from './journey'
 import { JourneyCard } from './JourneyCard'
 import { markMomentSeen, markNameConfirmed, nameConfirmed } from './moment'
 import { tidyName } from './sign-in'
@@ -22,6 +22,11 @@ import { W, missionShort } from './words'
  * The student's certificate (0344): the first time, "is your name right?";
  * then the picture, Save to phone, Share and a PDF for printing. Before they
  * have one: the same journey card as Home, with what is still to send.
+ *
+ * A student who came in without a name (a payment push or a sheet row with
+ * only a number) is printed as "Student 2210". They are never asked whether
+ * that is right: the page opens on an empty box, and the certificate is
+ * shown only once their own name is on it.
  */
 export function StudentCertificate({ s }: { s: StStudentState }) {
   const held = heldCertificate(s)
@@ -31,7 +36,7 @@ export function StudentCertificate({ s }: { s: StStudentState }) {
         <ChevronLeft className="size-5" aria-hidden /> {W.tabs.home}
       </Link>
       <h1 className="text-[26px] font-bold leading-tight tracking-tight">{held ? W.certificate.yours : W.certificate.title}</h1>
-      {held ? <Held s={s} brief={held} /> : <NotYet s={s} />}
+      {held ? <HeldCertificate s={s} brief={held} /> : <NotYet s={s} />}
     </div>
   )
 }
@@ -48,7 +53,8 @@ function NotYet({ s }: { s: StStudentState }) {
       <JourneyCard s={s} now={now} greet={false} />
       {j.kind === 'going' && shown.length > 0 && (
         <section>
-          <h2 className="mb-2 px-1 text-[17px] font-semibold leading-snug">{W.certificate.need(s.graduation.left)}</h2>
+          {/* Only what is theirs to send: a send that waits for its check is not asked for again. */}
+          <h2 className="mb-2 px-1 text-[17px] font-semibold leading-snug">{W.certificate.need(leftOf(s.graduation).toSend)}</h2>
           <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
             {shown.map((m) => {
               const name = m.mission_number !== null ? missionShort(m.mission_number) : m.title
@@ -87,9 +93,10 @@ function NotYet({ s }: { s: StStudentState }) {
   )
 }
 
-function Held({ s, brief }: { s: StStudentState; brief: StCertificateBrief }) {
+export function HeldCertificate({ s, brief }: { s: StStudentState; brief: StCertificateBrief }) {
   const qc = useQueryClient()
   const q = useStudentCertificate(true)
+  const fix = useFixCertificateName()
   const [confirmed, setConfirmed] = useState(() => nameConfirmed(brief.code))
   const [editing, setEditing] = useState(false)
   // Looking at it here is having seen it: the graduation moment does not open over it afterwards.
@@ -120,11 +127,18 @@ function Held({ s, brief }: { s: StStudentState; brief: StCertificateBrief }) {
   }
   const doc = q.data
   const canFix = s.graduation.name_fix_left
+  // Printed with no name that may stand on it (the list's "Student 2210"): theirs is asked for before anything else.
+  // Typing it does not use up their one change; the server takes it by the same test.
+  const unnamed = !validPrintedName(doc.certificate.name)
 
-  if (editing)
+  // The box stays up while a name is on its way to the server, so no other step shows for a moment in between.
+  if (unnamed || editing || fix.isPending)
     return (
       <NameEdit
+        s={s}
         doc={doc}
+        fix={fix}
+        first={unnamed}
         onCancel={() => setEditing(false)}
         onSaved={() => {
           markNameConfirmed(brief.code)
@@ -249,10 +263,30 @@ export function Picture({ doc, saveOnly }: { doc: StCertificateDoc; saveOnly?: b
   )
 }
 
-/** One box; the certificate is redrawn as they type; then "one time only" is asked before it is saved. */
-function NameEdit({ doc, onCancel, onSaved }: { doc: StCertificateDoc; onCancel: () => void; onSaved: () => void }) {
-  const fix = useFixCertificateName()
-  const [typed, setTyped] = useState(doc.certificate.name)
+/**
+ * One box; the certificate is redrawn as they type; then "one time only" is
+ * asked before it is saved. `first`: there is no name on it yet -- the box
+ * starts empty, nothing is drawn until a name is typed, and saving it is not
+ * their one change (so it is not asked about, and there is nothing to cancel).
+ */
+function NameEdit({
+  s,
+  doc,
+  fix,
+  first: firstNow,
+  onCancel,
+  onSaved,
+}: {
+  s: StStudentState
+  doc: StCertificateDoc
+  fix: ReturnType<typeof useFixCertificateName>
+  first: boolean
+  onCancel: () => void
+  onSaved: () => void
+}) {
+  // As the box opened: it stays "first" while the saved name is on its way back.
+  const [first] = useState(firstNow)
+  const [typed, setTyped] = useState(first ? '' : doc.certificate.name)
   const [asking, setAsking] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // As it will be printed: spaces tidied, and a name typed all in one case given its capitals.
@@ -279,29 +313,35 @@ function NameEdit({ doc, onCancel, onSaved }: { doc: StCertificateDoc; onCancel:
         id="st-cert-name"
         autoComplete="name"
         autoCapitalize="words"
+        placeholder={first ? W.signIn.namePlaceholder : undefined}
         value={typed}
         maxLength={60}
         onChange={(e) => setTyped(e.target.value)}
         className={cn(
-          'h-[56px] w-full rounded-xl border-2 bg-card px-3.5 text-[19px] font-semibold outline-none',
+          'h-[56px] w-full rounded-xl border-2 bg-card px-3.5 text-[19px] font-semibold outline-none placeholder:font-normal placeholder:text-muted-foreground/60',
           valid ? 'border-tone-green/60 focus:border-tone-green' : 'border-dashed border-tone-amber focus:border-tone-amber',
         )}
       />
       {!valid && typed.trim() !== '' && <p className="text-[14px] text-muted-foreground">{W.certificate.nameBad}</p>}
       {valid && same && <p className="text-[14px] text-muted-foreground">{W.certificate.nameSame}</p>}
-      <CertificateCanvas doc={preview} label={W.certificate.alt(preview.certificate.name)} />
+      {(!first || valid) && <CertificateCanvas doc={preview} label={W.certificate.alt(preview.certificate.name)} />}
       {error && (
         <p role="alert" className="rounded-xl bg-muted px-3.5 py-2.5 text-[15px] font-medium">
           {error}
         </p>
       )}
-      <button type="button" className={PRIMARY} disabled={!valid || same || fix.isPending} onClick={() => setAsking(true)}>
+      <button type="button" className={PRIMARY} disabled={!valid || same || fix.isPending} onClick={() => (first ? save() : setAsking(true))}>
         {fix.isPending && <Loader2 className="size-5 animate-spin" aria-hidden />} {W.certificate.nameSave}
       </button>
       <Ask open={asking} title={W.certificate.nameOnce(name)} yes={W.certificate.nameSaveShort} onYes={save} onNo={() => setAsking(false)} />
-      <button type="button" className={OUTLINE} disabled={fix.isPending} onClick={onCancel}>
-        {W.common.cancel}
-      </button>
+      {first ? (
+        // Nothing to go back to. If the name could not be saved, the way on is the coach.
+        error && <CoachButton s={s} about={W.toCoach.name} className={OUTLINE} />
+      ) : (
+        <button type="button" className={OUTLINE} disabled={fix.isPending} onClick={onCancel}>
+          {W.common.cancel}
+        </button>
+      )}
     </section>
   )
 }

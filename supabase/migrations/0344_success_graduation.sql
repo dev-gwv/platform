@@ -12,12 +12,15 @@
 --     away for any reason takes its files with it (trigger).
 --   * Attendance: marks set by hand (by_hand) that a Zoom sync leaves alone;
 --     a mission can be 'manual'; the batch carries the weekly Zoom meeting
---     and join link for every mission.
+--     and join link for every mission; a row joined from two devices keeps
+--     each one (parts), so a wrong one can be taken off again.
 --   * The student list: a join link per batch (join_code), a list-push
 --     address for TagMango / Pabbly (ingest_key), source 'webhook'.
 --   * Sign-in: a graduate of a finished batch can still sign in; a join link
 --     always means its batch; the bare address keeps taking new numbers only
---     for the batches that were running before this release (bare_join).
+--     for the batches that were running before this release (bare_join); a
+--     batch moved back to Draft shuts the app for phones already signed in;
+--     a student a list brought in without a name is asked for it on the way in.
 --   * The server's Zoom keys serve only studios switched on for them
 --     (st_zoom_allowed): the platform's own studios (0343), and any other
 --     once it is switched on ('success_zoom').
@@ -112,6 +115,19 @@ alter table st_missions add constraint st_missions_attendance_source_check
 
 -- Set by hand: a later sync from Zoom or a new CSV leaves the row as it is.
 alter table st_attendance add column if not exists by_hand boolean not null default false;
+
+-- A row that stands for several Zoom names (a second device linked to a
+-- student who already had a row) keeps each one as it was on its own:
+-- [{zoom_name, zoom_email, zoom_phone, joined_at, left_at, minutes,
+-- stayed_to_end}]. Without them a wrong link could only be undone by moving
+-- the student's own attendance away with it. Null for a row of one name.
+alter table st_attendance add column if not exists parts jsonb;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'st_attendance_parts_check') then
+    alter table st_attendance add constraint st_attendance_parts_check
+      check (parts is null or case when jsonb_typeof(parts) = 'array' then jsonb_array_length(parts) between 2 and 50 else false end);
+  end if;
+end $$;
 
 -- ── Students: pushed by TagMango / Pabbly ──────────────────────────────
 alter table st_members drop constraint if exists st_members_source_check;
@@ -455,11 +471,28 @@ $$;
 revoke all on function st_join_info(text) from public, anon, authenticated;
 grant execute on function st_join_info(text) to service_role;
 
+-- Is this the name a list gave a student for want of their own? "Student
+-- 3210" (a sheet row or a push with no name: the last four digits of the
+-- number) or the bare "Student" a sheet row was given before 0344. The one
+-- test for it in the database; isPlaceholderName in packages/domain is the
+-- same test for the API and the screens.
+create or replace function st_placeholder_name(p_name text)
+returns boolean
+language sql
+immutable
+set search_path = public
+as $$
+  select coalesce(p_name, '') ~* '^student( [0-9]{4})?$'
+$$;
+revoke all on function st_placeholder_name(text) from public, anon;
+grant execute on function st_placeholder_name(text) to authenticated, service_role;
+
 -- A student signs in with their number.
 -- p_phone: what they typed; the last ten digits count. p_batch: the batch they
 -- picked. p_token_hash: sha-256 (hex) of a random token the API made and hands
--- back once. p_name: their name, when they join an open batch. p_join: the
--- join code of the link they opened, if any.
+-- back once. p_name: their name, when they join an open batch or their
+-- batch's list had none for them. p_join: the join code of the link they
+-- opened, if any.
 --
 -- A member signs in to a running or finished batch (a graduate comes back for
 -- their certificate) where they are on the paid list, Zoom has seen them, the
@@ -471,10 +504,18 @@ grant execute on function st_join_info(text) to service_role;
 --   {status:'invalid'}                          not a ten-digit Indian mobile
 --   {status:'none'}                             no batch knows it, none is open
 --   {status:'pick', batches:[...]}              more than one: which?
---   {status:'name', batch_id, batch_name, ...}  joining: what is your name?
+--   {status:'name', batch_id, batch_name, ...}  what is your name?
 --   {status:'ok', member_id, batch_id, joined}  signed in; the session is stored
 -- 'pick' and 'name' for a number that is joining carry unknown:true and
 -- by_link (it came with a good join code), so the API can count it fairly.
+--
+-- A student a list brought in without a name (st_placeholder_name) is asked
+-- for it too, before they are let in: 'name' with known:true and
+-- unknown:false, since the number is one a batch knows. Without it every
+-- student of a list that holds only numbers stayed "Student 3210", and Zoom
+-- could match none of them by name. The name they send goes over the list's
+-- stand-in only, never over a name a person has typed; 'ok' then carries
+-- named:true.
 drop function if exists st_sign_in(text, uuid, text, text);
 create or replace function st_sign_in(p_phone text, p_batch uuid, p_token_hash text, p_name text, p_join text default null)
 returns jsonb
@@ -494,6 +535,14 @@ declare
   v_joined boolean := false;
   v_open   jsonb;
   v_pick   jsonb;
+  v_stored text;
+  v_batch_name text;
+  v_program_name text;
+  v_named  boolean := false;
+  -- A name is words: no digits, links or symbols. Any script. Never the stand-in a list writes for a missing one.
+  v_name_ok boolean := char_length(v_name) between 2 and 60
+                       and v_name !~ '[0-9[:cntrl:]<>@/\\:;{}|_=+~^%$#*!?"]'
+                       and not st_placeholder_name(v_name);
 begin
   if v_phone !~ '^[6-9][0-9]{9}$' then
     return jsonb_build_object('status', 'invalid');
@@ -536,15 +585,30 @@ begin
   end if;
 
   if v_n = 1 then
-    select m.id, m.batch_id, m.company_id into v_member, v_batch, v_company
+    select m.id, m.batch_id, m.company_id, m.name, b.name, p.name
+      into v_member, v_batch, v_company, v_stored, v_batch_name, v_program_name
       from st_members m
       join st_batches b on b.id = m.batch_id
+      join st_programs p on p.id = b.program_id
      where m.phone_norm = v_phone and m.archived_at is null and b.status in ('active', 'finished')
        and (b.open_signin or m.paid
             or exists (select 1 from st_attendance a where a.member_id = m.id and (a.minutes > 0 or a.stayed_to_end))
             or exists (select 1 from st_certificates ct where ct.member_id = m.id))
        and (v_batch_in is null or m.batch_id = v_batch_in)
      limit 1;
+    -- On the list without a name: asked for it before they go in.
+    if st_placeholder_name(v_stored) then
+      if v_name = '' then
+        return jsonb_build_object('status', 'name', 'batch_id', v_batch, 'unknown', false, 'known', true,
+                                  'by_link', v_join is not null, 'batch_name', v_batch_name, 'program_name', v_program_name);
+      end if;
+      if not v_name_ok then
+        raise exception 'A name is 2 to 60 letters.' using errcode = '22023';
+      end if;
+      -- Only over the stand-in: a name typed meanwhile (by the coach, or on another phone) stays.
+      update st_members set name = v_name where id = v_member and st_placeholder_name(name);
+      v_named := found;
+    end if;
   else
     -- Not in the batch asked for (or in none at all): an open batch takes it.
     v_open := st_open_batches(v_phone, v_join);
@@ -564,8 +628,7 @@ begin
       return jsonb_build_object('status', 'name', 'batch_id', v_batch, 'unknown', true, 'by_link', v_join is not null,
                                 'batch_name', v_pick ->> 'batch_name', 'program_name', v_pick ->> 'program_name');
     end if;
-    -- A name is words: no digits, links or symbols. Any script.
-    if char_length(v_name) not between 2 and 60 or v_name ~ '[0-9[:cntrl:]<>@/\\:;{}|_=+~^%$#*!?"]' then
+    if not v_name_ok then
       raise exception 'A name is 2 to 60 letters.' using errcode = '22023';
     end if;
 
@@ -588,8 +651,41 @@ begin
   insert into st_sessions (company_id, member_id, token_hash) values (v_company, v_member, p_token_hash);
   update st_members set linked_at = coalesce(linked_at, now()), last_seen_at = now() where id = v_member;
   return jsonb_build_object('status', 'ok', 'member_id', v_member, 'batch_id', v_batch, 'joined', v_joined,
-                            'by_link', v_join is not null);
+                            'by_link', v_join is not null, 'named', v_named);
 end
 $$;
 revoke all on function st_sign_in(text, uuid, text, text, text) from public, anon, authenticated;
 grant execute on function st_sign_in(text, uuid, text, text, text) to service_role;
+
+-- ── A session opens the app only while its batch is running or finished ──
+-- (0324's body, one line changed.) The member a token belongs to, or null
+-- when it has expired, was signed out, or its batch is not running or
+-- finished. Before this only an archived batch shut it: a batch moved back to
+-- Draft kept every phone already signed in for 180 days, while the screen
+-- said its students could not open the app. Nothing is ended: the same
+-- sign-in works again once the batch is running. Marks the student as seen.
+create or replace function st_session_member(p_token_hash text)
+returns uuid
+language plpgsql
+set search_path = public
+as $$
+declare
+  v_member uuid;
+begin
+  if p_token_hash is null or p_token_hash !~ '^[0-9a-f]{64}$' then
+    return null;
+  end if;
+  update st_sessions s set last_used_at = now()
+    from st_members m join st_batches b on b.id = m.batch_id
+   where s.token_hash = p_token_hash and s.revoked_at is null and s.expires_at > now()
+     and m.id = s.member_id and m.archived_at is null and b.status in ('active', 'finished')
+  returning s.member_id into v_member;
+  if v_member is not null then
+    update st_members set last_seen_at = now()
+     where id = v_member and (last_seen_at is null or last_seen_at < now() - interval '5 minutes');
+  end if;
+  return v_member;
+end
+$$;
+revoke all on function st_session_member(text) from public, anon, authenticated;
+grant execute on function st_session_member(text) to service_role;

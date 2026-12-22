@@ -1,5 +1,6 @@
 import { waLink } from '@ipc/domain'
 import type { StStudentState } from '@ipc/contracts'
+import { ownName } from './journey'
 import { W } from './words'
 
 /**
@@ -17,7 +18,7 @@ export const lastFour = (masked: string): string => {
 }
 
 export function coachMessage(s: Who, about: string): string {
-  return `${W.toCoach.hello(s.me.name, s.batch_name, lastFour(s.me.phone_masked))} ${about}`
+  return `${W.toCoach.hello(ownName(s.me), s.batch_name, lastFour(s.me.phone_masked))} ${about}`
 }
 
 export interface CoachLink {

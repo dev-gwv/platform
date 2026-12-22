@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_ST_GRADUATION } from '@ipc/contracts'
 import {
   appTitleFor,
@@ -13,7 +13,9 @@ import {
   ingestWords,
   joinOffAsk,
   keepOptions,
+  LEAVE_SETTINGS_ASK,
   missionRange,
+  PABBLY_STEPS,
   paidOnlyLabel,
   pickSheetMap,
   pointsWords,
@@ -26,6 +28,7 @@ import {
   statusWords,
   stayedWords,
   storedWords,
+  unsavedBook,
   whoSentence,
   zoomIdFromLink,
   zoomIdWords,
@@ -151,6 +154,40 @@ describe('the student list section', () => {
     expect(ingestWords({ ingest_last_at: '2026-12-22T10:00:00Z', ingest_count: 42, ingest_last_error: 'no mobile number', ingest_last_error_at: '2026-12-21T10:07:00Z' }, ago).error).toBeNull()
     // Nothing has got through yet, but one was refused.
     expect(ingestWords({ ingest_last_at: null, ingest_count: 0, ingest_last_error: 'no mobile number', ingest_last_error_at: '2026-12-22T10:07:00Z' }, ago)).toMatchObject({ started: false, error: 'The last one could not be read: no mobile number · <10:07>' })
+  })
+})
+
+describe('the Pabbly steps beside the address', () => {
+  it('name steps Pabbly really has', () => {
+    // "Webhook by Pabbly" is a trigger only: the step that posts to an address is API by Pabbly.
+    expect(PABBLY_STEPS).toEqual(['Trigger: TagMango, New Order.', 'Action: API by Pabbly, Execute API Request, method POST.', 'Paste this address as the URL; send name, phone and email.'])
+    expect(PABBLY_STEPS.join(' ')).not.toContain('Webhook')
+  })
+})
+
+describe('leaving Settings with something unsaved', () => {
+  it('knows whether any section holds something typed and not saved', () => {
+    const heard = vi.fn()
+    const book = unsavedBook(heard)
+    expect(book.any()).toBe(false)
+    book.report('Certificate', true)
+    book.report('Batch', true)
+    // Told once, when the first section became unsaved.
+    expect(heard.mock.calls).toEqual([[true]])
+    // One of the two is saved: the other still holds work.
+    book.report('Certificate', false)
+    expect(book.any()).toBe(true)
+    expect(heard).toHaveBeenCalledTimes(1)
+    book.report('Batch', false)
+    expect(book.any()).toBe(false)
+    expect(heard.mock.calls).toEqual([[true], [false]])
+    // A section that was never unsaved, or says so twice, changes nothing.
+    book.report('Batch', false)
+    expect(heard).toHaveBeenCalledTimes(2)
+  })
+
+  it('asks in plain words, and staying is the safe button', () => {
+    expect(LEAVE_SETTINGS_ASK).toMatchObject({ title: 'Leave without saving?', description: 'Your changes in Settings are not saved yet.', confirmLabel: 'Leave', cancelLabel: 'Stay' })
   })
 })
 

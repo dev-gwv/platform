@@ -2,12 +2,13 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { Award } from 'lucide-react'
 import type { StStudentState } from '@ipc/contracts'
+import { validPrintedName } from '@ipc/domain'
 import { Sheet, SheetContent } from '@/shared/ui/sheet'
 import { useCertificateFiles } from '../certificate/useCertificateFiles'
 import { useStudentCertificate } from '../student-api'
-import { heldCertificate, serverIsOld } from './journey'
+import { certificateName, heldCertificate, serverIsOld } from './journey'
 import { markMomentSeen, momentSeen, shouldCelebrate } from './moment'
-import { MiniCertificate, OUTLINE, PRIMARY } from './ui'
+import { CLOSE_44, MiniCertificate, OUTLINE, PRIMARY } from './ui'
 import { W } from './words'
 
 /**
@@ -29,12 +30,14 @@ export function GraduationMoment({ s }: { s: StStudentState }) {
     setOpen(true)
   }, [due, code])
 
-  const q = useStudentCertificate(open)
-  const made = useCertificateFiles(open ? q.data : null)
+  // A certificate still printed "Student 2210" is not drawn here: its own page asks for the name first.
+  const named = !!cert && validPrintedName(cert.name)
+  const q = useStudentCertificate(open && named)
+  const made = useCertificateFiles(open && named ? q.data : null)
   if (!open || !cert) return null
   return (
     <Sheet open onOpenChange={setOpen}>
-      <SheetContent title={W.moment.title} className="border-l-0 sm:max-w-none">
+      <SheetContent title={W.moment.title} className="border-l-0 sm:max-w-none" closeClassName={CLOSE_44}>
         <Confetti />
         <div className="relative mx-auto flex w-full max-w-[440px] flex-1 flex-col items-center justify-center gap-4 overflow-y-auto px-5 py-10 text-center">
           <span className="flex size-[72px] items-center justify-center rounded-full bg-gradient-to-br from-[#fbd772] to-[#e39c14] text-[#1b2a4a] shadow-md" aria-hidden>
@@ -47,7 +50,7 @@ export function GraduationMoment({ s }: { s: StStudentState }) {
           {made.pictureUrl ? (
             <img src={made.pictureUrl} alt={W.certificate.alt(cert.name)} className="block h-auto w-full rounded-lg border border-border bg-white shadow-lg" />
           ) : (
-            <MiniCertificate name={cert.name} className="w-[200px] border-4" />
+            <MiniCertificate name={certificateName(s)} className="w-[200px] border-4" />
           )}
           <div className="w-full space-y-2.5 pt-2">
             <button

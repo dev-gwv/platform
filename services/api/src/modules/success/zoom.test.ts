@@ -96,7 +96,8 @@ describe('the Zoom client', () => {
     const list = () => Response.json({ meetings: [{ uuid: 'xyz==', start_time: '2026-12-22T05:28:00Z' }, { uuid: '/ab//c==', start_time: '2026-12-15T05:25:00Z' }] })
 
     expect((await client(list).participantsOn('81234567890', at('2026-12-22'))).map((p) => p.name)).toEqual(['Today'])
-    expect(calls.some((u) => u.includes('/instances'))).toBe(false)
+    // That day's sessions are always asked for (the link may have been opened twice); the latest one is not counted twice.
+    expect(calls.some((u) => u.includes('/instances'))).toBe(true)
     expect((await client(list).participantsOn('81234567890', at('2026-12-15'))).map((p) => p.name)).toEqual(['Last week'])
     expect(calls.at(-1)).toContain('%252Fab%252F%252Fc%253D%253D')
     // No session that day, or the app may not list sessions: said plainly, never another day's people.
@@ -118,11 +119,50 @@ describe('the Zoom client', () => {
       // Zoom answers the meeting ID with its latest session: the evening one.
       return Response.json({ participants: sessions['evening'] })
     })
-    const all = await zoom.participantsOn('81234567890', at('2026-12-22'), 120)
+    const all = await zoom.participantsOn('81234567890', at('2026-12-22'))
     // Both sessions of the day come back, the evening one once; the one rule then takes the class.
     expect(all).toHaveLength(5)
     const picked = pickSession(visitsFromApi(all), '2026-12-22T05:30:00.000Z', 120)
     expect(picked.ok && picked.session.visits.map((v) => v.name).sort()).toEqual(['Asha', 'Host', 'Ravi'])
+  })
+
+  /** Zoom for one meeting ID opened twice in a day: the ID alone answers with the second session, each session answers by its own id. */
+  const openedTwice = (first: ReturnType<typeof day>[], second: ReturnType<typeof day>[], startOfSecond: string) => {
+    const calls: string[] = []
+    const zoom = zoomClient(KEYS, async (url) => {
+      calls.push(url)
+      if (url.includes('oauth')) return Response.json({ access_token: 't' })
+      if (url.includes('/instances'))
+        return Response.json({ meetings: [{ uuid: 'first', start_time: '2026-12-22T14:29:00Z' }, { uuid: 'second', start_time: startOfSecond }] })
+      if (url.includes('/report/meetings/first/')) return Response.json({ participants: first })
+      return Response.json({ participants: second })
+    })
+    return { zoom, calls }
+  }
+  // Mission at 8 pm India (14:30 UTC), two hours.
+  const LIVE = '2026-12-22T14:30:00.000Z'
+  const people = (n: number, from: string, to: string) => Array.from({ length: n }, (_, i) => day('2026-12-22', `Student ${i + 1}`, from, to))
+
+  it('a student who opens the link again after class does not become the whole class', async () => {
+    // The class ran 8:00-9:30 pm with 41 in the room; one of them came back in at 9:45 for three minutes.
+    const { zoom, calls } = openedTwice(people(41, '14:30', '16:00'), [day('2026-12-22', 'Student 7', '16:15', '16:18')], '2026-12-22T16:15:00Z')
+    const all = await zoom.participantsOn('81234567890', Date.parse(LIVE))
+    expect(all).toHaveLength(42)
+    expect(calls.filter((u) => u.includes('/report/meetings/'))).toHaveLength(3)
+    const picked = pickSession(visitsFromApi(all), LIVE, 120)
+    expect(picked.ok && new Set(picked.session.visits.map((v) => v.name)).size).toBe(41)
+  })
+
+  it('a class that restarted after the host dropped is read whole', async () => {
+    // 40 students from 8:00; the host's connection drops at 8:40 and the class restarts at 8:45 with 30 of them.
+    const { zoom } = openedTwice(people(40, '14:30', '15:10'), people(30, '15:15', '16:30'), '2026-12-22T15:15:00Z')
+    const all = await zoom.participantsOn('81234567890', Date.parse(LIVE))
+    const picked = pickSession(visitsFromApi(all), LIVE, 120)
+    expect(picked.ok && new Set(picked.session.visits.map((v) => v.name)).size).toBe(40)
+    // The ten who were only in the first part are in it, from 8:00 to 8:40.
+    expect(picked.ok && picked.session.visits.filter((v) => v.name === 'Student 40')).toEqual([
+      { name: 'Student 40', email: null, joined_at: '2026-12-22T14:30:00.000Z', left_at: '2026-12-22T15:10:00.000Z' },
+    ])
   })
 
   it('says so when Zoom has nobody listed yet', async () => {
@@ -146,9 +186,10 @@ describe('attendance from a Zoom file', () => {
     ])
     expect(cameWords(first)).toBe('1 student came, 1 name to link.')
     const linked = prepareAttendance(d, d.missions[8]!, visits, [], { 'name:galaxy s21': 'rohan', 'priya@mail.test': null, 'name:junk': 'nobody' })
+    // Priya matched by her email, and the admin said no: to link, as a person's "no" ('manual', nobody).
     expect(linked.rows.map((r) => [r.zoom_name, r.member_id, r.matched_by])).toEqual([
       ['Galaxy S21', 'rohan', 'manual'],
-      ['Priya S', null, null],
+      ['Priya S', null, 'manual'],
     ])
     // "Not a student", now or remembered from an earlier week: not left to link.
     const host = [...visits, { name: 'IPC Host', email: null, joined_at: live(9), left_at: left }]
@@ -158,6 +199,14 @@ describe('attendance from a Zoom file', () => {
       ['IPC Host', 'ignored'],
     ])
     expect(cameWords(quiet)).toBe('1 student came.')
+    // Given the rows as they are stored: whoever holds a mark by hand is counted by it, and the marks that stood are said.
+    const stored = (member_id: string | null, minutes: number, by_hand: boolean) => ({ member_id, minutes, stayed_to_end: minutes >= 100, matched_by: member_id ? 'name' : null, by_hand })
+    expect(cameWords({ rows: [stored('priya', 0, true), stored('rohan', 120, false), stored(null, 40, false)] })).toBe(
+      '1 student came, 1 name to link. 1 mark made by hand stayed as it was.',
+    )
+    expect(cameWords({ rows: [stored('priya', 0, true), stored('rohan', 60, true), stored('sneha', 120, false)] })).toBe(
+      '2 students came. 2 marks made by hand stayed as they were.',
+    )
   })
 })
 

@@ -4,7 +4,7 @@ Owner decisions for this area, moved word for word out of CLAUDE.md on 21 Nov 20
 They carry the same weight as CLAUDE.md: read this file before you change anything in this area,
 and when the owner gives a new standing instruction here, add it below and its title to the index in CLAUDE.md.
 
-- **The browser smoke test is a CI job** (`browser` in `ci.yml`, `e2e/smoke.mjs`): a real Chromium on the built app signs a fresh studio in, opens every menu page (fails on a page error, the "Couldn't show" box or a page with no heading), adds a client and checks the plan buttons. A new menu page joins its `PAGES`.
+- **The browser smoke test is a CI job** (`browser` in `ci.yml`, `e2e/smoke.mjs`): a real Chromium on the built app signs a fresh studio in, opens every menu page (fails on a page error, the "Couldn't show" box or a page with no heading), adds a client and checks the plan buttons; it also opens the Success Tracker's public pages (the student sign-in, where it taps "Use another number" and fails if the number is sent again, and the certificate check). A new menu page joins its `PAGES`.
 
 - **Backups prove themselves weekly.** `backup.sh` counts key tables at dump time and, on Sundays, restores the newest dump into a scratch database (`backup.sh drill`) and checks every table came back; a failed drill makes the backup container unhealthy until one passes. `/health` already checks the database and reports the version.
 

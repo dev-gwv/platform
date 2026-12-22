@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { validPrintedName } from '@ipc/domain'
 import { coachLink, coachMessage, lastFour } from './coach'
 import { leadersLine } from './leaders-line'
-import { joinCodeOf, mobileDigits, mobileShown, mobileState, safeNext, tidyName } from './sign-in'
+import { joinCodeOf, mobileDigits, mobileShown, mobileState, safeNext, SIGN_IN_START, signInScreen, signInStep, tidyName, type SignInScreen } from './sign-in'
 import { firstLine, missionName, progressWords, W, workName } from './words'
 import { ist, istMs, state } from './test-state'
 
@@ -24,6 +25,82 @@ describe('the sign-in screen’s rules', () => {
     expect(mobileState('98765')).toBe('typing')
     expect(mobileState('9876543210')).toBe('ready')
     expect(mobileState('1234567890')).toBe('bad')
+  })
+
+  it('reads 91 typed in front, one key at a time, as the country code', () => {
+    // The box asks after every key, as the person types.
+    const typed = (keys: string) => [...keys].reduce((box, key) => mobileDigits(mobileShown(box) + key), '')
+    expect(typed('919876500002')).toBe('9876500002')
+    expect(typed('+919876500002')).toBe('9876500002')
+    expect(typed('09876500002')).toBe('9876500002')
+    // Eleven digits is "91" and nine of the ten: kept whole, and Continue stays off until the last one.
+    expect(typed('91987650000')).toBe('91987650000')
+    expect(mobileState('91987650000')).toBe('typing')
+    expect(mobileShown('91987650000')).toBe('91987 650000')
+    // A number that itself starts with 91 is ready at ten digits.
+    expect(typed('9198765432')).toBe('9198765432')
+    expect(mobileState('9198765432')).toBe('ready')
+    // Any other number stops at ten, whatever else is typed.
+    expect(typed('98765000021')).toBe('9876500002')
+  })
+
+  it('"Use another number" comes back to an empty number box, from any step', () => {
+    const batch = { batch_id: 'b7', batch_name: 'Batch 7', program_name: 'Wedding Photography Mastery' }
+    const typed = signInScreen(SIGN_IN_START, { type: 'number', raw: '98111 00004' })
+    expect(typed.digits).toBe('9811100004')
+    expect(signInStep(typed)).toBe('number')
+
+    const naming: SignInScreen = signInScreen(signInScreen(typed, { type: 'who', batch }), { type: 'name', raw: 'Priya' })
+    expect(signInStep(naming)).toBe('name')
+    const back = signInScreen(naming, { type: 'another' })
+    expect(back).toEqual(SIGN_IN_START)
+    expect(signInStep(back)).toBe('number')
+    // Nothing is left in the box that Continue could send by itself.
+    expect(mobileState(back.digits)).toBe('empty')
+
+    const picking = signInScreen({ ...typed, error: 'x' }, { type: 'which', batches: [batch, { ...batch, batch_id: 'b6', batch_name: 'Batch 6' }] })
+    expect(signInStep(picking)).toBe('batch')
+    expect(signInScreen(picking, { type: 'another' })).toEqual(SIGN_IN_START)
+  })
+
+  it('moves between the steps as the server asks, and clears an error on the next key', () => {
+    const batch = { batch_id: 'b7', batch_name: 'Batch 7', program_name: 'Wedding Photography Mastery' }
+    const failed = signInScreen(signInScreen(SIGN_IN_START, { type: 'number', raw: '9811100004' }), { type: 'failed', message: 'We could not find this number.' })
+    expect(failed.error).toBe('We could not find this number.')
+    expect(signInScreen(failed, { type: 'number', raw: '98111000' }).error).toBeNull()
+    expect(signInScreen(failed, { type: 'sending' })).toMatchObject({ error: null, digits: '9811100004' })
+    // "Which batch?" and "What is your name?" are never both on.
+    const which = signInScreen(signInScreen(failed, { type: 'who', batch }), { type: 'which', batches: [batch] })
+    expect(which).toMatchObject({ joining: null, batches: [batch] })
+    expect(signInScreen(which, { type: 'who', batch })).toMatchObject({ joining: batch, batches: null })
+  })
+
+  it('asks a student already on the list only who they are, and forgets that on the way back', () => {
+    const batch = { batch_id: 'b7', batch_name: 'Batch 7', program_name: 'Wedding Photography Mastery' }
+    const typed = signInScreen(SIGN_IN_START, { type: 'number', raw: '9811100004' })
+    // A new number is joining the batch; a student its list had no name for is not joining anything.
+    expect(signInScreen(typed, { type: 'who', batch })).toMatchObject({ joining: batch, known: false })
+    const asked = signInScreen(typed, { type: 'who', batch, known: true })
+    expect(asked).toMatchObject({ joining: batch, known: true, digits: '9811100004' })
+    expect(signInStep(asked)).toBe('name')
+    // "Use another number" starts clean: the next number is nobody's student until the server says so.
+    expect(SIGN_IN_START.known).toBe(false)
+    expect(signInScreen(signInScreen(asked, { type: 'name', raw: 'Neha' }), { type: 'another' })).toEqual(SIGN_IN_START)
+    // Asked "Which batch?" next (another number, in two batches): nothing of the name step stays.
+    expect(signInScreen(asked, { type: 'which', batches: [batch] })).toMatchObject({ joining: null, known: false })
+    // And a new number after a known one is joining again.
+    expect(signInScreen(asked, { type: 'who', batch })).toMatchObject({ joining: batch, known: false })
+  })
+
+  it('takes what cannot be seen out of a pasted name, as the server does', () => {
+    // A name copied from a chat can carry text-direction marks, a zero-width space or a soft hyphen.
+    const pasted = '\u202bNeha\u200b Ra\u00ado\u202c\u200e'
+    expect(validPrintedName(pasted)).toBe(false)
+    expect(tidyName(pasted)).toBe('Neha Rao')
+    expect(validPrintedName(tidyName(pasted))).toBe(true)
+    // The joiner a name is spelt with stays; a name made of nothing is still nothing.
+    expect(tidyName('दर्\u200dया  पाटील')).toBe('दर्\u200dया पाटील')
+    expect(tidyName('\u200b\u2060\ufeff')).toBe('')
   })
 
   it('takes a join code and a way back only in their own shapes', () => {
@@ -59,6 +136,12 @@ describe('message your coach', () => {
     expect(mail.href.startsWith('mailto:help@example.com?subject=')).toBe(true)
     expect(coachLink({ ...s, help: { whatsapp: null, email: null } }, W.toCoach.help)).toBeNull()
     expect(coachLink({ ...s, help: { whatsapp: null, email: null } }, W.toCoach.help, 'work@example.com')?.by).toBe('email')
+  })
+
+  it('never gives the list’s stand-in for a name as who is writing', () => {
+    const unnamed = state({ me: { name: 'Student 2210', first_name: 'Student', initials: 'S2', phone_masked: 'XXXXXX2210' } })
+    expect(coachMessage(unnamed, W.toCoach.help)).toBe('Hi, I am a student of Batch 7 (my number ends 2210). I need help with ')
+    expect(coachMessage({ ...unnamed, me: { ...unnamed.me, name: 'Student' } }, W.toCoach.confirm)).not.toContain('I am Student')
   })
 
   it('says "I was there" with the mission and its day', () => {
@@ -104,6 +187,10 @@ describe('the student app’s words', () => {
     expect(W.home.firstLive(ist('2026-12-27', '20:00'), NOW)).toBe('Your first live class: Sun 27 Dec, 8 pm')
     expect(W.home.toGo(5)).toBe('5 assignments to graduate')
     expect(W.home.toGo(1)).toBe('1 to go. Almost there.')
+    expect(W.home.hi('Priya')).toBe('Hi Priya')
+    expect(W.home.hi(null)).toBe('Hello')
+    expect(W.waiting.sentAll(2)).toBe('All sent. 2 assignments are being checked.')
+    expect(W.waiting.sentAll(1)).toBe('All sent. 1 assignment is being checked.')
   })
   it('says the files and sending lines', () => {
     expect(W.work.keep(7)).toBe('Your photos are removed 7 days after they pass. Your result and points stay.')

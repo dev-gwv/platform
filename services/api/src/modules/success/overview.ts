@@ -13,7 +13,7 @@ import { dueOf, workCounts } from './work'
 const bytesOf = (subs: ReadonlyArray<BatchData['submissions'][number]>) =>
   subs.reduce((n, x) => n + (x.files_meta ?? []).reduce((m, f) => m + (Number(f.size) || 0), 0), 0)
 
-/** The admin's overview of a batch. `sheetReader`: the address a private sheet is shared with, when the server has one. */
+/** The admin's overview of a batch. `sheetReader`: the address a private sheet is shared with, when the server has a Google account and this studio may use it (`sheetAccountFor`). */
 export function overviewOf(d: BatchData, now: number, zoomConfigured: boolean, sheetReader: string | null = null): StOverview {
   const scored = scoreBatch(d, now)
   const past = d.missions.filter((m) => isPastAt(m, now))

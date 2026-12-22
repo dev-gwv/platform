@@ -72,10 +72,26 @@ export function takeAiCheck(
   return 'ok'
 }
 
-/** Why a send waits for the coach instead of the AI, in the coach's words. */
+/**
+ * Give a check back: the send it was counted for was never stored (the
+ * studio's space was full, the database could not save it, or the same press
+ * of Send arrived twice), so the AI never looked at anything.
+ */
+export function releaseAiCheck(companyId: string, send: { member: string; assignment: string } | null) {
+  aiCounts.release(`c|${companyId}`)
+  if (send) aiCounts.release(`s|${send.member}|${send.assignment}`)
+}
+
+/**
+ * Why a send waits for the coach instead of the AI, in the coach's words.
+ * `student` and `studio` are the day's caps and lift tomorrow; `tries` is for
+ * good -- one assignment sent five times is the coach's from then on, and the
+ * sentence must not promise a check tomorrow.
+ */
 export const AI_CAP_WORDS = {
   student: 'This student has used today’s three AI checks for this assignment, so this one waits for you.',
   studio: 'Your studio has used today’s AI checks, so this one waits for you.',
+  tries: 'This one has been sent more than five times, so the AI no longer checks it. It waits for you.',
 } as const
 
 /** What the server can find at a student's link, without watching anything. */

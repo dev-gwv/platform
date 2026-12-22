@@ -356,9 +356,11 @@ describe('attendance from a Zoom CSV', () => {
       'priya@mail.test': null,
       'name:junk': 'nobody',
     })
+    // A name taken off the student it matched by itself stays to link, marked as someone's own
+    // decision, so a later read does not hand it back to her.
     expect(linked.rows.map((r) => [r.zoom_name, r.member_id, r.matched_by])).toEqual([
       ['Galaxy S21', 'rohan', 'manual'],
-      ['Priya S', null, null],
+      ['Priya S', null, 'manual'],
     ])
     // "Not a student", now or remembered from an earlier week: not left to link.
     const host = [
@@ -432,8 +434,10 @@ describe('the Zoom client', () => {
     const list = () => Response.json({ meetings: [{ uuid: 'xyz==', start_time: '2026-12-22T05:28:00Z' }, { uuid: '/ab//c==', start_time: '2026-12-15T05:25:00Z' }] })
     const at = (d: string) => Date.parse(`${d}T05:30:00Z`)
 
+    // That day's sessions are always asked for as well (a class opened again the same day would otherwise
+    // lose its first part); Zoom's latest session is in that list too, and is not counted twice.
     expect((await client(list).participantsOn('81234567890', at('2026-12-22'))).map((p) => p.name)).toEqual(['Today'])
-    expect(calls.some((u) => u.includes('/instances'))).toBe(false)
+    expect(calls.some((u) => u.includes('/instances'))).toBe(true)
     expect((await client(list).participantsOn('81234567890', at('2026-12-15'))).map((p) => p.name)).toEqual(['Last week'])
     expect(calls.at(-1)).toContain('%252Fab%252F%252Fc%253D%253D')
     // No session that day, or the app may not list sessions: said plainly, never another day's people.
@@ -549,6 +553,10 @@ describe('the student API', () => {
   // Open sign-in (0327): a new number joins an open batch with a name.
   it('takes a name of 2 to 60 letters, spaces tidied, and refuses a bad one before looking anything up', async () => {
     expect(joinName('  Neha   Rao ')).toBe('Neha Rao')
+    // Typed on a keyboard that does not capitalise: stored as a name, not as it was typed.
+    expect(joinName('neha rao')).toBe('Neha Rao')
+    expect(joinName('NEHA RAO')).toBe('Neha Rao')
+    expect(joinName("Neha D'Souza")).toBe("Neha D'Souza")
     expect(joinName('N')).toBeNull()
     expect(joinName('x'.repeat(61))).toBeNull()
     const r = await post({ phone: '9876543210', name: 'N' })
@@ -556,11 +564,14 @@ describe('the student API', () => {
     expect(((await r.json()) as { error: string }).error).toMatch(/your name/)
   })
 
-  it('lets an address make 10 new members an hour, then stops it', async () => {
+  it('lets an address make 10 new members an hour, then makes nobody', async () => {
     const ip = '203.0.113.20'
     for (let i = 0; i < 10; i++) recordJoin(addressKey(ip), Date.now())
+    // Whether the number is a student's already is the database's to say, and there is none here: "try again", and
+    // no eleventh join is taken (routes-db.test.ts has the database: a new number is refused, a listed student let in).
     const r = await post({ phone: '9876543211', name: 'Neha Rao' }, ip)
-    expect(r.status).toBe(429)
+    expect(r.status).toBe(503)
+    expect(reserveJoin(addressKey(ip), Date.now(), JOIN_LIMIT)).toBe(false)
   })
 
   it('takes a name in any script, and nothing that is not a name', () => {
@@ -570,6 +581,12 @@ describe('the student API', () => {
     expect(joinName('\u200b\u200b')).toBeNull()
     expect(joinName('Neha\u0000 Rao')).toBe('Neha Rao')
     for (const bad of ['98765 43210', 'Neha2', 'www.x.in/a', 'a@b', 'Neha <b>', '--', ''.padEnd(3, ' ')]) expect(joinName(bad), bad).toBeNull()
+    // Indian scripts and Urdu, with the joiners some of their spellings need.
+    for (const name of ['பிரியா நாயர்', 'প্রিয়া নায়ার', 'پریا نائر', 'दर्\u200dया पाटील', 'র\u200d্যাচেল', 'علی\u200cرضا']) expect(joinName(name), name).toBe(name.normalize('NFC'))
+    // Not a name: emoji, a title in brackets, digits of another script, blank "letters", a joiner as padding.
+    for (const bad of ['Neha 🔥', 'Neha Rao (Topper), Gold', 'नेहा १२', '\u3164\u3164\u3164', 'Ne\u200dha Rao', '\u0301\u0301']) expect(joinName(bad), JSON.stringify(bad)).toBeNull()
+    // A direction mark a paste brought along is dropped, not held against the name.
+    expect(joinName('\u202bNeha Rao\u202c')).toBe('Neha Rao')
   })
 
   it('reads a join link’s code however it was typed, and nothing else as one', () => {
@@ -593,6 +610,23 @@ describe('the student API', () => {
     expect([recentMisses('a', now + 3), recentMisses('b', now + 3), recentMisses('c', now + 3)]).toEqual([2, 1, 0])
     // An hour on, they are forgotten.
     expect(recentMisses('a', now + 3_600_001 + 2)).toBe(0)
+  })
+
+  it('at eight unknown numbers an address may type no new one, but one of the eight may go on to its name', async () => {
+    const ip = '203.0.113.30'
+    const now = Date.now()
+    for (let i = 0; i < 8; i++) recordMiss(addressKey(ip), now, `900000010${i}`)
+    const fresh = await post({ phone: '9000000199' }, ip)
+    expect(fresh.status).toBe(429)
+    expect(((await fresh.json()) as { error: string }).error).toMatch(/Too many tries/)
+    // One already on the list gets past the limit (there is no database here, so it is told to try again -- not "too many").
+    expect((await post({ phone: '9000000103', name: 'Neha Rao' }, ip)).status).not.toBe(429)
+    expect((await post({ phone: '9000000103' }, ip)).status).not.toBe(429)
+    // From another address at its own limit the same number is a new one.
+    for (let i = 0; i < 8; i++) recordMiss(addressKey('203.0.113.31'), now, `900000020${i}`)
+    expect((await post({ phone: '9000000103' }, '203.0.113.31')).status).toBe(429)
+    // Refused tries add nothing, and nothing was taken off: still eight.
+    expect(recentMisses(addressKey(ip), Date.now())).toBe(8)
   })
 
   it('sets a join aside before anyone is made, so requests arriving together cannot all slip under the limit', () => {
@@ -637,6 +671,8 @@ describe('the student API', () => {
       program_name: 'Wedding Photography Mastery',
       member_id: 'f3240000-0000-4000-8000-0000000000c1',
     })
-    expect(Object.keys(ask).sort()).toEqual(['batch_id', 'batch_name', 'program_name', 'status'])
+    // `known`: the number is a student's already (a list had no name for them); false for someone joining.
+    expect(Object.keys(ask).sort()).toEqual(['batch_id', 'batch_name', 'known', 'program_name', 'status'])
+    expect(ask).toMatchObject({ known: false })
   })
 })

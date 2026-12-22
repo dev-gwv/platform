@@ -1,6 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/shared/api/client'
-import { CHECK_WATCH_MS, checkingAge, nextLook, signInWithCode, stallWatch, withSend } from './student-api'
+import {
+  CHECK_WATCH_MS,
+  checkingAge,
+  currentToken,
+  joinCode,
+  keepSignIn,
+  nextLook,
+  plainPath,
+  rememberJoinCode,
+  signedInWith,
+  signInWithCode,
+  stallWatch,
+  studentSignOut,
+  withSend,
+} from './student-api'
 import { graduation, ist, istMs, mission, state, sub, work } from './student/test-state'
 
 describe('a sign-in with a join code', () => {
@@ -32,6 +46,114 @@ describe('a sign-in with a join code', () => {
     await expect(signInWithCode(() => (n++, Promise.reject(new ApiError(404, 'none'))), 'AB12CD34', forget, true)).rejects.toMatchObject({ status: 404 })
     expect(n).toBe(1)
     expect(forget).not.toHaveBeenCalled()
+  })
+})
+
+/** A phone's storage, for a test: the suite runs where there is none. */
+function fakeStorage() {
+  const kept = new Map<string, string>()
+  return {
+    getItem: (k: string) => kept.get(k) ?? null,
+    setItem: (k: string, v: string) => void kept.set(k, v),
+    removeItem: (k: string) => void kept.delete(k),
+  }
+}
+const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+
+describe('the join code this phone remembers', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('is kept by a sign-in that worked, with the code it was made with', () => {
+    vi.stubGlobal('localStorage', fakeStorage())
+    expect(joinCode()).toBeNull()
+    keepSignIn('token-1', 'AB12CD34')
+    expect(currentToken()).toBe('token-1')
+    expect(joinCode()).toBe('AB12CD34')
+    expect(signedInWith()).toBe('AB12CD34')
+    // A sign-in made at the plain address: the plain address means no batch.
+    keepSignIn('token-2', null)
+    expect(currentToken()).toBe('token-2')
+    expect(joinCode()).toBeNull()
+    expect(signedInWith()).toBeNull()
+  })
+
+  it('is forgotten on sign-out, so the next number typed here is not sent to that batch', async () => {
+    vi.stubGlobal('localStorage', fakeStorage())
+    const fetched = vi.fn(() => Promise.resolve(answer({ ok: true })))
+    vi.stubGlobal('fetch', fetched)
+    keepSignIn('token-1', 'AB12CD34')
+    await studentSignOut()
+    expect(fetched).toHaveBeenCalledOnce()
+    expect(currentToken()).toBeNull()
+    expect(signedInWith()).toBeNull()
+    expect(joinCode()).toBeNull()
+  })
+
+  it('is forgotten on sign-out even when the server could not be told', async () => {
+    vi.stubGlobal('localStorage', fakeStorage())
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(answer({ error: 'no' }, 500))))
+    rememberJoinCode('AB12CD34')
+    await studentSignOut()
+    expect(joinCode()).toBeNull()
+  })
+})
+
+describe('a request that could not be made with the client header', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.resetModules()
+  })
+
+  it('says the client in the address, with ? or &', () => {
+    expect(plainPath('/me')).toBe('/me?client=2')
+    expect(plainPath('/leaders?scope=batch')).toBe('/leaders?scope=batch&client=2')
+  })
+
+  it('is tried once more without the header and with ?client=2, and stays that way for the two minutes', async () => {
+    // A fresh copy: "plain for two minutes" is kept for the whole tab.
+    vi.resetModules()
+    const calls: { url: string; client: string | null }[] = []
+    let dropped = false
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init: { headers: Record<string, string> }) => {
+        calls.push({ url: String(url), client: init.headers['X-Success-Client'] ?? null })
+        if (!dropped) {
+          dropped = true
+          // What a browser throws for a request that never left: a network change, or a pre-flight an old API refused.
+          return Promise.reject(new TypeError('Failed to fetch'))
+        }
+        return Promise.resolve(answer({ app_title: 'Success Tracker', program_name: 'Wedding Photography Mastery', batch_name: 'Batch 7', open: true }))
+      }),
+    )
+    const api = await import('./student-api')
+    await expect(api.studentJoinInfo('AB12CD34')).resolves.toMatchObject({ batch_name: 'Batch 7' })
+    expect(calls).toHaveLength(2)
+    expect(calls[0]).toMatchObject({ client: '2' })
+    expect(calls[0]!.url.endsWith('/public/success/join/AB12CD34')).toBe(true)
+    // The second try: no header (an old API refuses it), and the client said where a new API still reads it.
+    expect(calls[1]).toMatchObject({ client: null })
+    expect(calls[1]!.url.endsWith('/public/success/join/AB12CD34?client=2')).toBe(true)
+
+    await api.studentJoinInfo('AB12CD34')
+    expect(calls[2]).toMatchObject({ client: null })
+    expect(calls[2]!.url.endsWith('?client=2')).toBe(true)
+  })
+
+  it('sends the header, and nothing in the address, while requests go through', async () => {
+    vi.resetModules()
+    const urls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        urls.push(String(url))
+        return Promise.resolve(answer({ app_title: 'Success Tracker', program_name: 'Wedding Photography Mastery', batch_name: 'Batch 7', open: true }))
+      }),
+    )
+    const api = await import('./student-api')
+    await api.studentJoinInfo('AB12CD34')
+    expect(urls).toHaveLength(1)
+    expect(urls[0]).not.toContain('client=')
   })
 })
 

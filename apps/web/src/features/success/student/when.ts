@@ -1,3 +1,5 @@
+import { LIVE_GRACE_MIN } from '@ipc/domain'
+
 /**
  * India time, in the student app's own words: every date reads "Sun 27 Dec,
  * 8 pm", with "Today" and "Tomorrow" where they are true, wherever the phone
@@ -74,6 +76,18 @@ export function dueWords(iso: string, now: number): string {
 
 /** Has this instant passed? */
 export const isOver = (iso: string | null | undefined, now: number): boolean => !!iso && at(iso).getTime() < now
+
+/**
+ * Can this live class be joined this minute? The server keeps the link while
+ * the class is on by the clock (to half an hour past its planned end),
+ * whatever the student's own state: someone already marked "came" or "left
+ * early" may have dropped off and wants back in.
+ */
+export const joinableNow = (m: { join_url: string | null; live_at: string | null; duration_min: number }, now: number): boolean => {
+  if (!m.join_url || !m.live_at) return false
+  const start = at(m.live_at).getTime()
+  return start <= now && now < start + (m.duration_min + LIVE_GRACE_MIN) * 60_000
+}
 
 /** "1 h 52 min", "45 min", "2 h". */
 export function minutesWords(n: number): string {

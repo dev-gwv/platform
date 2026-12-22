@@ -27,12 +27,12 @@ import { Segmented } from '@/shared/ui/segmented'
 import { SkeletonCards } from '@/shared/ui/skeleton'
 import { ErrorState } from '@/shared/ui/states'
 import { cn } from '@/shared/ui/cn'
-import { useOverview } from '../api'
+import { afterWrite, useOverview } from '../api'
 import { queueItems, useQueue, useRecheck, useReview, workKeys, type QueuePage, type QueueWhich } from '../api-work'
 import { usePhotoUrl } from '../photo'
 import { istDay, sentWords } from '../format'
 import { Panel, Pill } from './parts'
-import { canRecheck, missionOfChip, photosGoSoon, queueChips, removedWords } from './sends'
+import { canRecheck, coachSummary, missionOfChip, photosGoSoon, queueChips, removedWords } from './sends'
 
 /**
  * "To check" (0326, 0344): the sends that wait for a mentor, thirty at a
@@ -211,6 +211,7 @@ function SendCard({ x, keepDays, onDecided, onStale }: { x: StQueueItem; keepDay
   const first = x.member_name.split(' ')[0] ?? x.member_name
   const checking = x.status === 'ai_checking'
   const goSoon = photosGoSoon(x, keepDays)
+  const summary = coachSummary(x.ai_summary)
 
   const failed = (e: unknown, fallback: string) => {
     toast.error(e instanceof ApiError ? e.message : fallback)
@@ -219,17 +220,16 @@ function SendCard({ x, keepDays, onDecided, onStale }: { x: StQueueItem; keepDay
   }
 
   function decide(decision: 'pass' | 'redo') {
-    review.mutate(
-      { id: x.id, decision, note, score: decision === 'pass' ? mine : null, submitted_at: x.submitted_at },
-      {
-        onSuccess: () => {
-          toast.success(decision === 'pass' ? `Passed. ${first} will see you confirmed it.` : 'Sent back to redo, with your note.')
-          setRedo(false)
-          setNote('')
-          onDecided()
-        },
-        onError: (e) => failed(e, 'We could not save that.'),
+    // The queue re-reads without this send, and the card goes before the write is done: the answer is taken from the promise.
+    afterWrite(
+      review.mutateAsync({ id: x.id, decision, note, score: decision === 'pass' ? mine : null, submitted_at: x.submitted_at }),
+      () => {
+        toast.success(decision === 'pass' ? `Passed. ${first} will see you confirmed it.` : 'Sent back to redo, with your note.')
+        setRedo(false)
+        setNote('')
+        onDecided()
       },
+      (e) => failed(e, 'We could not save that.'),
     )
   }
 
@@ -318,8 +318,8 @@ function SendCard({ x, keepDays, onDecided, onStale }: { x: StQueueItem; keepDay
                 ))}
               </ul>
             )}
-            {x.ai_summary && <p className="mt-2 text-sm">{x.ai_summary}</p>}
-            {!checking && !x.ai_error && !x.ai_checks.length && !x.criteria.length && !x.ai_summary && (
+            {summary && <p className="mt-2 text-sm">{summary}</p>}
+            {!checking && !x.ai_error && !x.ai_checks.length && !x.criteria.length && !summary && (
               <p className="mt-1.5 text-sm text-muted-foreground">The AI has not checked this one.</p>
             )}
           </section>

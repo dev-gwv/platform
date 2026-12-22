@@ -1,11 +1,11 @@
 import type { StStudentAssignment, StStudentMission, StStudentState } from '@ipc/contracts'
 import { firstLine } from './words'
-import { dayGap } from './when'
+import { dayGap, joinableNow } from './when'
 import { heldCertificate, sendQueue } from './journey'
 
 /**
  * The one next thing on Home: the first of these that applies.
- *   1 a live class is on, or is today            -> join it
+ *   1 a live class is on, or is today            -> join it (also for someone already counted in it: they may have dropped off)
  *   2 the coach asked for an assignment again    -> send it again
  *   3 an open assignment not yet due (soonest)   -> send it
  *   4 an open assignment past its deadline (oldest; one from before they joined is "Catch up", never late)
@@ -23,7 +23,7 @@ export type NextStep =
 type State = Pick<StStudentState, 'missions' | 'assignments' | 'graduation' | 'progress'>
 
 export function nextStep(s: State, now: number): NextStep | null {
-  const live = s.missions.find((m) => m.state === 'live')
+  const live = s.missions.find((m) => m.state === 'live' || joinableNow(m, now))
   if (live) return { kind: 'join', mission: live, live: true }
   // By the clock too: a state read before the class began (or from an API that has no "live") still says "next".
   const today = s.missions.find((m) => {

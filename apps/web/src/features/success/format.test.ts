@@ -74,7 +74,8 @@ describe('words for the admin screens', () => {
   it('puts a deadline inside a sentence', () => {
     const due = '2026-12-24T18:29:00.000Z' // Thu 24 Dec, 11:59 pm IST
     expect(dueShort(due, ist('2026-12-22T10:00'))).toBe('due Thu 24 Dec')
-    expect(dueShort(due, ist('2026-12-25T10:00'))).toBe('closed Thu 24 Dec')
+    // Nothing closes at the deadline: a late send is still taken, so the word is "was due".
+    expect(dueShort(due, ist('2026-12-25T10:00'))).toBe('was due Thu 24 Dec')
     expect(dueShort(null)).toBe('')
   })
   it('counts and lists', () => {

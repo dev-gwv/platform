@@ -14,6 +14,7 @@ import {
   listWords,
   missionStrip,
   nudgeText,
+  paidGives,
   previewRoster,
   previewWords,
   readShow,
@@ -27,6 +28,7 @@ import {
   waitingWords,
   writeShow,
 } from './students-logic'
+import { testBatch } from './fixtures'
 
 const member = (over: Partial<StMember>): StMember => ({
   id: '11111111-1111-4111-8111-111111111111',
@@ -259,10 +261,35 @@ describe("a student's work", () => {
   })
 })
 
+describe('marking a finished student paid', () => {
+  const waiting = member({ paid: false, stage: 'ready', waits_for: 'unpaid' })
+  const batch = (auto_issue: boolean, certificate_saved: boolean) => {
+    const b = testBatch({ certificate_saved })
+    return { ...b, settings: { ...b.settings, graduation: { ...b.settings.graduation, paid_only: true, auto_issue } } }
+  }
+
+  it('gives the certificate at once only when nothing else holds it back', () => {
+    expect(paidGives(waiting, batch(true, true))).toBe(true)
+  })
+
+  it('only marks them paid while the certificate is not saved, or the coach gives them by hand', () => {
+    // After paid, the next thing in the way is the design, then the coach: nothing is given, so nothing is promised.
+    expect(paidGives(waiting, batch(true, false))).toBe(false)
+    expect(paidGives(waiting, batch(false, true))).toBe(false)
+  })
+
+  it('is not asked of a student who is not waiting on payment', () => {
+    expect(paidGives(member({ paid: false, stage: 'on_way' }), batch(true, true))).toBe(false)
+    expect(paidGives(member({ paid: false, stage: 'ready', waits_for: 'coach' }), batch(true, true))).toBe(false)
+  })
+})
+
 describe('import and export', () => {
   it('says what an import did in one sentence', () => {
     expect(importWords({ added: 5, updated: 37, skipped: 3, removed: 1 })).toBe('5 added · 37 already here · 3 lines skipped (no mobile number) · 1 removed here, left out')
     expect(importWords({ added: 2, updated: 0, skipped: 0 })).toBe('2 added')
+    // A paste marks everyone on it paid: a student switched to Not paid by hand is left, and it says so.
+    expect(importWords({ added: 0, updated: 14, skipped: 0, removed: 0, unpaid_kept: 1 })).toBe('0 added · 14 already here · 1 marked not paid here, left as is')
   })
 
   it('previews a pasted list the way the server will read it', () => {

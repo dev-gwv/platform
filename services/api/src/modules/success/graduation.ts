@@ -2,6 +2,7 @@ import {
   graduationOf,
   graduationStage,
   graduationWords,
+  validPrintedName,
   workStateOf,
   type Graduation,
   type Progress,
@@ -56,28 +57,49 @@ export const designSaved = (d: Pick<BatchData, 'batch'>): boolean => {
   return !!c && typeof c === 'object' && Object.keys(c).length > 0
 }
 
-export function graduationFor(d: BatchData, member: MemberRow, progress: Pick<Progress, 'attended' | 'past'>, now: number): Graduation {
+/**
+ * Is the attendance that decides this student's certificate all in? Only
+ * asked when the rule asks for attendance. Every class has to be recorded,
+ * and none of this student's own may still be "on now" or "being counted":
+ * those are left out of their lives so far, so a student who missed the last
+ * class reads 3 of 4 (75%) for two days where the truth is 3 of 5 -- and a
+ * certificate, once given, is kept. A batch marked finished no longer waits
+ * for a class nobody ever recorded (that would be for ever); it still waits
+ * out the half hour after a class and the two days a recorded one's names
+ * are being linked, which end by themselves.
+ */
+function attendanceIn(d: BatchData, progress: Pick<Progress, 'missions'>): boolean {
+  if (d.settings.graduation.min_attendance_pct <= 0) return true
+  const recorded = new Set(d.missions.filter((m) => m.recorded).map((m) => m.id))
+  if (d.batch.status !== 'finished' && recorded.size < d.missions.length) return false
+  return !progress.missions.some((r) => (r.state === 'live' || r.state === 'pending') && recorded.has(r.mission_id))
+}
+
+export function graduationFor(d: BatchData, member: MemberRow, progress: Pick<Progress, 'attended' | 'past' | 'missions'>, now: number): Graduation {
   return graduationOf(d.settings.graduation, {
     work: workStates(d, member.id),
     attended: progress.attended,
     lives: progress.past,
     paid: member.paid,
-    // When attendance is asked, the last live's attendance has to be in too: it can change who qualifies.
-    course_done: courseDone(d, now) && (d.settings.graduation.min_attendance_pct <= 0 || d.batch.status === 'finished' || d.missions.every((m) => m.recorded)),
+    course_done: courseDone(d, now) && attendanceIn(d, progress),
     design_saved: designSaved(d),
   })
 }
 
-/** Open assignments this student has not done and whose deadline has passed. */
+/**
+ * Open assignments past their deadline that are this student's to do: not
+ * sent, or asked to send again. A send that waits for a check is not theirs
+ * -- also when the rule asks for a pass, where it does not count as done yet
+ * but the wait is the coach's.
+ */
 export function overdueCount(d: BatchData, memberId: string, now: number): number {
-  const rule = d.settings.graduation
   const mine = new Map(d.submissions.filter((x) => x.member_id === memberId).map((x) => [x.assignment_id, x.status]))
   const joinedAt = d.members.find((m) => m.id === memberId)?.created_at ?? null
   return d.assignments.filter((a) => {
     const state = workStateOf(mine.get(a.id))
-    const done = rule.work === 'passed' ? state === 'passed' : state === 'sent' || state === 'checking' || state === 'passed'
+    const theirs = state === 'none' || state === 'redo'
     const due = dueOf(d, a, joinedAt)
-    return !done && isOpen(d, a, now) && !!due && new Date(due).getTime() < now
+    return theirs && isOpen(d, a, now) && !!due && new Date(due).getTime() < now
   }).length
 }
 
@@ -135,6 +157,7 @@ export function studentGraduation(d: BatchData, s: Scored, now: number): StStude
       state: state === 'redo' ? ('redo' as const) : ('none' as const),
       open: isOpen(d, a, now),
     }))
+  const blocked = studentBlocked(g, !!s.certificate, missing.length)
   return {
     total: g.total,
     done: Math.min(g.done, g.needed),
@@ -144,7 +167,10 @@ export function studentGraduation(d: BatchData, s: Scored, now: number): StStude
     rule: graduationWords(d.settings.graduation),
     missing,
     checking: g.checking,
-    blocked: studentBlocked(g, !!s.certificate, missing.length),
+    blocked,
+    // "The course" also holds a certificate back while the last class is being counted for this student
+    // (attendanceIn). The classes are over by then, so the phone must not say "after the last live class".
+    counting: blocked === 'course' && courseDone(d, now),
     attendance:
       d.settings.graduation.min_attendance_pct > 0
         ? {
@@ -154,7 +180,8 @@ export function studentGraduation(d: BatchData, s: Scored, now: number): StStude
           }
         : null,
     certificate: s.certificate ? certificateBrief(s.certificate) : null,
-    name_fix_left: holds(s.certificate) && s.certificate.name_fixes < 1,
+    // A name that is no name (a list row with none reads "Student 2210") is typed in without using the one change up.
+    name_fix_left: holds(s.certificate) && (s.certificate.name_fixes < 1 || !validPrintedName(s.certificate.name)),
   }
 }
 
@@ -176,9 +203,12 @@ export function needsOf(d: BatchData, scored: ReadonlyArray<Scored>, atRiskCount
 
   if (d.batch.paid_sync_error) push({ kind: 'list_error', count: 1, reason: d.batch.paid_sync_error })
 
-  // Missions whose live class is over (plus an hour and a half for Zoom to bring it) and whose attendance is not in.
+  // Missions whose live class is over and whose attendance is not in. While the course runs, an hour and a half
+  // is left for Zoom to bring it: This week's Attendance step asks meanwhile. Once the last class is over that
+  // step is gone from the screen, so this is the only place left to ask, and it asks at once.
+  const wait = courseDone(d, now) ? 0 : 90
   const noAttendance = d.missions
-    .filter((m) => !m.recorded && !!m.live_at && new Date(m.live_at).getTime() + (m.duration_min + 90) * 60_000 <= now)
+    .filter((m) => !m.recorded && !!m.live_at && new Date(m.live_at).getTime() + (m.duration_min + wait) * 60_000 <= now)
     .map((m) => m.number)
   if (noAttendance.length) push({ kind: 'no_attendance', count: noAttendance.length, missions: noAttendance })
 

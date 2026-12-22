@@ -135,18 +135,19 @@ export function zoomClient(env: ZoomKeys, fetchImpl: Fetch = fetch) {
      * Who came to the session (or sessions) that ran within 12 hours of this
      * live. A weekly class keeps one meeting ID and Zoom answers that ID with
      * its latest session only, so an older mission would get another day's
-     * people: the first join is checked, and when the latest session is not
-     * this live's own -- another day, or another time of the same day -- the
-     * sessions of that day are asked for by their own ids. The caller picks
-     * among them (`pickSession`: the one over the planned time, else the
-     * longest). Never another day's attendance -- it says so instead.
+     * people, and a class whose link was opened again that day (the host's
+     * connection dropped and the class restarted; a student came back in
+     * after it ended) would get only the last part of it. So the first join
+     * is checked, and that day's sessions are always asked for by their own
+     * ids as well. The caller picks among them (`pickSession`: parts less
+     * than 45 minutes apart are one class; then the one over the planned
+     * time, else the longest). Never another day's attendance -- it says so
+     * instead.
      */
-    async participantsOn(meetingId: string, liveAt: number, durationMin = 120): Promise<ZoomApiParticipant[]> {
+    async participantsOn(meetingId: string, liveAt: number): Promise<ZoomApiParticipant[]> {
       const latest = await participants(meetingId)
       const span = spanOf(latest)
       const near = !!span && isThatLive(span.first, liveAt)
-      // The usual case: Zoom's latest session ran over the planned time.
-      if (span && near && span.first < liveAt + durationMin * 60_000 && span.last > liveAt) return latest
       const sessions = await pages<{ uuid?: string; start_time?: string }>(`/past_meetings/${encodeURIComponent(meetingId)}/instances`, 'meetings').catch(orNone)
       const thatDay = sessions
         .map((s) => ({ uuid: s.uuid, at: Date.parse(s.start_time ?? '') }))

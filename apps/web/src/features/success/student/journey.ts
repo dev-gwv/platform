@@ -1,3 +1,4 @@
+import { isPlaceholderName, validPrintedName } from '@ipc/domain'
 import type { StStudentAssignment, StStudentMission, StStudentState } from '@ipc/contracts'
 import { dayGap, isOver, sameMonth } from './when'
 import { W } from './words'
@@ -21,11 +22,37 @@ export const heldCertificate = (s: Pick<StStudentState, 'graduation'>) => {
   return c && !c.revoked_at ? c : null
 }
 
+/**
+ * Is this a person's name? A student pushed in or read from a sheet without
+ * one is called "Student 2210" until they type theirs: that is never said to
+ * them as their name. Any other name is theirs, as their coach's list has it.
+ */
+export const isRealName = (name: string): boolean => !!name.trim() && !isPlaceholderName(name.trim())
+
+/**
+ * Their name as the app says it to them, or null while the list's stand-in is
+ * all there is. New students are asked for it when they sign in; a phone
+ * signed in before that still holds the stand-in until its certificate page.
+ */
+export const ownName = (me: Pick<StStudentState['me'], 'name'>): string | null => (isRealName(me.name) ? me.name : null)
+
+/**
+ * The name to draw on a small certificate: the printed one, or nothing while
+ * it is not a name that may be printed (the certificate's own page asks for
+ * it first, by the same test).
+ */
+export const certificateName = (s: Pick<StStudentState, 'graduation' | 'me'>): string => {
+  const name = s.graduation.certificate?.name ?? s.me.name
+  return validPrintedName(name) ? name : ''
+}
+
 export interface Journey {
   /**
    * `plain`: nothing to draw (an old server, or a batch with no assignment).
-   * `going`: assignments still to send. `waiting`: all sent, the certificate
-   * is on its way. `graduated` and `taken_back` speak for themselves.
+   * `going`: assignments still to send. `waiting`: all sent -- the
+   * certificate is on its way, or (where an assignment counts once it has
+   * passed) the sends are being checked. `graduated` and `taken_back` speak
+   * for themselves.
    */
   kind: 'plain' | 'going' | 'waiting' | 'graduated' | 'taken_back'
   ring: { pct: number; done: number; needed: number } | null
@@ -34,6 +61,19 @@ export interface Journey {
   line: string | null
   /** "Message your coach" is offered, and what it opens with. */
   coach: 'confirm' | 'attendance' | 'takenBack' | null
+}
+
+/**
+ * What is left before they graduate, told apart: theirs to send, and sent
+ * already but not counted until its check is done. The second is only ever
+ * more than nothing where an assignment counts once it has passed. Of the
+ * assignments that do not count yet, the server lists in `missing` the ones
+ * that are the student's to do; the rest are with the coach.
+ */
+export function leftOf(g: Pick<StStudentState['graduation'], 'total' | 'done' | 'left' | 'missing'>): { toSend: number; checked: number } {
+  const left = Math.max(0, g.left)
+  const checked = Math.min(left, Math.max(0, g.total - g.done - g.missing.length))
+  return { toSend: left - checked, checked }
 }
 
 export function journeyOf(s: Pick<StStudentState, 'graduation'>): Journey {
@@ -47,12 +87,20 @@ export function journeyOf(s: Pick<StStudentState, 'graduation'>): Journey {
   }
   if (g.needed <= 0) return plain
   const ring = { pct: Math.max(0, Math.min(100, g.pct)), done: Math.min(g.done, g.needed), needed: g.needed }
-  if (g.left > 0) return { kind: 'going', ring, headline: W.home.toGo(g.left), line: null, coach: null }
+  if (g.left > 0) {
+    const { toSend, checked } = leftOf(g)
+    // Where an assignment counts once it has passed: everything is sent and some still wait for their check.
+    // Nothing is left for the student to do, so it is never "2 assignments to graduate". The ring stays where it truly is.
+    if (g.blocked === 'checking' || toSend === 0) return { kind: 'waiting', ring, headline: null, line: W.waiting.sentAll(g.left), coach: null }
+    // Some are sent and waiting, some still theirs to send: each is said, so a send is never read as having done nothing.
+    return { kind: 'going', ring, headline: checked > 0 ? W.home.toSendChecked(toSend, checked) : W.home.toGo(g.left), line: null, coach: null }
+  }
   // The sentence is the whole message: it already starts "All sent" where that is the news.
   const waiting = (line: string, coach: Journey['coach'] = null): Journey => ({ kind: 'waiting', ring: { ...ring, pct: 100 }, headline: null, line, coach })
   switch (g.blocked) {
     case 'course':
-      return waiting(W.waiting.course)
+      // Every class has run and the last one's attendance is still being counted: no class is left to wait for.
+      return waiting(g.counting ? W.waiting.counting : W.waiting.course)
     case 'checking':
       return waiting(W.waiting.checking)
     case 'attendance':
@@ -63,6 +111,37 @@ export function journeyOf(s: Pick<StStudentState, 'graduation'>): Journey {
       // Everything is met and the certificate is minutes away (it is given on the server's next pass).
       return { ...waiting(W.waiting.soon), headline: W.home.allSent }
   }
+}
+
+/**
+ * The line under "Sent", once the server's own count has been read back:
+ * "8 of 12 · 4 to go", or why the certificate waits. Null where nothing is
+ * counted (an old server, a batch with no assignment).
+ */
+export function sentLine(s: Pick<StStudentState, 'graduation'>, assignmentId: string): string | null {
+  const g = s.graduation
+  if (serverIsOld(s) || g.needed <= 0) return null
+  if (g.missing.some((m) => m.assignment_id === assignmentId)) return W.sent.countsOncePassed
+  const j = journeyOf(s)
+  if (g.left > 0) {
+    if (j.kind === 'waiting') return j.line
+    // Where a send counts only once it has passed, "0 of 3 · 3 to go" would say this send did nothing.
+    const { toSend, checked } = leftOf(g)
+    return checked > 0 ? W.home.toSendChecked(toSend, checked) : W.sent.count(g.done, g.needed, g.left)
+  }
+  if (g.blocked === 'checking') return W.sent.last(g.done, g.needed)
+  return `${W.sent.count(g.done, g.needed, 0)}. ${j.line ?? ''}`.trim()
+}
+
+/** The Certificate row on Me, in one short line: its number, how far it is, or what it waits for. */
+export function meCertificateLine(s: Pick<StStudentState, 'graduation'>): string {
+  const g = s.graduation
+  const j = journeyOf(s)
+  if (j.kind === 'graduated') return g.certificate?.number ?? ''
+  if (j.kind === 'waiting' || j.kind === 'taken_back') return j.line ?? ''
+  if (j.kind !== 'going') return W.certificate.notYet
+  const { toSend, checked } = leftOf(g)
+  return checked > 0 ? W.home.toSendChecked(toSend, checked) : W.certificate.meToGo(g.left)
 }
 
 export interface Figures {

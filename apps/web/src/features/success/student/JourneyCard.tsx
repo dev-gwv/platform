@@ -2,7 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { Award, Clock3, ShieldAlert } from 'lucide-react'
 import type { StStudentState } from '@ipc/contracts'
 import { cn } from '@/shared/ui/cn'
-import { countingMission, figuresOf, journeyOf, type Figures } from './journey'
+import { certificateName, countingMission, figuresOf, isRealName, journeyOf, type Figures } from './journey'
 import { CARD, CoachButton, MiniCertificate, Ring, Tile } from './ui'
 import { W, num } from './words'
 
@@ -10,12 +10,16 @@ import { W, num } from './words'
  * The journey to graduating: a ring (assignments done of those needed), one
  * headline, and two figures. Once everything is sent it says what the
  * certificate waits for; with a certificate it turns gold. The same card is
- * Home's hero and the Certificate page's "not yet".
+ * Home's hero and the Certificate page's "not yet". Points and Live classes
+ * are on it in every state (owner, 15 Dec: points must stay on Home).
  */
 export function JourneyCard({ s, now, greet = true, certificateLink = true }: { s: StStudentState; now: number; greet?: boolean; certificateLink?: boolean }) {
   const j = journeyOf(s)
   const f = figuresOf(s)
   const about = j.coach === 'attendance' ? W.toCoach.attendance : j.coach === 'takenBack' ? W.toCoach.takenBack : W.toCoach.confirm
+  // A student still called "Student 2210" is greeted without it, and it is never drawn as the name on a certificate.
+  const named = isRealName(s.me.name)
+  const hi = W.home.hi(named ? s.me.first_name : null)
 
   if (j.kind === 'taken_back') {
     return (
@@ -24,6 +28,7 @@ export function JourneyCard({ s, now, greet = true, certificateLink = true }: { 
           <Tile icon={ShieldAlert} tone="muted" />
           <p className="min-w-0 flex-1 pt-0.5 text-[17px] font-semibold leading-snug">{j.line}</p>
         </div>
+        <FiguresRow f={f} now={now} tone="plain" />
         <CoachButton s={s} about={about} className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-tone-blue px-4 text-[16px] font-semibold text-white" />
       </section>
     )
@@ -33,9 +38,9 @@ export function JourneyCard({ s, now, greet = true, certificateLink = true }: { 
     return (
       <section className="rounded-3xl bg-gradient-to-br from-[#fbd772] via-[#f5bd3c] to-[#e39c14] p-4 text-[#1b2a4a] shadow-md">
         <div className="flex items-center gap-4">
-          <MiniCertificate name={s.graduation.certificate?.name ?? s.me.name} />
+          <MiniCertificate name={certificateName(s)} />
           <div className="min-w-0 flex-1">
-            {greet && <p className="text-[14px] font-medium text-[#1b2a4a]/75">{W.home.hi(s.me.first_name)}</p>}
+            {greet && <p className="text-[14px] font-medium text-[#1b2a4a]/75">{hi}</p>}
             <p className="flex items-center gap-1.5 text-[22px] font-bold leading-tight tracking-tight">
               <Award className="size-6 shrink-0" aria-hidden /> {j.headline}
             </p>
@@ -56,7 +61,7 @@ export function JourneyCard({ s, now, greet = true, certificateLink = true }: { 
       <div className="flex items-center gap-4">
         {j.ring && <Ring pct={j.ring.pct} label={W.home.ring(j.ring.done, j.ring.needed)} sub={W.home.ringLabel(j.ring.done, j.ring.needed)} />}
         <div className="min-w-0 flex-1 space-y-1">
-          {greet && <p className="text-[14px] font-medium text-white/80">{W.home.hi(s.me.first_name)}</p>}
+          {greet && <p className="text-[14px] font-medium text-white/80">{hi}</p>}
           {j.headline ? (
             <p className="text-[20px] font-bold leading-tight tracking-tight">{j.headline}</p>
           ) : (
@@ -75,12 +80,18 @@ export function JourneyCard({ s, now, greet = true, certificateLink = true }: { 
   )
 }
 
-function FiguresRow({ f, now, tone }: { f: Figures; now: number; tone: 'blue' | 'gold' }) {
-  const rule = tone === 'gold' ? 'border-[#1b2a4a]/15' : 'border-white/20'
-  const soft = tone === 'gold' ? 'text-[#1b2a4a]/75' : 'text-white/80'
+const FIGURES = {
+  blue: { rule: 'mt-4 border-white/20', soft: 'text-white/80' },
+  gold: { rule: 'mt-4 border-[#1b2a4a]/15', soft: 'text-[#1b2a4a]/75' },
+  // On a plain card (the certificate was taken back): the card's own spacing, and its own greys.
+  plain: { rule: 'border-border', soft: 'text-muted-foreground' },
+} as const
+
+function FiguresRow({ f, now, tone }: { f: Figures; now: number; tone: keyof typeof FIGURES }) {
+  const { rule, soft } = FIGURES[tone]
   if (!f.lives && f.points === null && !f.nextLive) return null
   return (
-    <div className={cn('mt-4 border-t pt-3', rule)}>
+    <div className={cn('border-t pt-3', rule)}>
       {(f.lives || f.points !== null) && (
         <dl className="grid grid-cols-2 gap-3">
           {f.points !== null && (

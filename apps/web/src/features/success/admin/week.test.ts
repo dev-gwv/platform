@@ -13,6 +13,7 @@ import {
   needRows,
   nextLine,
   nextLiveGuess,
+  removeAssignmentWords,
   removeMissionWords,
   settingUp,
   setupSteps,
@@ -112,7 +113,7 @@ describe('the four steps', () => {
     const o = testOverview({
       missions: [ran(9, '2026-12-20T20:00', { work: { id: testMission(9, null).work!.id, submitted: 14, passed: 14, to_check: 0, due_at: due } })],
     })
-    expect(words(o, 9, at('2026-12-26T10:00')).slice(2)).toEqual(['green: 14 of 14 sent · closed Thu 24 Dec (Edit)', 'green: All checked'])
+    expect(words(o, 9, at('2026-12-26T10:00')).slice(2)).toEqual(['green: 14 of 14 sent · was due Thu 24 Dec (Edit)', 'green: All checked'])
     const undated = testOverview({ missions: [testMission(1, null)] })
     expect(words(undated, 1, at('2026-12-22T10:00'))[0]).toBe('amber: No date yet [Set it]')
   })
@@ -295,7 +296,7 @@ describe('a row on Missions', () => {
   it('is one sentence', () => {
     const m = ran(9, '2026-12-20T20:00', { work: { id: testMission(9, null).work!.id, submitted: 7, passed: 3, to_check: 3, due_at: due } })
     expect(missionLine(m, 14, now)).toEqual({ lead: '8 came', leadTone: 'neutral', sent: '7 of 14 sent', due: 'due Thu' })
-    expect(missionLine({ ...m, work: { ...m.work!, due_at: new Date('2026-12-21T23:59:00+05:30').toISOString() } }, 14, now).due).toBe('closed')
+    expect(missionLine({ ...m, work: { ...m.work!, due_at: new Date('2026-12-21T23:59:00+05:30').toISOString() } }, 14, now).due).toBe('was due Mon')
     expect(missionLine(testMission(10, '2026-12-27T20:00'), 14, now)).toEqual({ lead: 'In 5 days', leadTone: 'neutral', sent: null, due: null })
     expect(missionLine(testMission(11, null), 14, now)).toMatchObject({ lead: 'No date yet', leadTone: 'amber' })
     expect(missionLine(testMission(9, '2026-12-20T20:00', { past: true }), 14, now)).toMatchObject({ lead: 'Attendance not in yet', leadTone: 'amber' })
@@ -308,5 +309,12 @@ describe('a row on Missions', () => {
       'This takes away its attendance, its assignment and 7 students’ sent work. Students who have then sent everything get their certificates.',
     )
     expect(removeMissionWords(testMission(10, null), false)).toBe('This takes away its attendance and its assignment.')
+  })
+
+  it('says before an assignment is removed that it can give certificates at once', () => {
+    expect(removeAssignmentWords(3, true)).toBe('3 students’ sent work goes with it, photos and points too. Students who have then sent everything get their certificates.')
+    expect(removeAssignmentWords(0, true)).toBe('Nobody has sent anything to it yet. Students who have then sent everything get their certificates.')
+    // A server that knows no graduation gives nothing, so nothing is said about it.
+    expect(removeAssignmentWords(1, false)).toBe('1 student’s sent work goes with it, photos and points too.')
   })
 })

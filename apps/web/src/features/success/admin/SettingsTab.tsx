@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { Award, FolderOpen, GraduationCap, Settings2, Users, type LucideIcon } from 'lucide-react'
 import type { StBatch } from '@ipc/contracts'
 import { useUrlParam } from '@/shared/hooks/use-url-param'
@@ -7,8 +8,9 @@ import { useOverview } from '../api'
 import { BatchSection, type Program } from './settings/BatchSection'
 import { CertificateSection } from './settings/CertificateSection'
 import { FilesSection } from './settings/FilesSection'
+import { UnsavedContext } from './settings/frame'
 import { GraduationSection } from './settings/GraduationSection'
-import { sectionOf, sectionsFor, type SectionKey } from './settings/logic'
+import { sectionOf, sectionsFor, unsavedBook, type SectionKey } from './settings/logic'
 import { StudentListSection } from './settings/StudentListSection'
 
 const ICON: Record<SectionKey, LucideIcon> = {
@@ -24,8 +26,11 @@ const ICON: Record<SectionKey, LucideIcon> = {
  * five sections (stacked into one picker on a phone), one Save a section.
  * Every section stays mounted, so what is typed in one survives a look at,
  * or a save of, another. The open section is in the address (`?section=`).
+ * What is typed does not survive leaving the tab or the batch: `onUnsaved`
+ * tells the page while anything is unsaved, so it can ask first.
  */
-export function SettingsTab({ batch, programs }: { batch: StBatch; programs: Program[] }) {
+export function SettingsTab({ batch, programs, onUnsaved }: { batch: StBatch; programs: Program[]; onUnsaved?: (any: boolean) => void }) {
+  const book = useMemo(() => unsavedBook((any) => onUnsaved?.(any)), [onUnsaved])
   const ov = useOverview(batch.id)
   const overview = ov.data ?? null
   const [param, setSection] = useUrlParam('section')
@@ -73,25 +78,27 @@ export function SettingsTab({ batch, programs }: { batch: StBatch; programs: Pro
         })}
       </nav>
       {/* Keyed by the batch: another batch starts from its own saved settings. */}
-      <div key={batch.id} className="min-w-0 flex-1">
-        <div hidden={active !== 'batch'}>
-          <BatchSection batch={batch} programs={programs} overview={overview} fresh={fresh} />
-        </div>
-        <div hidden={active !== 'list'}>
-          <StudentListSection batch={batch} overview={overview} fresh={fresh} />
-        </div>
-        <div hidden={active !== 'files'}>
-          <FilesSection batch={batch} overview={overview} fresh={fresh} />
-        </div>
-        <div hidden={active !== 'points'}>
-          <GraduationSection batch={batch} overview={overview} fresh={fresh} />
-        </div>
-        {fresh && (
-          <div hidden={active !== 'certificate'}>
-            <CertificateSection batch={batch} overview={overview} active={active === 'certificate'} />
+      <UnsavedContext value={book.report}>
+        <div key={batch.id} className="min-w-0 flex-1">
+          <div hidden={active !== 'batch'}>
+            <BatchSection batch={batch} programs={programs} overview={overview} fresh={fresh} />
           </div>
-        )}
-      </div>
+          <div hidden={active !== 'list'}>
+            <StudentListSection batch={batch} overview={overview} fresh={fresh} />
+          </div>
+          <div hidden={active !== 'files'}>
+            <FilesSection batch={batch} overview={overview} fresh={fresh} />
+          </div>
+          <div hidden={active !== 'points'}>
+            <GraduationSection batch={batch} overview={overview} fresh={fresh} />
+          </div>
+          {fresh && (
+            <div hidden={active !== 'certificate'}>
+              <CertificateSection batch={batch} overview={overview} active={active === 'certificate'} />
+            </div>
+          )}
+        </div>
+      </UnsavedContext>
     </div>
   )
 }

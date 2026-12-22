@@ -9,7 +9,7 @@ import {
   stIssueReadyRequest,
   stIssueReadyResult,
 } from '@ipc/contracts'
-import { printedName } from '@ipc/domain'
+import { printedName, validPrintedName } from '@ipc/domain'
 import type { AppEnv } from '../../context'
 import { requireAction } from '../../middleware/permissions'
 import { fail } from '../../middleware/errors'
@@ -29,6 +29,21 @@ import {
 } from './certificates'
 
 const edit = requireAction('success_tracker', 'edit')
+
+/** Said when the name an admin typed cannot go on a certificate. The Fix name box says the same before it is sent. */
+export const PRINTED_NAME = 'Type the student’s own name, in letters only: no numbers, commas or brackets, and 60 letters at most.'
+
+/**
+ * The name an admin typed for a certificate, as it is saved; null when it
+ * may not be printed. Held to the rule a student's own correction is
+ * (`validPrintedName`): a name with a comma or a bracket used to be saved
+ * here, and then read as "no name yet" on the student's phone, who could
+ * replace the admin's wording with their own.
+ */
+export function typedName(raw: string): string | null {
+  const name = tidyName(raw.normalize('NFC'))
+  return validPrintedName(name) ? name : null
+}
 
 /**
  * Certificates for the studio (0344): the batch's list, give one by hand
@@ -106,9 +121,9 @@ export const certificatesRoutes = new Hono<AppEnv>()
   .post('/members/:id/certificate', edit, async (c) => {
     const id = uuidParam(c)
     const body = stCertificateIssueRequest.safeParse(await c.req.json().catch(() => ({})))
-    if (!body.success) fail(422, 'Type the name as it should be printed: 2 to 80 letters.')
-    const asked = body.data.name === undefined ? null : tidyName(body.data.name)
-    if (asked !== null && asked.length < 2) fail(422, 'Type the name as it should be printed: 2 to 80 letters.')
+    if (!body.success) fail(422, PRINTED_NAME)
+    const asked = body.data.name === undefined ? null : typedName(body.data.name)
+    if (body.data.name !== undefined && asked === null) fail(422, PRINTED_NAME)
     const auth = c.get('auth')
     const before = await attempt(c, 'success.certificate_issue', () =>
       withUser(c.env, auth.userId, async (sql) => {
@@ -158,10 +173,10 @@ export const certificatesRoutes = new Hono<AppEnv>()
   .patch('/certificates/:id', edit, async (c) => {
     const id = uuidParam(c)
     const body = stCertificatePatch.safeParse(await c.req.json().catch(() => ({})))
-    if (!body.success) fail(422, body.error.issues[0]?.message ?? 'Nothing to change.')
+    if (!body.success) fail(422, body.error.issues.some((i) => i.path[0] === 'name') ? PRINTED_NAME : (body.error.issues[0]?.message ?? 'Nothing to change.'))
     const v = body.data
-    const name = v.name === undefined ? null : tidyName(v.name)
-    if (name !== null && name.length < 2) fail(422, 'Type the name as it should be printed: 2 to 80 letters.')
+    const name = v.name === undefined ? null : typedName(v.name)
+    if (v.name !== undefined && name === null) fail(422, PRINTED_NAME)
     const reason = v.reason?.trim() || null
     if (v.revoked === true && !reason) fail(422, 'Say why you are taking it back.')
     const auth = c.get('auth')

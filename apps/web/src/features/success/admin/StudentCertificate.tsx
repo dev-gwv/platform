@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { Award, Download, FileText, Image as ImageIcon, Link2, PenLine, RotateCcw, Undo2 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { StBatch, StCertificateBrief, StMember } from '@ipc/contracts'
-import { printedName } from '@ipc/domain'
 import { Button } from '@/shared/ui/button'
 import { Dialog, DialogContent, DialogFooter } from '@/shared/ui/dialog'
 import { Input, Textarea } from '@/shared/ui/input'
@@ -11,6 +10,7 @@ import { useCertificateDoc, useCertificates, useIssueCertificate, usePatchCertif
 import { certDate } from '../certificate/draw'
 import { indiaDay, saveFile } from '../certificate/render'
 import { useCertificateFiles } from '../certificate/useCertificateFiles'
+import { firstCertificateName, typedCertificateName } from './certificate-logic'
 import { copyText, Field, MoreMenu, need, sayError } from './settings/kit'
 import { waitingWords } from './students-logic'
 
@@ -137,10 +137,10 @@ function NameDialog({ open, mode, member, cert, onClose }: { open: boolean; mode
   const patch = usePatchCertificate()
   const [name, setName] = useState('')
   useEffect(() => {
-    if (open) setName(mode === 'fix' && cert ? cert.name : printedName(member.name))
+    if (open) setName(mode === 'fix' && cert ? cert.name : firstCertificateName(member.name))
   }, [open, mode, cert, member.name])
-  const clean = name.replace(/\s+/g, ' ').trim()
-  const ok = clean.length >= 2 && clean.length <= 80
+  // A printed name is letters only (the rule a student's own correction is held to): said here, before the server has to.
+  const { name: clean, ok, why } = typedCertificateName(name)
   const busy = give.isPending || patch.isPending
   const after = (done: string, failed: string) => ({
     onSuccess: () => {
@@ -165,8 +165,19 @@ function NameDialog({ open, mode, member, cert, onClose }: { open: boolean; mode
             if (ok && !busy) save()
           }}
         >
-          <Field label="Name on the certificate" hint="Printed exactly as you type it.">
-            <Input value={name} maxLength={80} autoFocus onChange={(e) => setName(e.target.value)} className={need(ok)} />
+          <Field
+            label="Name on the certificate"
+            hint={
+              why ? (
+                <span role="alert" className="font-medium text-tone-amber">
+                  {why}
+                </span>
+              ) : (
+                'Printed exactly as you type it.'
+              )
+            }
+          >
+            <Input value={name} maxLength={80} autoFocus aria-invalid={!!why} onChange={(e) => setName(e.target.value)} className={need(ok)} />
           </Field>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>

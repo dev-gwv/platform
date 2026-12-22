@@ -13,13 +13,15 @@ import { afterChange } from './certificates'
 
 /**
  * The student list, pushed (0344): TagMango has no API of its own, so a
- * Pabbly workflow ("TagMango, new order" -> "Webhook, POST") posts each buyer
- * to the batch's own address, `POST /webhooks/success/<key>`. PUBLIC -- the
- * key in the path is the whole of the permission, so it is long and random,
- * an admin can make a new one at any time, and it is never written to a log
- * whole. One buyer a call; JSON (the fields at the top or inside `data`) or a
- * posted form. The student is added the same way as from the sheet: a removed
- * one stays removed, paid is only ever turned on.
+ * Pabbly workflow posts each buyer to the batch's own address,
+ * `POST /webhooks/success/<key>`: the trigger is "TagMango, New Order" and
+ * the action "API by Pabbly, Execute API Request", method POST (Pabbly's own
+ * "Webhook" app only receives, it cannot send). PUBLIC -- the key in the path
+ * is the whole of the permission, so it is long and random, an admin can make
+ * a new one at any time, and it is never written to a log whole. One buyer a
+ * call; JSON (the fields at the top or inside `data`) or a posted form. The
+ * student is added the same way as from the sheet: a removed one stays
+ * removed, paid is only ever turned on.
  */
 
 /** Per address the general webhook limit applies (index.ts); per key, 120 a minute. Test seam: a fresh store. */

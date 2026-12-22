@@ -2,12 +2,12 @@ import { Link } from '@tanstack/react-router'
 import { Check, CheckCircle2, ChevronRight, RotateCcw, Upload, Video } from 'lucide-react'
 import type { StStudentAssignment, StStudentState } from '@ipc/contracts'
 import { cn } from '@/shared/ui/cn'
-import { sendQueue, tileOf, workByMission, type SendItem, type TileState } from './journey'
+import { ownName, sendQueue, tileOf, workByMission, type SendItem, type TileState } from './journey'
 import { CountingLine, JourneyCard } from './JourneyCard'
 import { nextStep, type NextStep } from './next-step'
 import { PointsRow } from './PointsSheet'
 import { Initials, TrackerTitle } from './StudentShell'
-import { CARD, OUTLINE, PRIMARY, QUIET, Tile, useNow } from './ui'
+import { CARD, OUTLINE, PRIMARY, QUIET, Tile, useNow, ZoomNameLine } from './ui'
 import { W, missionName, missionShort } from './words'
 
 /**
@@ -26,7 +26,7 @@ export function StudentHome({ s }: { s: StStudentState }) {
       <header className="flex h-[48px] items-center justify-between gap-3">
         <TrackerTitle title={s.app_title} className="min-w-0 flex-1 text-[20px]" />
         <Link to="/success/app/me" aria-label={W.home.me} className="shrink-0 rounded-full">
-          <Initials text={s.me.initials} tone="blue" size={44} />
+          <Initials text={ownName(s.me) ? s.me.initials : ''} tone="blue" size={44} />
         </Link>
       </header>
 
@@ -46,7 +46,7 @@ const sendTo = (a: StStudentAssignment) => ({ to: '/success/app/work/$id/send', 
 const ownTitle = (a: StStudentAssignment): string | null =>
   a.mission_number !== null && a.title.trim() && !/^mission \d+ assignment$/i.test(a.title.trim()) ? a.title.trim() : null
 
-function NextStepCard({ s, step, now }: { s: StStudentState; step: NextStep; now: number }) {
+export function NextStepCard({ s, step, now }: { s: StStudentState; step: NextStep; now: number }) {
   if (step.kind === 'done') {
     return (
       <section className="flex items-center gap-3 rounded-2xl border border-tone-green/40 bg-tone-green-soft/60 p-4">
@@ -87,11 +87,7 @@ function NextStepCard({ s, step, now }: { s: StStudentState; step: NextStep; now
             <p className="mt-0.5 truncate text-[14px] text-muted-foreground">{missionName(m.number, m.title)}</p>
           </div>
         </div>
-        <p className="mt-3 text-[14.5px] leading-snug">
-          {W.next.zoomName.before}
-          <strong className="font-semibold">{s.me.name}</strong>
-          {W.next.zoomName.after}
-        </p>
+        <ZoomNameLine name={ownName(s.me)} className="mt-3 text-[14.5px] leading-snug" />
         {m.join_url ? (
           <a href={m.join_url} target="_blank" rel="noreferrer" className={cn(PRIMARY, 'mt-3')}>
             <Video className="size-5" aria-hidden /> {W.next.join}

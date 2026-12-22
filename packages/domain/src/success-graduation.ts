@@ -1,3 +1,5 @@
+import { isPlaceholderName } from './success-roster'
+
 /**
  * Graduating from a Success Tracker batch (owner, 22 Dec: "once they upload
  * all the assignment, they will be graduated ... they will be given
@@ -203,6 +205,22 @@ export function graduationStage(
 }
 
 /**
+ * A name as it is stored: no control characters, spaces tidied, and nothing
+ * that cannot be seen (a text-direction mark a paste brought along, a soft
+ * hyphen, a blank "letter") -- but for the two joiners, which are part of how
+ * some names are spelt in Indian scripts and Urdu; `validPrintedName` says
+ * where those may stand. One rule for the server and for the box a name is
+ * typed in, so nobody is refused on their phone for something they cannot see.
+ */
+export const tidyName = (raw: string): string =>
+  raw
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b\u2028\u2029\ufeff]/g, ' ')
+    .replace(/(?![\u200c\u200d])\p{Default_Ignorable_Code_Point}/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+/**
  * A name as it is printed on a certificate: spaces tidied, and a name typed
  * all in capitals or all in small letters given its capitals ("PRIYA NAIR",
  * "priya nair" -> "Priya Nair"). A name that already mixes cases is left as
@@ -218,9 +236,48 @@ export function printedName(raw: string): string {
   return name.toLowerCase().replace(/(^|[\s.'-])(\p{L})/gu, (_, sep: string, ch: string) => sep + ch.toUpperCase())
 }
 
-/** May a name go on a certificate as the student typed it? Words only: 2 to 60 letters, no digits, links or symbols. */
+/** The sign that joins two consonants, in each Indian script that has one (Devanagari to Sinhala). */
+const VIRAMA = /[\u094d\u09cd\u0a4d\u0acd\u0b4d\u0bcd\u0c4d\u0ccd\u0d4d\u0dca]/
+const ARABIC = /\p{Script_Extensions=Arabic}/u
+const JOINERS = /[\u200c\u200d]/g
+
+/**
+ * The two joiners (U+200C, U+200D) cannot be seen, but in Indian scripts and
+ * in Urdu they are part of how a name is spelt (the half "र" of "दर्‍या", the
+ * "‍্য" of "র‍্যাচেল", the final "ന്‍" an older Malayalam keyboard types,
+ * "علی‌رضا"). They are taken only there: right after a joining sign, between a
+ * letter and a joining sign, or between two letters of the Arabic script.
+ * Anywhere else one is padding nobody can see.
+ */
+function joinersInPlace(name: string): boolean {
+  const chars = [...name]
+  return chars.every((c, i) => {
+    if (c !== '\u200c' && c !== '\u200d') return true
+    const before = chars[i - 1] ?? ''
+    const after = chars[i + 1] ?? ''
+    if (VIRAMA.test(before)) return true
+    if (VIRAMA.test(after) && /\p{L}/u.test(before)) return true
+    return c === '\u200c' && ARABIC.test(before) && ARABIC.test(after)
+  })
+}
+
+/**
+ * May a name go on a certificate as the student typed it? Words only: 2 to 60
+ * letters of any script with their own marks, spaces, and . ' ’ - between
+ * them. Everything else is refused by not being on that list -- digits of any
+ * script, emoji, brackets, commas, links, symbols, and whatever cannot be
+ * seen (a text-direction override, a blank "letter"), so a name is never made
+ * of marks or of nothing. Nor is it the "Student" a list wrote where it had
+ * no name: that one is replaced by the person's own, never printed.
+ */
 export function validPrintedName(raw: string): boolean {
   const name = raw.replace(/\s+/g, ' ').trim()
-  // eslint-disable-next-line no-control-regex
-  return name.length >= 2 && name.length <= 60 && !/[0-9\u0000-\u001f<>@/\\:;{}|_=+~^%$#*!?"]/.test(name) && /\p{L}/u.test(name)
+  if (name.length < 2 || name.length > 60 || !joinersInPlace(name) || isPlaceholderName(name)) return false
+  // With the joiners that belong set aside, everything left has to be on the list, and has to be seen.
+  const seen = name.replace(JOINERS, '')
+  if (!/^[\p{L}\p{Mn}\p{Mc} .'’-]+$/u.test(seen) || !/\p{L}/u.test(seen)) return false
+  // Unicode's own list of what draws nothing; some of it is classed as a letter or a mark.
+  if (/\p{Default_Ignorable_Code_Point}/u.test(seen)) return false
+  // A mark sits on the letter before it: never first, never after a space or a dot, never piled four deep.
+  return !/(?:^|[ .'’-])\p{M}/u.test(seen) && !/\p{M}{4,}/u.test(seen)
 }

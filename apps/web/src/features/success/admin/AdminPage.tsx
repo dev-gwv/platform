@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { Check, ChevronDown, Plus } from 'lucide-react'
 import type { StBatch } from '@ipc/contracts'
 import { useUrlParam } from '@/shared/hooks/use-url-param'
+import { useConfirm } from '@/shared/ui/confirm'
 import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
 import { ErrorState } from '@/shared/ui/states'
 import { SkeletonCards } from '@/shared/ui/skeleton'
@@ -14,6 +15,7 @@ import { SettingsTab } from './SettingsTab'
 import { ToCheckTab } from './ToCheckTab'
 import { NewBatchDialog, FirstBatch } from './BatchDialogs'
 import { useGo } from './parts'
+import { LEAVE_SETTINGS_ASK } from './settings/logic'
 import { missionChip } from './week'
 
 const TABS = [
@@ -44,6 +46,12 @@ export function SuccessAdmin() {
   const [tabParam] = useUrlParam('tab', 'week')
   const [newBatch, setNewBatch] = useState(false)
   const go = useGo()
+  const confirm = useConfirm()
+  // Settings says while a section holds something typed and not saved; it says "nothing" again as it closes.
+  const unsaved = useRef(false)
+  const onUnsaved = useCallback((any: boolean) => {
+    unsaved.current = any
+  }, [])
   // "overview" is what This week was called: an old link still lands on it.
   const tab = (TABS.some((t) => t.key === tabParam) ? tabParam : 'week') as TabKey
 
@@ -53,18 +61,25 @@ export function SuccessAdmin() {
   if (!batches.length) return <FirstBatch programs={programs} onMade={(id) => setBatch(id)} />
 
   const batch = batches.find((b) => b.id === batchParam) ?? batches.find((b) => b.status === 'active') ?? batches[0]!
+  // What is typed in Settings lives in its sections and goes with them: before another tab or another batch takes them away, ask.
+  const mayLeave = async (): Promise<boolean> => tab !== 'settings' || !unsaved.current || confirm(LEAVE_SETTINGS_ASK)
+  const leaveThen = (then: () => void) => void mayLeave().then((yes) => yes && then())
   // A tab pressed by hand starts clean: the filters a link carried (Students' show, Settings' section, To check's mission) go.
-  const setTab = (t: TabKey) => go({ tab: t === 'week' ? null : t, show: null, section: null, m: null, which: null }, { replace: true })
+  const setTab = (t: TabKey) => {
+    const open = () => go({ tab: t === 'week' ? null : t, show: null, section: null, m: null, which: null }, { replace: true })
+    if (t === tab) open()
+    else leaveThen(open)
+  }
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      <Header batch={batch} batches={batches} onPick={setBatch} onNewBatch={() => setNewBatch(true)} />
+      <Header batch={batch} batches={batches} onPick={(id) => leaveThen(() => setBatch(id))} onNewBatch={() => leaveThen(() => setNewBatch(true))} />
       <Tabs batchId={batch.id} tab={tab} setTab={setTab} />
       {tab === 'week' && <ThisWeek batch={batch} />}
       {tab === 'missions' && <MissionsTab batch={batch} />}
       {tab === 'check' && <ToCheckTab batch={batch} />}
       {tab === 'students' && <StudentsTab batch={batch} />}
-      {tab === 'settings' && <SettingsTab batch={batch} programs={programs} />}
+      {tab === 'settings' && <SettingsTab batch={batch} programs={programs} onUnsaved={onUnsaved} />}
       <NewBatchDialog open={newBatch} onOpenChange={setNewBatch} programs={programs} onMade={(id) => setBatch(id)} />
     </div>
   )

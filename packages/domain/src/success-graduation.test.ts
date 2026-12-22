@@ -105,6 +105,101 @@ describe('the name as printed', () => {
     expect(['Priya Nair', "D'Souza", 'प्रिया', 'Li'].every(validPrintedName)).toBe(true)
     expect(['P', 'Priya 2', 'http://x.in', '<b>Priya</b>', '   ', '...', 'a'.repeat(61)].some(validPrintedName)).toBe(false)
   })
+
+  it('never takes the name a list wrote where it had none', () => {
+    // "Student 2210" fell to the digits already; the bare "Student" older lists wrote is letters, and went through.
+    for (const name of ['Student', 'student', 'STUDENT', ' Student ', 'Student 2210']) expect(validPrintedName(name), name).toBe(false)
+    // A person whose name only starts like it is a person.
+    expect(validPrintedName('Student Kumar')).toBe(true)
+  })
+
+  it('takes a name in any script India writes in, with the marks and dots a name has', () => {
+    const names = [
+      "Mary D'Souza-Rao",
+      'A. K. Sharma',
+      'Sinéad O’Neil',
+      'Nguyễn Thị Hoa',
+      'प्रिया नायर',
+      'ज़ोया ख़ान',
+      'பிரியா நாயர்',
+      'প্রিয়া নায়ার',
+      'پریا نائر',
+      'مُحَمَّد علی',
+      'ప్రియ నాయర్',
+      'ಪ್ರಿಯಾ ನಾಯರ್',
+      'പ്രിയ നായർ',
+      'પ્રિયા નાયર',
+      'ਪ੍ਰਿਆ ਨਾਇਰ',
+      'ପ୍ରିୟା ନାୟର',
+    ]
+    for (const name of names) {
+      expect(validPrintedName(name), name).toBe(true)
+      // However the phone stored its accents: as one letter, or as a letter and its marks.
+      expect(validPrintedName(name.normalize('NFC')), name).toBe(true)
+      expect(validPrintedName(name.normalize('NFD')), name).toBe(true)
+    }
+  })
+
+  it('refuses what is not a word: emoji, brackets and commas, digits of any script, symbols', () => {
+    const bad = [
+      'Priya 🔥 Nair 👑',
+      'Priya Nair (Gold Medalist), Best Student & Topper',
+      'Dr. Priya Nair, Certified Master Photographer',
+      '[Priya] `Nair`',
+      'Priya ٣٤٥',
+      'प्रिया १२',
+      'Priya ＠＃＄ Nair',
+      'Priya_Nair',
+      'Student 2210',
+    ]
+    for (const name of bad) expect(validPrintedName(name), name).toBe(false)
+  })
+
+  it('refuses what cannot be seen, and a name made of marks or of nothing', () => {
+    const bad = [
+      // A text-direction override, a word joiner, a soft hyphen, a variation selector.
+      'Priya \u202eriaN',
+      'Priya\u2060 Nair',
+      'Pri\u00adya',
+      'Priya\ufe0f Nair',
+      'Pri\u034fya',
+      // Blank "letters" (Hangul fillers), alone or after a real one.
+      '\u3164\u3164\u3164',
+      'A\u3164\u3164',
+      // Marks with no letter, a mark after a space, fifty marks on one letter.
+      '\u0301\u0301\u0301',
+      'Priya \u0301Nair',
+      'P' + '\u0301\u0302\u0303\u0304\u0305'.repeat(10) + 'r',
+      // Joiners alone, after a Latin letter, or two together.
+      '\u200d\u200c\u200d',
+      'A\u200d\u200d\u200d',
+      'Pri\u200dya Nair',
+      'Priya\u200d',
+      '\u200dPriya',
+    ]
+    for (const name of bad) expect(validPrintedName(name), JSON.stringify(name)).toBe(false)
+  })
+
+  it('keeps a joiner where a script spells with one, and nowhere else', () => {
+    const spelt = [
+      // Marathi's half "र": the joining sign, then the joiner.
+      'दर्\u200dया',
+      // The two consonants kept apart on purpose.
+      'क्\u200cषमा',
+      'ஸ்\u200cரீதர்',
+      // Bengali "Rachel": the joiner comes before the joining sign.
+      'র\u200d্যাচেল',
+      // "Rajan" as an older Malayalam keyboard types its last letter.
+      'രാജന്\u200d',
+      'ශ්\u200dරී ලංකා',
+      // Urdu and Persian: two letters that must not join.
+      'علی\u200cرضا',
+    ]
+    for (const name of spelt) expect(validPrintedName(name), name).toBe(true)
+    // The same joiners with no joining sign beside them are only padding.
+    for (const name of ['प\u200dरिया', 'பி\u200cரியா', 'প্রি\u200dয়া', 'علی\u200dرضا', 'नायर\u200d', 'क्\u200d\u200dष'])
+      expect(validPrintedName(name), JSON.stringify(name)).toBe(false)
+  })
 })
 
 describe('the certificate number and code', () => {

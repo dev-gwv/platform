@@ -71,22 +71,37 @@ export function work(missionNumber: number | null, over: Partial<StStudentAssign
   }
 }
 
+/** An assignment the server lists as the student's to do: not sent yet. */
+export const toDo = (missionNumber: number): StStudentState['graduation']['missing'][number] => ({
+  assignment_id: id(),
+  title: `Mission ${missionNumber} assignment`,
+  mission_number: missionNumber,
+  state: 'none',
+  open: true,
+})
+
+/**
+ * The way to graduating, as the server sends it. Unless a test says
+ * otherwise, every assignment that does not count yet is the student's to
+ * send (`missing`), as it is where a send counts the moment it is sent.
+ */
 export function graduation(over: Partial<StStudentState['graduation']> = {}): StStudentState['graduation'] {
-  return {
+  const g = {
     total: 12,
     done: 7,
     needed: 12,
     left: 5,
     pct: 58,
     rule: 'To graduate, send every assignment.',
-    missing: [],
     checking: 0,
     blocked: null,
+    counting: false,
     attendance: null,
     certificate: null,
     name_fix_left: false,
     ...over,
   }
+  return { ...g, missing: over.missing ?? Array.from({ length: Math.max(0, g.total - g.done) }, (_, i) => toDo(g.done + i + 1)) }
 }
 
 export function certificate(over: Partial<NonNullable<StStudentState['graduation']['certificate']>> = {}) {

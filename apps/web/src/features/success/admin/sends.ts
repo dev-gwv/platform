@@ -116,6 +116,17 @@ export function removedWords(r: NonNullable<StQueueItem['files_removed']>): stri
 export const canRecheck = (x: Pick<StQueueItem, 'status' | 'files_removed'>): boolean =>
   (x.status === 'needs_review' || x.status === 'needs_redo') && !x.files_removed
 
+/**
+ * What the server keeps in the AI's note for a send the AI did not check. It
+ * is written for the student ("Your coach will check this one."), and the
+ * person reading To check is that coach.
+ */
+const FOR_THE_STUDENT = 'Your coach will check this one.'
+
+/** The AI's note as the coach should read it: a sentence meant for the student is left out. */
+export const coachSummary = (aiSummary: string | null | undefined): string | null =>
+  aiSummary && aiSummary.trim() !== FOR_THE_STUDENT ? aiSummary : null
+
 // ── The chips above To check ───────────────────────────────────────────
 
 /**

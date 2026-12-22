@@ -13,20 +13,19 @@ import {
   Video,
   type LucideIcon,
 } from 'lucide-react'
-import { toast } from 'sonner'
 import type { StBatch } from '@ipc/contracts'
-import { ApiError } from '@/shared/api/client'
 import { Button } from '@/shared/ui/button'
-import { useConfirm } from '@/shared/ui/confirm'
 import { IconTile } from '@/shared/ui/icon-tile'
 import { SkeletonCards } from '@/shared/ui/skeleton'
 import { ErrorState } from '@/shared/ui/states'
 import { cn } from '@/shared/ui/cn'
-import { useOverview, useUpdateBatch, useZoomSync } from '../api'
+import { useOverview } from '../api'
 import { useAssignments } from '../api-work'
 import { readZoomFile } from './AttendanceDialog'
 import { Panel, TONE_BOX, TONE_TILE, copyWords, useGo } from './parts'
 import { chipOf, studentLink } from './sends'
+import { finishSave } from './settings/careful'
+import { useCarefulSave } from './settings/frame'
 import { TrackerDialogs, type Opened } from './TrackerDialogs'
 import {
   currentMission,
@@ -46,6 +45,7 @@ import {
   type Step,
   type StepButton,
 } from './week'
+import { useZoomRead } from './zoom-read'
 
 const AMBER_BUTTON = 'bg-tone-amber text-white hover:bg-tone-amber/90'
 
@@ -74,7 +74,7 @@ export function ThisWeek({ batch }: { batch: StBatch }) {
   const [opened, setOpened] = useState<Opened>(null)
   const [allNeeds, setAllNeeds] = useState(false)
   const go = useGo()
-  const zoom = useZoomSync()
+  const zoom = useZoomRead()
   const filePicker = useRef<HTMLInputElement>(null)
   const fileFor = useRef<string | null>(null)
 
@@ -101,10 +101,8 @@ export function ThisWeek({ batch }: { batch: StBatch }) {
         fileFor.current = m.id
         return filePicker.current?.click()
       case 'zoom_now':
-        return zoom.mutate(m.id, {
-          onSuccess: (r) => (r.ok ? toast.success(r.message) : toast.error(r.message)),
-          onError: (e) => toast.error(e instanceof ApiError ? e.message : 'Zoom could not be reached. Upload the Zoom file instead.'),
-        })
+        // A class that ran at another time that day is offered to be moved there.
+        return zoom.read(m)
       case 'who_has_not':
         return m.work ? setOpened({ kind: 'who', assignmentId: m.work.id }) : undefined
       case 'assignment':
@@ -174,7 +172,7 @@ export function ThisWeek({ batch }: { batch: StBatch }) {
           <h2 className="text-lg font-semibold leading-snug">{missionTitle(current)}</h2>
           <ol className="mt-3 grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
             {steps.map((s) => (
-              <StepBox key={s.key} step={s} busy={zoom.isPending} onAct={(b) => act(current, b)} />
+              <StepBox key={s.key} step={s} busy={zoom.busy} onAct={(b) => act(current, b)} />
             ))}
           </ol>
           {next && (
@@ -343,25 +341,11 @@ function SetupCard({ o, first, onAct, onPlan }: { o: Ov; first: OvMission | null
 
 /** Once the course has run: how it ended, the certificates still to give, and marking the batch finished. */
 function EndedCard({ o, batch, onGive }: { o: Ov; batch: StBatch; onGive: () => void }) {
-  const update = useUpdateBatch()
-  const confirm = useConfirm()
+  // Finishing can give certificates at once (a finished batch stops waiting for its last class's attendance): asked first, with the count.
+  const careful = useCarefulSave(batch, !!o.graduation.rule)
   const ready = o.graduation.waiting
   const design = designFirst(o)
-  async function finish() {
-    const yes = await confirm({
-      title: `Mark ${batch.name} finished?`,
-      description: 'New students can no longer join it. Its students can still open the app and download their certificates.',
-      confirmLabel: 'Mark finished',
-    })
-    if (!yes) return
-    update.mutate(
-      { id: batch.id, status: 'finished' },
-      {
-        onSuccess: () => toast.success(`${batch.name} is finished.`),
-        onError: (e) => toast.error(e instanceof ApiError ? e.message : 'We could not save that.'),
-      },
-    )
-  }
+  const finish = () => void careful.save(...finishSave(batch.name, o.students))
   return (
     <Panel className="flex flex-wrap items-center gap-x-4 gap-y-3 p-4 sm:p-5">
       <IconTile icon={GraduationCap} tone={ready > 0 ? 'amber' : 'green'} size="lg" />
@@ -376,7 +360,7 @@ function EndedCard({ o, batch, onGive }: { o: Ov; batch: StBatch; onGive: () => 
           </Button>
         )}
         {o.batch.status === 'active' && (
-          <Button variant="outline" disabled={update.isPending} onClick={() => void finish()}>
+          <Button variant="outline" disabled={careful.busy} onClick={finish}>
             Mark the batch finished
           </Button>
         )}

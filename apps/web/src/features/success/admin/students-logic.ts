@@ -1,4 +1,4 @@
-import type { StAssignment, StMember, StQueueItem } from '@ipc/contracts'
+import type { StAssignment, StBatch, StMember, StQueueItem } from '@ipc/contracts'
 import { phoneNorm, rosterFromPaste, workStateOf } from '@ipc/domain'
 import type { ToneName } from '@/shared/ui/tones'
 import { indiaDay } from '../certificate/render'
@@ -276,14 +276,30 @@ export function waitingWords(m: Pick<StMember, 'stage' | 'waits_for' | 'work_don
   return `${left} assignment${s(left)} to go before the certificate.`
 }
 
+/**
+ * Marking this student paid gives their certificate at once: they have
+ * finished, payment is all the batch's rule still holds against them, the
+ * certificate has been looked at and saved, and certificates go out by
+ * themselves. Without the last two it only marks them paid, so the question
+ * "…and give the certificate?" must not be asked.
+ */
+export function paidGives(m: Pick<StMember, 'stage' | 'waits_for'>, batch: Pick<StBatch, 'settings' | 'certificate_saved'>): boolean {
+  return m.stage === 'ready' && m.waits_for === 'unpaid' && batch.certificate_saved && batch.settings.graduation.auto_issue
+}
+
 // ── Import and export ───────────────────────────────────────────────────
-/** "5 added · 37 already here · 3 lines skipped (no mobile number) · 1 removed here, left out". */
-export function importWords(r: { added: number; updated: number; skipped: number; removed?: number }): string {
+/**
+ * "5 added · 37 already here · 3 lines skipped (no mobile number) · 1 removed
+ * here, left out · 1 marked not paid here, left as is". A paste marks
+ * everyone on it paid, so the ones it left unpaid are named.
+ */
+export function importWords(r: { added: number; updated: number; skipped: number; removed?: number; unpaid_kept?: number }): string {
   return [
     `${r.added} added`,
     r.updated ? `${r.updated} already here` : null,
     r.skipped ? `${r.skipped} line${s(r.skipped)} skipped (no mobile number)` : null,
     r.removed ? `${r.removed} removed here, left out` : null,
+    r.unpaid_kept ? `${r.unpaid_kept} marked not paid here, left as is` : null,
   ]
     .filter(Boolean)
     .join(' · ')

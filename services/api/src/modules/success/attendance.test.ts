@@ -9,6 +9,7 @@ import {
   prepareAttendance,
   previewRows,
   recount,
+  joinedAfter,
   relinks,
   rowAlias,
   viewOf,
@@ -62,6 +63,18 @@ describe('a Zoom read or file, made ready', () => {
     expect(movedOf({ live_at: null }, p.window)).toBeNull()
   })
 
+  it('scores a class held an hour early on its own time too, and offers the move', () => {
+    const d = batch()
+    // Set for 11 am, held 10 to 12: it still ran an hour into its slot.
+    const room = Array.from({ length: 8 }, (_, i) => visit(`Guest ${i + 1}`, -60, 60))
+    const p = prepareAttendance(d, d.missions[8]!, [...room, visit('Priya Shah', -60, -2), visit('Rohan Kumar Verma', -59, 10), visit('Sneha Kapoor', -60, 60)])
+    expect(movedOf(d.missions[8]!, p.window)).toEqual({ note: 'The class ran 10 am–12 pm, not 11 am.', live_at: at(-60) })
+    // In the room for 58 minutes before the planned start: counted, not "did not come".
+    expect(p.rows.find((r) => r.member_id === 'priya')).toMatchObject({ minutes: 58, stayed_to_end: false })
+    expect(p.rows.find((r) => r.member_id === 'rohan')).toMatchObject({ minutes: 69, stayed_to_end: false })
+    expect(p.rows.find((r) => r.member_id === 'sneha')).toMatchObject({ minutes: 120, stayed_to_end: true })
+  })
+
   it('remembers a link the admin makes, but never a device’s name', () => {
     const d = batch()
     const visits = [visit('Priya S', 0, 120, 'priya@mail.test'), visit('Galaxy S21', 0, 120), visit('Aunty Meera', 0, 120), visit('Studio guest', 0, 50), visit('iPhone', 0, 30)]
@@ -106,6 +119,26 @@ describe('a Zoom read or file, made ready', () => {
     expect(undone.rows.find((r) => r.zoom_name === 'Galaxy S21')).toMatchObject({ member_id: null, matched_by: null })
     // Another mission's links are not this one's.
     expect(carriedLinks(d, 'm8').size).toBe(0)
+  })
+
+  it('keeps "not this student" when Zoom is read again: the name stays to link', () => {
+    const d = batch()
+    // "Priya S (Priya Shah)" matched Priya by the name in brackets; an admin took it off her.
+    d.attendance.push({ id: 'r1', mission_id: 'm9', member_id: null, zoom_name: 'Priya S (Priya Shah)', zoom_email: null, joined_at: at(0), left_at: at(120), minutes: 120, stayed_to_end: true, matched_by: 'manual', by_hand: false })
+    expect([...carriedLinks(d, 'm9')]).toEqual([['name:priya shah', 'ask']])
+    const visits = [visit('Priya S (Priya Shah)', 0, 120), visit('Sneha Kapoor', 0, 120)]
+    const again = prepareAttendance(d, d.missions[8]!, visits)
+    expect(again.rows.find((r) => r.zoom_name === 'Priya S (Priya Shah)')).toMatchObject({ member_id: null, matched_by: 'manual' })
+    expect(again.rows.find((r) => r.member_id === 'sneha')).toMatchObject({ matched_by: 'name' })
+    expect(again.remember).toEqual({ aliases: [], ignores: [] })
+    // Without that "no" the same read gives her the row by itself.
+    expect(prepareAttendance(batch(), d.missions[8]!, visits).rows.find((r) => r.zoom_name === 'Priya S (Priya Shah)')).toMatchObject({ member_id: 'priya', matched_by: 'name' })
+    // A person picking the student again wins.
+    const back = prepareAttendance(d, d.missions[8]!, visits, [], { 'name:priya shah': 'priya' })
+    expect(back.rows.find((r) => r.member_id === 'priya')).toMatchObject({ matched_by: 'manual' })
+    // A "no" said in the preview, for a name that matched by itself, is kept the same way.
+    const no = prepareAttendance(batch(), d.missions[8]!, visits, [], { 'name:priya shah': null })
+    expect(no.rows.find((r) => r.zoom_name === 'Priya S (Priya Shah)')).toMatchObject({ member_id: null, matched_by: 'manual' })
   })
 
   it('shows a student marked by hand with their mark in the preview', () => {
@@ -208,9 +241,31 @@ describe('the attendance view', () => {
       ['Rohan Kumar Verma', true, false],
       ['Sneha Kapoor', false, true],
     ])
-    expect(v.absent).toEqual([{ id: 'priya', name: 'Priya Shah' }])
+    expect(v.absent).toEqual([{ id: 'priya', name: 'Priya Shah', joined_after: false }])
     expect(v.ignored).toEqual(['ipc host'])
     expect(v.mission.number).toBe(8)
+    expect(v.rows.every((r) => r.parts.length === 0)).toBe(true)
+  })
+
+  it('says who joined the batch after the class was over, and which names a joined row stands for', () => {
+    const d = batch()
+    const end = new Date(live(8)).getTime() + 120 * 60_000
+    d.members = d.members.map((m) =>
+      m.id === 'priya' ? { ...m, created_at: new Date(end + 60_000).toISOString() } : m.id === 'rohan' ? { ...m, created_at: new Date(end).toISOString() } : m,
+    )
+    const part = (zoom_name: string, minutes: number) => ({ zoom_name, zoom_email: null, zoom_phone: null, joined_at: live(8), left_at: live(8), minutes, stayed_to_end: false })
+    const v = viewOf(d, d.missions[7]!, new Map([['8-sneha', [part('Sneha Kapoor', 120), part('iPhone', 40)]]]))
+    // A minute after it ended: before she joined. On the minute it ended: she was a student of that class.
+    expect(v.absent).toEqual([
+      { id: 'priya', name: 'Priya Shah', joined_after: true },
+      { id: 'rohan', name: 'Rohan Kumar Verma', joined_after: false },
+    ])
+    // As the contract reads them (the fixture's ids are short names, so only the parts are parsed).
+    expect(stAttendanceView.shape.rows.element.shape.parts.parse(v.rows.find((r) => r.member_id === 'sneha')!.parts)).toEqual([
+      { name: 'Sneha Kapoor', email: null, joined_at: live(8), left_at: live(8), minutes: 120 },
+      { name: 'iPhone', email: null, joined_at: live(8), left_at: live(8), minutes: 40 },
+    ])
+    expect(joinedAfter({ live_at: null, duration_min: 120 }, live(8))).toBe(false)
   })
 
   it('lists every student for a mission with no attendance yet, and leaves a removed student out', () => {

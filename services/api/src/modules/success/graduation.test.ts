@@ -15,7 +15,7 @@ import {
 } from './graduation'
 import { certificateDoc, certificateRow, mayGiveNow, tidyName, verifyUrl, type CertificateFull } from './certificates'
 import { DayCounts, indiaDayOf, indiaMidnight } from './limits'
-import { assignmentRow, certificateOf, course, live, NOW, sendAll, submissionRow } from './fixture'
+import { assignmentRow, batch, certificateOf, course, live, NOW, sendAll, submissionRow } from './fixture'
 
 const rule = (d: BatchData, graduation: Record<string, unknown>) => {
   d.settings = successSettings({ graduation })
@@ -91,10 +91,12 @@ describe('who graduates', () => {
     const during = new Date(live(3)).getTime() + HOUR
     expect(dueCertificates(scoreBatch(d, during))).toEqual([])
     expect(of(d, 'priya', during).graduation.blocked).toBe('course')
-    expect(mine(d, 'priya', during)).toMatchObject({ left: 0, blocked: 'course' })
+    // A class is still to come (or still on): that is what the phone says the certificate waits for.
+    expect(mine(d, 'priya', during)).toMatchObject({ left: 0, blocked: 'course', counting: false })
     // A fourth mission is planned and not made yet.
     d.batch = { ...d.batch, mission_count: 4 }
     expect(dueCertificates(scoreBatch(d, NOW))).toEqual([])
+    expect(mine(d, 'priya')).toMatchObject({ blocked: 'course', counting: false })
     expect(stageOf(of(d, 'priya'))).toBe('on_way')
   })
 
@@ -160,6 +162,61 @@ describe('who graduates', () => {
     expect(mine(d, 'rohan').attendance).toBeNull()
   })
 
+  it('with attendance asked, gives nothing while a class is still being counted for that student', () => {
+    // Five missions, 75% of the lives asked. Sneha came to all five; Priya to the first three. Mission 5's
+    // Zoom file is saved, with one name on it nobody has linked yet ("Galaxy S21").
+    const d = batch()
+    d.batch = { ...d.batch, mission_count: 5, certificate: { look: 'classic' } }
+    rule(d, { min_attendance_pct: 75 })
+    d.missions = d.missions.slice(0, 5).map((m) => ({ ...m, recorded: true }))
+    d.assignments = [1, 2, 3, 4, 5].map((n) => assignmentRow(`a${n}`, `m${n}`))
+    const seen = d.attendance.find((a) => a.member_id === 'sneha' && a.mission_id === 'm5')!
+    d.attendance = [
+      ...d.attendance.filter((a) => (a.member_id === 'sneha' && Number(a.mission_id.slice(1)) <= 5) || (a.member_id === 'priya' && Number(a.mission_id.slice(1)) <= 3)),
+      { ...seen, id: '5-unlinked', member_id: null, zoom_name: 'Galaxy S21', matched_by: null },
+    ]
+    sendAll(d, 'priya', 'passed')
+    sendAll(d, 'sneha', 'passed')
+    const end = new Date(live(5)).getTime() + 120 * 60_000
+    const due = (now: number) => dueCertificates(scoreBatch(d, now)).map((s) => s.member.id)
+
+    // Three hours on, mission 5 is not held against Priya yet: 3 of 4 lives reads 75%. That is not her answer.
+    const soon = end + 3 * HOUR
+    expect(of(d, 'priya', soon).progress).toMatchObject({ attended: 3, past: 4 })
+    expect(of(d, 'priya', soon).progress.missions[4]!.state).toBe('pending')
+    expect(of(d, 'priya', soon).graduation).toMatchObject({ left: 0, attendance_ok: true, ready: false, blocked: 'course' })
+    // Every class has run: the phone is told it is the counting that is awaited, not a class to come.
+    expect(mine(d, 'priya', soon)).toMatchObject({ blocked: 'course', counting: true })
+    expect(stageOf(of(d, 'priya', soon))).not.toBe('ready')
+    expect(due(soon)).toEqual(['sneha'])
+    // Marking the batch finished does not hurry it: the two days end by themselves.
+    d.batch = { ...d.batch, status: 'finished' }
+    expect(due(soon)).toEqual(['sneha'])
+    d.batch = { ...d.batch, status: 'active' }
+    // Two days on it counts: 3 of 5 is 60%, and she is told so.
+    const later = end + 49 * HOUR
+    expect(of(d, 'priya', later).progress).toMatchObject({ attended: 3, past: 5 })
+    expect(of(d, 'priya', later).graduation).toMatchObject({ attendance_ok: false, ready: false, blocked: 'attendance' })
+    expect(mine(d, 'priya', later)).toMatchObject({ blocked: 'attendance', counting: false })
+    expect(due(later)).toEqual(['sneha'])
+
+    // The same in the half hour after the class, with nothing left to link.
+    d.attendance = d.attendance.filter((a) => a.member_id)
+    expect(of(d, 'priya', end + 10 * 60_000).progress.missions[4]!.state).toBe('live')
+    expect(of(d, 'priya', end + 10 * 60_000).graduation.blocked).toBe('course')
+    expect(due(end + 10 * 60_000)).toEqual(['sneha'])
+    expect(of(d, 'priya', end + 40 * 60_000).graduation.blocked).toBe('attendance')
+    // Someone above the line whichever way the last class goes still gets theirs once it counts.
+    rule(d, { min_attendance_pct: 60 })
+    expect(due(end + 10 * 60_000)).toEqual(['sneha'])
+    expect(due(end + 40 * 60_000).sort()).toEqual(['priya', 'sneha'])
+    // A class nobody ever recorded holds a running batch back, and a finished one no longer.
+    d.missions = d.missions.map((m, i) => (i === 3 ? { ...m, recorded: false } : m))
+    expect(due(later)).toEqual([])
+    d.batch = { ...d.batch, status: 'finished' }
+    expect(due(later).sort()).toEqual(['priya', 'sneha'])
+  })
+
   it('never gives one twice and never gives back what an admin took', () => {
     const d = course()
     sendAll(d, 'priya')
@@ -180,6 +237,9 @@ describe('who graduates', () => {
     expect(mine(d, 'sneha').certificate!.revoked_at).not.toBeNull()
     d.certificates[0] = certificateOf('priya', { name_fixes: 1, name_before: 'PRIYA SHAH' })
     expect(mine(d, 'priya').name_fix_left).toBe(false)
+    // A certificate printed with no name at all (a list row that had none) can always be given one.
+    d.certificates[0] = certificateOf('priya', { name: 'Student 3210', name_fixes: 1 })
+    expect(mine(d, 'priya').name_fix_left).toBe(true)
   })
 
   it('sorts the rest into close, on the way and behind', () => {
@@ -197,6 +257,25 @@ describe('who graduates', () => {
     expect(overdueCount(d, 'priya', NOW)).toBe(0)
     d.submissions[1] = { ...d.submissions[1]!, status: 'needs_redo' }
     expect(overdueCount(d, 'priya', NOW)).toBe(1)
+  })
+
+  it('is not behind for work that waits for the coach, also when the rule asks for a pass', () => {
+    const d = course()
+    rule(d, { work: 'passed' })
+    // Everything sent on time; each send waits for the coach's own check, and every deadline has passed.
+    sendAll(d, 'priya', 'needs_review')
+    expect(of(d, 'priya').graduation).toMatchObject({ done: 0, left: 3, ready: false })
+    expect(overdueCount(d, 'priya', NOW)).toBe(0)
+    expect(stageOf(of(d, 'priya'))).toBe('on_way')
+    expect(memberOut(of(d, 'priya'))).toMatchObject({ work_done: 0, work_needed: 3, stage: 'on_way' })
+    // Still being checked by the AI: the same.
+    d.submissions[0] = { ...d.submissions[0]!, status: 'ai_checking' }
+    expect(overdueCount(d, 'priya', NOW)).toBe(0)
+    // Sent back, or never sent: that is theirs to do, and late.
+    d.submissions[0] = { ...d.submissions[0]!, status: 'needs_redo' }
+    expect(overdueCount(d, 'priya', NOW)).toBe(1)
+    expect(stageOf(of(d, 'priya'))).toBe('behind')
+    expect(overdueCount(d, 'sneha', NOW)).toBe(3)
   })
 
   it('holds nothing against someone for work that was due before they joined', () => {
@@ -273,12 +352,27 @@ describe('what needs the admin', () => {
     ])
     // Nothing to do is an empty list, not a list of zeros.
     expect(needsOf(course(), scoreBatch(course(), NOW), 0, NOW)).toEqual([])
-    // A live that ended an hour ago is not "no attendance yet": Zoom brings it by itself.
+    // While the course runs, a live that ended an hour ago is not "no attendance yet": Zoom brings it by
+    // itself, and This week's Attendance step is asking meanwhile.
     const fresh = course()
-    fresh.missions = fresh.missions.map((m, i) => (i === 2 ? { ...m, recorded: false } : m))
-    const justOver = new Date(live(3)).getTime() + 3 * HOUR
+    fresh.missions = fresh.missions.map((m, i) => (i === 1 ? { ...m, recorded: false } : m))
+    const justOver = new Date(live(2)).getTime() + 3 * HOUR
     expect(needsOf(fresh, scoreBatch(fresh, justOver), 0, justOver).map((n) => n.kind)).not.toContain('no_attendance')
     expect(needsOf(fresh, scoreBatch(fresh, justOver + HOUR), 0, justOver + HOUR).map((n) => n.kind)).toContain('no_attendance')
+  })
+
+  it('asks for the last class’s attendance the minute it ends: its step is no longer on This week', () => {
+    const d = course()
+    d.missions = d.missions.map((m, i) => (i === 2 ? { ...m, recorded: false } : m))
+    const end = new Date(live(3)).getTime() + 120 * 60_000
+    const asked = (now: number) => needsOf(d, scoreBatch(d, now), 0, now).find((n) => n.kind === 'no_attendance') ?? null
+    // Still on: nothing to ask.
+    expect(asked(end - 60_000)).toBeNull()
+    expect(asked(end)).toMatchObject({ count: 1, missions: [3] })
+    expect(asked(end + 30 * 60_000)).toMatchObject({ count: 1, missions: [3] })
+    // Once it is in, the row goes.
+    d.missions = d.missions.map((m) => ({ ...m, recorded: true }))
+    expect(asked(end + 30 * 60_000)).toBeNull()
   })
 })
 
@@ -345,6 +439,10 @@ describe('a certificate, ready to draw', () => {
     // Joiners inside Indian scripts are part of the spelling and stay.
     expect(tidyName('क्\u200dष')).toBe('क्\u200dष')
     expect(tidyName('\u200b\u200b')).toBe('')
+    // What a paste can bring along unseen: direction marks, a soft hyphen, a blank "letter".
+    expect(tidyName('\u202bPriya\u202c \u2066Shah\u2069\u200e')).toBe('Priya Shah')
+    expect(tidyName('Pri\u00adya\ufe0f')).toBe('Priya')
+    expect(tidyName('\u3164\u3164 \u2060')).toBe('')
   })
 })
 

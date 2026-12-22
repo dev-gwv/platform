@@ -10,6 +10,7 @@ import { Skeleton } from '@/shared/ui/skeleton'
 import { Switch } from '@/shared/ui/switch'
 import { TONE_CHIP } from '@/shared/ui/tones'
 import { cn } from '@/shared/ui/cn'
+import { afterWrite } from '../api'
 import { useAssignments } from '../api-work'
 import { useBatchSends, useEditStudent } from '../api-graduation'
 import { ago } from '../format'
@@ -22,6 +23,7 @@ import {
   joinLink,
   missionStrip,
   nudgeText,
+  paidGives,
   scoreWords,
   sendNow,
   stageChip,
@@ -85,7 +87,8 @@ function Body({ member: m, batch, overview, fresh, of, onClose }: { member: StMe
     if (!next) {
       const ok = await confirm({ title: `Mark ${first} not paid?`, description: `${first} will stay not paid even if the sheet says paid.`, confirmLabel: 'Mark not paid' })
       if (!ok) return
-    } else if (fresh && m.stage === 'ready' && m.waits_for === 'unpaid') {
+    } else if (fresh && paidGives(m, batch)) {
+      // Asked only when being paid is all that is left: otherwise nothing would be given, whatever the button said.
       const ok = await confirm({ title: `Mark ${first} paid and give the certificate?`, description: 'A certificate stays theirs unless you take it back.', confirmLabel: 'Mark paid and give' })
       if (!ok) return
     }
@@ -106,15 +109,14 @@ function Body({ member: m, batch, overview, fresh, of, onClose }: { member: StMe
       destructive: true,
     })
     if (!ok) return
-    edit.mutate(
-      { id: m.id, archived: true },
-      {
-        onSuccess: () => {
-          toast.success(`${m.name} removed.`)
-          onClose()
-        },
-        onError: (e) => toast.error(sayError(e, 'We could not remove the student.')),
+    // The list re-reads without them and this drawer goes with them: the answer is taken from the promise.
+    afterWrite(
+      edit.mutateAsync({ id: m.id, archived: true }),
+      () => {
+        toast.success(`${m.name} removed.`)
+        onClose()
       },
+      (e) => toast.error(sayError(e, 'We could not remove the student.')),
     )
   }
 

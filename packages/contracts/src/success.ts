@@ -404,6 +404,22 @@ export const stAttendanceRow = z.object({
   matched_by: stMatchedBy.nullable(),
   /** Set by hand (0344): a sync leaves it as it is. */
   by_hand: z.boolean().default(false),
+  /**
+   * The Zoom names this row was joined from, when a second device was linked
+   * to a student who already had a row (0344); empty for a row of one. Kept so
+   * one device can be taken off again (`stLinkRequest.part`).
+   */
+  parts: z
+    .array(
+      z.object({
+        name: z.string(),
+        email: z.string().nullable(),
+        joined_at: isoDateTime.nullable(),
+        left_at: isoDateTime.nullable(),
+        minutes: z.number().int(),
+      }),
+    )
+    .default([]),
 })
 export type StAttendanceRow = z.infer<typeof stAttendanceRow>
 
@@ -411,7 +427,8 @@ export const stAttendanceView = z.object({
   mission: stMission,
   rows: z.array(stAttendanceRow),
   /** Students with no row: they did not come. */
-  absent: z.array(z.object({ id: uuid, name: z.string() })),
+  /** `joined_after`: they joined the batch after this class was over, so it never counts against them. */
+  absent: z.array(z.object({ id: uuid, name: z.string(), joined_after: z.boolean().default(false) })),
   session_minutes: z.number().int().nullable(),
   /** Zoom names this batch was told are not students (0344), so a wrong one can be undone. */
   ignored: z.array(z.string()).default([]),
@@ -448,6 +465,19 @@ export const stLinkRequest = z.object({
   ignore: z.boolean().default(false),
   /** False = for this mission only: the name is not remembered for next week ("Don't know", a shared device). */
   remember: z.boolean().default(true),
+  /**
+   * On a row joined from several Zoom names: act on this one name only (its
+   * place in the row's `parts`). It is taken off into a row of its own, given
+   * to `member_id` or left to link; the rest of the row stays where it is.
+   */
+  part: z.number().int().min(0).max(50).optional(),
+  /**
+   * The name the screen showed at that place. A place is only a number: on a
+   * row of three or more, a screen read before someone else took a name off
+   * would point at the next name along. With the name sent, a place that now
+   * holds another name is refused (409) instead of taken off.
+   */
+  part_name: z.string().max(300).optional(),
 })
 
 // ── Admin: overview ────────────────────────────────────────────────────
@@ -553,7 +583,16 @@ export const stSheetPreview = z.object({
   rows: z.array(z.array(z.string())),
   guess: stSheetMap,
 })
-export const stSyncResult = z.object({ ok: z.boolean(), message: z.string() })
+/**
+ * `moved`: a read made by a person found the class at another time that day,
+ * and the mission was left where it is. The screen asks, then reads again with
+ * `{ move: true }` to move the mission to `live_at`.
+ */
+export const stSyncResult = z.object({
+  ok: z.boolean(),
+  message: z.string(),
+  moved: z.object({ note: z.string(), live_at: isoDateTime }).nullable().default(null),
+})
 
 // ── Student app (public, by phone) ─────────────────────────────────────
 export const stSignInRequest = z.object({
@@ -572,12 +611,18 @@ export const stSignInResponse = z.discriminatedUnion('status', [
       z.object({ batch_id: uuid, batch_name: z.string(), program_name: z.string() }),
     ),
   }),
-  /** A new number and an open batch: ask their name, then send it with this batch (0327). */
+  /**
+   * Ask their name, then send it with this batch. A new number and an open
+   * batch (0327): they are joining it. `known` (0344): the number is a
+   * student's already, brought in by a list that had no name for them -- they
+   * are not joining anything, only saying who they are.
+   */
   z.object({
     status: z.literal('name'),
     batch_id: uuid,
     batch_name: z.string(),
     program_name: z.string(),
+    known: z.boolean().default(false),
   }),
 ])
 
@@ -630,6 +675,12 @@ export const stStudentGraduation = z.object({
    * is never sent to the phone).
    */
   blocked: z.enum(['course', 'checking', 'attendance', 'coach']).nullable(),
+  /**
+   * With `blocked: 'course'`: every live class has run, and what the
+   * certificate waits for is the last one's attendance being counted (up to
+   * two days), not a class still to come.
+   */
+  counting: z.boolean().default(false),
   /** When attendance is asked: lives they came to, of those that count, and how many the rule needs. */
   attendance: z.object({ came: z.number().int(), of: z.number().int(), need: z.number().int() }).nullable().default(null),
   certificate: stCertificateBrief.nullable(),
@@ -664,7 +715,7 @@ export const stStudentState = z.object({
     work_passed: z.number().int(),
   }),
   /** The way to graduating (0344). */
-  graduation: stStudentGraduation.default({ total: 0, done: 0, needed: 0, left: 0, pct: 0, rule: '', missing: [], checking: 0, blocked: null, attendance: null, certificate: null, name_fix_left: false }),
+  graduation: stStudentGraduation.default({ total: 0, done: 0, needed: 0, left: 0, pct: 0, rule: '', missing: [], checking: 0, blocked: null, counting: false, attendance: null, certificate: null, name_fix_left: false }),
   /** Photos and files are removed this many days after a send passes; 0 = kept (0344). */
   keep_files_days: z.number().int().default(0),
   /** Where "Message your coach" goes (0344): the batch's WhatsApp number, else its help email. */

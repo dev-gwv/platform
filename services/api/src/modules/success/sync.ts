@@ -8,7 +8,7 @@ import { loadBatch } from './shared'
 import { rerunStaleChecks } from './ai-check'
 import { sweepGraduations } from './certificates'
 import { indiaClock, indiaDate, movedOf } from './attendance-words'
-import { prepareAttendance, relinkUnmatched, saveAttendance, type Prepared } from './attendance'
+import { prepareAttendance, previewRows, relinkUnmatched, saveAttendance } from './attendance'
 import { ZOOM_OFF, ZoomError, zoomClient, zoomConfigured } from './zoom'
 
 export { prepareAttendance, previewRows, rememberAlias, rememberIgnored, saveAttendance, type Prepared } from './attendance'
@@ -22,11 +22,28 @@ export { prepareAttendance, previewRows, rememberAlias, rememberIgnored, saveAtt
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>
 
-/** "12 students came, 3 names to link." */
-export function cameWords(p: Pick<Prepared, 'rows'>): string {
+/** What the sentence about a read is counted from: a row as Zoom gave it, or as it is stored (`by_hand`: their mark stands). */
+interface ReadRow {
+  member_id: string | null
+  minutes: number
+  stayed_to_end: boolean
+  matched_by: string | null
+  by_hand?: boolean
+}
+
+/**
+ * "12 students came, 3 names to link. 4 marks made by hand stayed as they
+ * were." Given the rows as they are stored (`previewRows`), a student whose
+ * mark by hand stands is counted by that mark, not by what Zoom saw of them,
+ * and the marks that stood are said -- in the words the screen uses after a
+ * Zoom file is saved.
+ */
+export function cameWords(p: { rows: ReadonlyArray<ReadRow> }): string {
   const came = p.rows.filter((r) => r.member_id && (r.minutes > 0 || r.stayed_to_end)).length
   const toLink = p.rows.filter((r) => !r.member_id && r.matched_by !== 'ignored').length
-  return `${came} ${came === 1 ? 'student' : 'students'} came${toLink ? `, ${toLink} ${toLink === 1 ? 'name' : 'names'} to link` : ''}.`
+  const kept = p.rows.filter((r) => r.member_id && r.by_hand).length
+  const stayed = kept ? ` ${kept} ${kept === 1 ? 'mark' : 'marks'} made by hand stayed as ${kept === 1 ? 'it was' : 'they were'}.` : ''
+  return `${came} ${came === 1 ? 'student' : 'students'} came${toLink ? `, ${toLink} ${toLink === 1 ? 'name' : 'names'} to link` : ''}.${stayed}`
 }
 
 interface ZoomMission {
@@ -45,15 +62,17 @@ interface ZoomMission {
  * Read one mission's participants and registrants from Zoom and store them.
  * A class held at another time that day is scored on its real time, and the
  * answer says so; the mission's own time is left as it is unless the admin
- * asked for it to follow (`move`: the cron never does). Nothing is held open
- * on the database while Zoom is being asked.
+ * asked for it to follow (`move`: the cron never does). While it is left,
+ * the answer carries `moved` (the sentence and the real start), so the
+ * screen can offer to move it. Nothing is held open on the database while
+ * Zoom is being asked.
  */
 export async function syncMissionFromZoom(
   env: Env,
   missionId: string,
   fetchImpl?: Fetch,
   opts: { move?: boolean } = {},
-): Promise<{ ok: boolean; message: string }> {
+): Promise<{ ok: boolean; message: string; moved?: { note: string; live_at: string } | null }> {
   const m = await withService(
     env,
     async (sql) =>
@@ -74,7 +93,7 @@ export async function syncMissionFromZoom(
   try {
     const zoom = zoomClient(env, fetchImpl)
     const [participants, registrants] = await Promise.all([
-      zoom.participantsOn(m.meeting_id, liveAt, m.duration_min),
+      zoom.participantsOn(m.meeting_id, liveAt),
       zoom.registrants(m.meeting_id),
     ])
     const picked = pickSession(visitsFromApi(participants), m.live_at, m.duration_min)
@@ -90,6 +109,8 @@ export async function syncMissionFromZoom(
       const d = await loadBatch(sql, m.batch_id)
       if (!d) return { ok: false, message: 'That batch is gone.' }
       const prepared = prepareAttendance(d, m, picked.session.visits, registrants)
+      // As it is about to be stored: someone marked by hand keeps that mark whatever Zoom saw, and is counted by it.
+      const stored = previewRows(d, prepared, m.id)
       await saveAttendance(sql, m.company_id, m.id, prepared, 'zoom')
       const moved = movedOf(m, prepared.window)
       let note = moved ? ` ${moved.note}` : ''
@@ -97,7 +118,7 @@ export async function syncMissionFromZoom(
         await sql`update st_missions set live_at = ${moved.live_at} where id = ${m.id}`
         note += ` Mission ${m.number} now starts at ${indiaClock(new Date(moved.live_at).getTime())}.`
       }
-      return { ok: true, message: `Zoom is in: ${cameWords(prepared)}${note}` }
+      return { ok: true, message: `Zoom is in: ${cameWords({ rows: stored })}${note}`, moved: moved && !opts.move ? moved : null }
     })
   } catch (e) {
     const message = e instanceof ZoomError ? e.message : 'Zoom could not be reached. Try again in a minute, or upload the Zoom file.'
@@ -139,18 +160,39 @@ export const sheetReader = (env: Pick<Env, 'GOOGLE_SA_EMAIL' | 'GOOGLE_SA_PRIVAT
   env.GOOGLE_SA_EMAIL?.trim() && env.GOOGLE_SA_PRIVATE_KEY?.trim() ? env.GOOGLE_SA_EMAIL.trim() : null
 
 /**
- * The student list's rows. With the server's own Google account the sheet can
- * stay private, shared with that address (students' numbers are not on an
- * open link); without one, or when it is not shared with it, the sheet is
- * read as a public CSV as before. The link's own tab, else the first.
+ * May this studio's student list be read with the server's own Google
+ * account? Only the platform's own studios (`is_platform_studio`, as for the
+ * Zoom keys in 0343). The one account reads every sheet that was ever shared
+ * with it, so any other studio could have read a private sheet that is not
+ * theirs by pasting its link. When it cannot be told, the answer is no: the
+ * sheet is then read the public way.
  */
-export async function readStudentSheet(env: Env, url: string, fetchImpl?: Fetch): Promise<string[][]> {
-  const reader = sheetReader(env)
+export async function sheetAccountFor(env: Env, companyId: string): Promise<boolean> {
+  if (!sheetReader(env)) return false
+  try {
+    const [r] = await withService(env, (sql) => sql<{ ok: boolean }[]>`select is_platform_studio(${companyId}) as ok`)
+    return !!r?.ok
+  } catch (e) {
+    log.warn({ err: describeError(e), companyId }, 'success: could not tell whether this studio may use the Google account')
+    return false
+  }
+}
+
+/**
+ * The student list's rows. `account`: this studio may use the server's own
+ * Google account (`sheetAccountFor`). With it the sheet can stay private,
+ * shared with that address (students' numbers are not on an open link), and
+ * the whole tab is read, whatever its width. For every other studio, without
+ * an account, or when the sheet is not shared with it, the sheet is read as
+ * a public CSV as before. The link's own tab, else the first.
+ */
+export async function readStudentSheet(env: Env, url: string, account: boolean, fetchImpl?: Fetch): Promise<string[][]> {
+  const reader = account ? sheetReader(env) : null
   if (fetchImpl || !reader) return fetchSheetRows(url, fetchImpl)
   if (!sheetCsvUrl(url)) throw new SheetError('That is not a Google Sheets link.')
   let tabs: string[][][]
   try {
-    tabs = await readSheet(env, url)
+    tabs = await readSheet(env, url, true)
   } catch (e) {
     if (e instanceof Error && /^Google would not share/.test(e.message)) {
       throw new SheetError(`Google would not share the sheet. Share it with ${reader} as a Viewer, then try again.`)
@@ -191,8 +233,8 @@ export async function applyRoster(
         set paid = st_members.paid or (excluded.paid and st_members.paid_off_at is null),
             email = coalesce(st_members.email, excluded.email),
             -- A name Zoom gave, or "Student 3210", makes way for the list's own; a name a person typed stays.
-            name = case when (st_members.source = 'zoom' or st_members.name ~ '^Student( [0-9]{4})?$')
-                             and excluded.name !~ '^Student( [0-9]{4})?$'
+            name = case when (st_members.source = 'zoom' or st_placeholder_name(st_members.name))
+                             and not st_placeholder_name(excluded.name)
                         then excluded.name else st_members.name end
         where st_members.archived_at is null
       returning (xmax = 0) as inserted, (not paid and paid_off_at is not null and ${r.paid}) as kept_off`
@@ -217,13 +259,13 @@ export async function syncPaidList(env: Env, batchId: string, fetchImpl?: Fetch)
     env,
     async (sql) =>
       (
-        await sql<{ id: string; company_id: string; paid_sheet_url: string | null; paid_sheet_map: SheetMap | null }[]>`
-          select id, company_id, paid_sheet_url, paid_sheet_map from st_batches where id = ${batchId}`
+        await sql<{ id: string; company_id: string; paid_sheet_url: string | null; paid_sheet_map: SheetMap | null; account: boolean }[]>`
+          select id, company_id, paid_sheet_url, paid_sheet_map, is_platform_studio(company_id) as account from st_batches where id = ${batchId}`
       )[0] ?? null,
   )
   if (!b?.paid_sheet_url) return { ok: false, message: 'Add the Google Sheet’s link first.' }
   try {
-    const rows = await readStudentSheet(env, b.paid_sheet_url, fetchImpl)
+    const rows = await readStudentSheet(env, b.paid_sheet_url, b.account, fetchImpl)
     const map = b.paid_sheet_map
     if (!map) throw new SheetError('Choose which column is the mobile number first.')
     const roster = rosterFromSheet(rows, map)

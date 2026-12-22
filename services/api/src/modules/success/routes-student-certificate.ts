@@ -41,7 +41,13 @@ export const studentCertificateRoutes = new Hono<AppEnv>()
     return c.json(stCertificateDoc.parse(certificateDoc(c.env, found.cert)))
   })
 
-  /** The student corrects the spelling of their own name, once. What it read before is kept for the coach. */
+  /**
+   * The student corrects the spelling of their own name, once. What it read
+   * before is kept for the coach. A certificate printed with no name at all --
+   * a list row or a push that had none is stored as "Student 2210" -- is
+   * given its name here first: that is not a correction, so it uses nothing
+   * up and the placeholder is not kept.
+   */
   .post('/success/certificate/name', async (c) => {
     const memberId = await studentMember(c)
     const body = stCertificateNameRequest.safeParse(await c.req.json().catch(() => ({})))
@@ -55,8 +61,13 @@ export const studentCertificateRoutes = new Hono<AppEnv>()
           select id, name, name_fixes, revoked_at from st_certificates where member_id = ${memberId} for update`
         if (!cur) return 'none' as const
         if (cur.revoked_at) return 'taken_back' as const
-        // The same spelling again uses nothing up.
-        if (cur.name !== name) {
+        if (!validPrintedName(cur.name)) {
+          await sql`update st_certificates set name = ${name} where id = ${cur.id}`
+          // The same placeholder on the student's own row goes too, so Home, the coach's list and Zoom's
+          // matching by name have the real one. A name the coach has since typed there is left alone.
+          await sql`update st_members set name = ${name} where id = ${memberId} and name = ${cur.name}`
+        } else if (cur.name !== name) {
+          // The same spelling again uses nothing up.
           if (cur.name_fixes >= 1) return 'used' as const
           await sql`
             update st_certificates set name_before = name, name = ${name}, name_fixes = name_fixes + 1

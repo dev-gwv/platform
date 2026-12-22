@@ -7,6 +7,7 @@ import {
   dateOrderOf,
   deviceName,
   guessSheetMap,
+  isPlaceholderName,
   matchPeople,
   mergeVisits,
   paidCell,
@@ -14,6 +15,7 @@ import {
   pasteRoster,
   personKey,
   pickSession,
+  placeholderName,
   rosterFromPaste,
   rosterFromSheet,
   rosterSentence,
@@ -290,6 +292,13 @@ describe('matching Zoom people to students', () => {
     const rows = attendanceRows(two, { live_at: '2026-12-05T05:30:00Z', duration_min: 120 }, DEFAULT_SUCCESS_SETTINGS.stayed)
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({ member_id: 'priya', minutes: 120, stayed_to_end: true, zoom_name: 'Priya phone + Priya laptop' })
+    // Each name is kept as it would be on a row of its own, so one can be taken off again.
+    expect(rows[0]!.parts).toEqual([
+      { zoom_name: 'Priya phone', zoom_email: null, zoom_phone: '9876543210', joined_at: '2026-12-05T05:30:00.000Z', left_at: '2026-12-05T06:30:00.000Z', minutes: 60, stayed_to_end: false },
+      { zoom_name: 'Priya laptop', zoom_email: null, zoom_phone: '9876543210', joined_at: '2026-12-05T06:00:00.000Z', left_at: '2026-12-05T07:30:00.000Z', minutes: 90, stayed_to_end: false },
+    ])
+    // A row of one name carries none.
+    expect(attendanceRows(two.slice(0, 1), { live_at: '2026-12-05T05:30:00Z', duration_min: 120 }, DEFAULT_SUCCESS_SETTINGS.stayed)[0]!.parts).toBeUndefined()
     expect(rowPersonKeys('Priya phone + Priya laptop', null)).toEqual(expect.arrayContaining(['name:priya phone', 'name:priya laptop']))
     expect(rowPersonKeys('Priya Shah + iPhone (2)', 'P@mail.test')).toEqual(expect.arrayContaining(['p@mail.test', 'name:priya shah', 'name:iphone#2']))
   })
@@ -402,6 +411,24 @@ describe('a buyer pushed by TagMango / Pabbly', () => {
     expect(buyerFromPush({ phone_number: '9000000005' })).toMatchObject({ ok: true, student: { name: 'Student 0005' } })
   })
 
+  it('knows the name it gave for want of one, and takes no person’s name for it', () => {
+    // Every way a student arrives without a name: a sheet row, a pasted line, a push.
+    const pushed = buyerFromPush({ phone: '9000000005' })
+    const made = [
+      rosterFromSheet([['Phone'], ['9000003210']], { name: -1, phone: 0, email: -1, paid: -1 }).students[0]?.name,
+      rosterFromPaste('9000000042')[0]?.name,
+      pushed.ok ? pushed.student.name : null,
+      placeholderName('9812345678'),
+    ]
+    expect(made).toEqual(['Student 3210', 'Student 0042', 'Student 0005', 'Student 5678'])
+    expect(made.every(isPlaceholderName)).toBe(true)
+    // What a sheet row without a name was given before 0344, and either of them in any capitals.
+    for (const old of ['Student', 'STUDENT', 'student 3210']) expect(isPlaceholderName(old), old).toBe(true)
+    for (const real of ['Priya Nair', 'Student Kumar', 'Student 321', 'Student 32100', 'Student  3210', ' Student', 'A Student', 'Students', '', null, undefined]) {
+      expect(isPlaceholderName(real), String(real)).toBe(false)
+    }
+  })
+
   it('no status means paid; a status that is not a yes adds the student without turning paid on', () => {
     const paid = (body: Record<string, unknown>) => {
       const r = buyerFromPush({ phone: '9000000003', ...body })
@@ -413,6 +440,25 @@ describe('a buyer pushed by TagMango / Pabbly', () => {
     expect(paid({ order_status: 'failed' })).toBe(false)
     expect(paid({ transaction_status: 'refunded' })).toBe(false)
     expect(paid({ Status: 'pending' })).toBe(false)
+  })
+
+  it('reads how the payment went from the payment’s own field, not from the envelope around it', () => {
+    const paid = (body: Record<string, unknown>) => {
+      const r = buyerFromPush(body)
+      return r.ok ? r.student.paid : null
+    }
+    const buyer = { name: 'A B', phone: '9876543210' }
+    // "status: success" on the outside says the call worked, not that the payment did.
+    expect(paid({ status: 'success', data: { ...buyer, payment_status: 'failed' } })).toBe(false)
+    expect(paid({ status: 200, data: { ...buyer, payment_status: 'failed' } })).toBe(false)
+    expect(paid({ status: 'ok', data: { ...buyer, payment_status: 'captured' } })).toBe(true)
+    // Every payment field sent must be a yes.
+    expect(paid({ ...buyer, payment_status: 'success', order_status: 'cancelled' })).toBe(false)
+    expect(paid({ ...buyer, payment_status: 'success', transaction_status: 'captured' })).toBe(true)
+    // A bare number above 1 is a code, never an amount paid: it says nothing either way.
+    expect(paid({ status: 200, data: buyer })).toBe(true)
+    expect(paid({ ...buyer, status: 0 })).toBe(false)
+    expect(paid({ ...buyer, status: 1 })).toBe(true)
   })
 
   it('says so when no field holds a mobile, and cleans a name', () => {
