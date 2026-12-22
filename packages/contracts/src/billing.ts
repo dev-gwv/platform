@@ -605,5 +605,27 @@ export const moneyOverview = z.object({
   /** The financial year (April to March) the period ends in, month by month. */
   months: z.array(z.object({ month: z.string(), invoiced: money, received: money, spent: money })),
   fy_label: z.string(),
+  /** Phase 2: a Filter is on (client, event type, lead source). Money out stays the whole studio's. */
+  filtered: z.boolean().default(false),
 })
 export type MoneyOverview = z.infer<typeof moneyOverview>
+
+/** One of the owed groups, or the projects with work no invoice covers yet. */
+export const moneyOwedGroup = z.union([moneyOverviewAge, z.literal('no_invoice')])
+export type MoneyOwedGroup = z.infer<typeof moneyOwedGroup>
+
+/** Who is behind one owed group: an open invoice, or a project with uninvoiced work. */
+export const moneyOwedRow = z.object({
+  kind: z.enum(['invoice', 'project']),
+  invoice_id: uuid.nullable(),
+  invoice_number: z.string().nullable(),
+  project_id: uuid.nullable(),
+  project_name: z.string().nullable(),
+  client_name: z.string().nullable(),
+  client_phone: z.string().nullable(),
+  amount: money,
+  /** The invoice's own due date (null when it has none: then days_late counts from its date). */
+  due_date: isoDate.nullable(),
+  days_late: z.number().int(),
+})
+export type MoneyOwedRow = z.infer<typeof moneyOwedRow>

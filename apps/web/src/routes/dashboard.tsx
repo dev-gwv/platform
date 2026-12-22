@@ -25,6 +25,7 @@ import { useDashboardSummary } from '@/features/dashboard/api'
 import { StaffHome, YourDayStrip } from '@/features/dashboard/StaffHome'
 import { WhoYouOwe } from '@/features/dashboard/WhoYouOwe'
 import { GettingStartedCard, useGettingStartedShowing } from '@/features/dashboard/GettingStartedCard'
+import { ConnectFacebookCard } from '@/features/facebook/ConnectFacebookCard'
 import { GuideCard } from '@/features/help/GuideCard'
 import { OfferStrip } from '@/features/billing/OfferStrip'
 import { DiamondTrialBanner } from '@/features/billing/DiamondTrialBanner'
@@ -236,6 +237,8 @@ function StudioCommandCenter() {
       {/* One onboarding card at a time: the setup videos, Getting started, then the guide. */}
       {videosShowing ? <SetupVideosCard signals={signals} /> : videosShowing === false && session && isSetupAudience(session) && <GettingStartedCard />}
       {videosShowing === false && !(session && isSetupAudience(session) && startShowing) && <GuideCard />}
+
+      <ConnectFacebookCard />
 
       {/* Three tiles, each a sentence and the one place to act (the audit):
           who to call, the week's shoots, and the money due. The figure is
