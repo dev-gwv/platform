@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { ArrowDownRight, ArrowUpRight, FileText, HandCoins, IndianRupee, Wallet } from 'lucide-react'
-import { moneyOverview, type MoneyOverview, type MoneyOverviewAge } from '@ipc/contracts'
+import { ArrowDownRight, ArrowUpRight, FileText, Filter, HandCoins, IndianRupee, Wallet } from 'lucide-react'
+import { moneyOverview, type MoneyOverview, type MoneyOverviewAge, type MoneyOwedGroup } from '@ipc/contracts'
 import { AuthedPage } from '@/shared/layout/AuthedPage'
 import { PageHeader } from '@/shared/layout/page-header'
+import { Button } from '@/shared/ui/button'
 import { Card, CardContent } from '@/shared/ui/card'
 import { IconTile } from '@/shared/ui/icon-tile'
 import { SkeletonList, SkeletonTiles } from '@/shared/ui/skeleton'
@@ -16,6 +17,8 @@ import { useINR } from '@/shared/money/MoneyMask'
 import { screenINR } from '@/shared/money/hide'
 import { usePeriod } from '@/features/financials/use-period'
 import { PeriodSwitch } from '@/features/financials/PeriodSwitch'
+import { MoneyFilterBar, NO_MONEY_FILTER, moneyFilterCount, moneyFilterQuery, type MoneyFilterValue } from '@/features/billing/MoneyFilter'
+import { MoneyOwedDialog } from '@/features/billing/MoneyOwedDialog'
 
 export function MoneyOverviewPage() {
   return (
@@ -25,13 +28,15 @@ export function MoneyOverviewPage() {
   )
 }
 
-function useMoneyOverview(from: string, to: string) {
+function useMoneyOverview(from: string, to: string, filter: string) {
   const { session } = useAuth()
   return useQuery({
-    queryKey: ['billing', 'money-overview', from, to],
-    queryFn: () => callApi(`/billing/money-overview?from=${from}&to=${to}`, { responseSchema: moneyOverview }),
+    queryKey: ['billing', 'money-overview', from, to, filter],
+    queryFn: () => callApi(`/billing/money-overview?from=${from}&to=${to}${filter}`, { responseSchema: moneyOverview }),
     enabled: !!session && !!from && !!to,
     staleTime: 30_000,
+    // A changed filter keeps the page up while the new figures come.
+    placeholderData: (prev) => prev,
   })
 }
 
@@ -49,6 +54,10 @@ const AGE_TONE: Record<MoneyOverviewAge, string> = {
   d31_45: 'bg-tone-rose/70',
   d45_plus: 'bg-tone-rose',
 }
+
+/** An owed group: tap it for who is in it (an empty one stays plain). */
+const AGE_BUTTON =
+  'flex flex-col rounded-md border border-border bg-card p-2.5 text-left transition-colors enabled:hover:border-primary/50 enabled:hover:bg-muted/50 disabled:border-transparent'
 
 /** ₹1.2Cr, ₹4.5L, ₹45k -- for the small labels on the chart. */
 export function compactINR(n: number): string {
@@ -78,10 +87,25 @@ export function bookedVsInvoiced(booked: number, invoiced: number, gst: number, 
  */
 function Overview() {
   const period = usePeriod()
-  const q = useMoneyOverview(period.from, period.to)
+  const [filter, setFilter] = useState<MoneyFilterValue>(NO_MONEY_FILTER)
+  const [filterOpen, setFilterOpen] = useState(false)
+  const query = moneyFilterQuery(filter)
+  const on = moneyFilterCount(filter)
+  const q = useMoneyOverview(period.from, period.to, query)
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title="Money" actions={<PeriodSwitch p={period} />} />
+      <PageHeader
+        title="Money"
+        actions={
+          <>
+            <PeriodSwitch p={period} />
+            <Button size="sm" variant={on ? 'default' : 'outline'} onClick={() => setFilterOpen((v) => !v)} aria-expanded={filterOpen}>
+              <Filter /> Filter{on ? ` · ${on}` : ''}
+            </Button>
+          </>
+        }
+      />
+      {filterOpen && <MoneyFilterBar value={filter} onChange={setFilter} />}
       {q.isLoading ? (
         <>
           <SkeletonTiles count={4} />
@@ -90,13 +114,13 @@ function Overview() {
       ) : q.isError || !q.data ? (
         <ErrorState onRetry={() => void q.refetch()} />
       ) : (
-        <Body data={q.data} label={period.label} onMonth={(from, to) => period.set('custom', { from, to })} />
+        <Body data={q.data} label={period.label} query={query} onMonth={(from, to) => period.set('custom', { from, to })} />
       )}
     </div>
   )
 }
 
-function Body({ data, label, onMonth }: { data: MoneyOverview; label: string; onMonth: (from: string, to: string) => void }) {
+function Body({ data, label, query, onMonth }: { data: MoneyOverview; label: string; query: string; onMonth: (from: string, to: string) => void }) {
   const inr = useINR()
   const gap = bookedVsInvoiced(data.booked.amount, data.invoiced.amount, data.invoiced.gst, screenINR)
   const margin = data.received.amount > 0 ? Math.round((data.profit / data.received.amount) * 100) : null
@@ -114,7 +138,7 @@ function Body({ data, label, onMonth }: { data: MoneyOverview; label: string; on
             line={`${inr(data.invoiced.turnover)} turnover without GST · ${inr(data.invoiced.gst)} GST`}
           />
           <Tile icon={IndianRupee} tone="green" title="Received" value={inr(data.received.amount)} line={`${data.received.count} ${data.received.count === 1 ? 'payment' : 'payments'}, only money actually paid`} />
-          <Tile icon={Wallet} tone="amber" title="To collect (today)" value={inr(data.to_collect.total)} line="What clients still owe, on every project" to="/billing/payments" />
+          <Tile icon={Wallet} tone="amber" title="To collect (today)" value={inr(data.to_collect.total)} line={data.filtered ? 'What clients still owe, on these projects' : 'What clients still owe, on every project'} to="/billing/payments" />
         </div>
         {gap && (
           <p className="text-sm text-muted-foreground">
@@ -128,6 +152,9 @@ function Body({ data, label, onMonth }: { data: MoneyOverview; label: string; on
         )}
       </section>
 
+      {data.filtered ? (
+        <p className="text-sm text-muted-foreground">Money out and profit are for the whole studio. Clear the filter to see them.</p>
+      ) : (
       <section className="grid gap-3 lg:grid-cols-2">
         <Card>
           <CardContent className="flex flex-col gap-2 p-4">
@@ -164,8 +191,9 @@ function Body({ data, label, onMonth }: { data: MoneyOverview; label: string; on
           </CardContent>
         </Card>
       </section>
+      )}
 
-      <Ages data={data} />
+      <Ages data={data} query={query} />
       <Months data={data} onMonth={onMonth} />
     </>
   )
@@ -215,8 +243,9 @@ function Part({ label, value }: { label: string; value: string }) {
 }
 
 /** What clients owe today, by how late it is -- one bar, then each group. */
-function Ages({ data }: { data: MoneyOverview }) {
+function Ages({ data, query }: { data: MoneyOverview; query: string }) {
   const inr = useINR()
+  const [open, setOpen] = useState<{ group: MoneyOwedGroup; title: string } | null>(null)
   const t = data.to_collect
   const invoiced = t.ages.reduce((a, x) => a + x.amount, 0)
   const late = t.ages.filter((a) => a.age !== 'not_due').reduce((a, x) => a + x.amount, 0)
@@ -226,7 +255,7 @@ function Ages({ data }: { data: MoneyOverview }) {
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <p className="text-sm font-semibold">What clients owe · {inr(t.total)}</p>
           <Link to="/billing/payments" className="text-sm font-medium text-primary hover:underline">
-            See who and remind →
+            All payments due →
           </Link>
         </div>
         <p className="text-sm text-muted-foreground">
@@ -245,7 +274,13 @@ function Ages({ data }: { data: MoneyOverview }) {
         )}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           {t.ages.map((a) => (
-            <div key={a.age} className="flex flex-col">
+            <button
+              key={a.age}
+              type="button"
+              disabled={a.count === 0}
+              onClick={() => setOpen({ group: a.age, title: AGE_WORDS[a.age] })}
+              className={AGE_BUTTON}
+            >
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <span className={cn('size-2 rounded-full', AGE_TONE[a.age])} aria-hidden />
                 {AGE_WORDS[a.age]}
@@ -254,17 +289,23 @@ function Ages({ data }: { data: MoneyOverview }) {
               <span className="text-xs text-muted-foreground">
                 {a.count} {a.count === 1 ? 'invoice' : 'invoices'}
               </span>
-            </div>
+            </button>
           ))}
-          <div className="flex flex-col">
+          <button
+            type="button"
+            disabled={t.not_invoiced <= 0}
+            onClick={() => setOpen({ group: 'no_invoice', title: 'Work with no invoice yet' })}
+            className={AGE_BUTTON}
+          >
             <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <span className="size-2 rounded-full bg-muted-foreground/50" aria-hidden />
               No invoice yet
             </span>
             <span className="text-base font-semibold tabular-nums">{inr(t.not_invoiced)}</span>
             <span className="text-xs text-muted-foreground">on projects</span>
-          </div>
+          </button>
         </div>
+        {open && <MoneyOwedDialog group={open.group} title={open.title} query={query} onClose={() => setOpen(null)} />}
       </CardContent>
     </Card>
   )
@@ -274,7 +315,8 @@ function Ages({ data }: { data: MoneyOverview }) {
 function Months({ data, onMonth }: { data: MoneyOverview; onMonth: (from: string, to: string) => void }) {
   const inr = useINR()
   const [hover, setHover] = useState<string | null>(null)
-  const max = Math.max(1, ...data.months.map((m) => Math.max(m.invoiced, m.received, m.spent)))
+  const spent = !data.filtered
+  const max = Math.max(1, ...data.months.map((m) => Math.max(m.invoiced, m.received, spent ? m.spent : 0)))
   const sum = data.months.reduce((a, m) => ({ i: a.i + m.invoiced, r: a.r + m.received, s: a.s + m.spent }), { i: 0, r: 0, s: 0 })
   const shown = data.months.find((m) => m.month === hover) ?? null
   const word = (m: string) => new Date(`${m}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })
@@ -283,15 +325,15 @@ function Months({ data, onMonth }: { data: MoneyOverview; onMonth: (from: string
       <CardContent className="grid gap-4 p-4 lg:grid-cols-[1fr_14rem]">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm font-semibold">Sales, receipts and spending · {data.fy_label}</p>
+            <p className="text-sm font-semibold">{spent ? 'Sales, receipts and spending' : 'Sales and receipts'} · {data.fy_label}</p>
             <p className="flex items-center gap-3 text-xs text-muted-foreground">
               <Key className="bg-tone-blue" label="Invoiced" />
               <Key className="bg-tone-green" label="Received" />
-              <Key className="bg-tone-rose/70" label="Spent" />
+              {spent && <Key className="bg-tone-rose/70" label="Spent" />}
             </p>
           </div>
           <p className="mt-1 h-5 text-xs text-muted-foreground" aria-live="polite">
-            {shown ? `${word(shown.month)}: invoiced ${inr(shown.invoiced)} · received ${inr(shown.received)} · spent ${inr(shown.spent)}` : 'Point at a month to read it; tap it to see just that month.'}
+            {shown ? `${word(shown.month)}: invoiced ${inr(shown.invoiced)} · received ${inr(shown.received)}${spent ? ` · spent ${inr(shown.spent)}` : ''}` : 'Point at a month to read it; tap it to see just that month.'}
           </p>
           <div className="mt-2 flex h-48 items-end gap-1 sm:gap-2" role="img" aria-label="Invoiced, received and spent by month">
             {data.months.map((m) => {
@@ -304,13 +346,13 @@ function Months({ data, onMonth }: { data: MoneyOverview; onMonth: (from: string
                   onMouseLeave={() => setHover(null)}
                   onFocus={() => setHover(m.month)}
                   onClick={() => onMonth(`${m.month}-01`, end)}
-                  aria-label={`${word(m.month)}: invoiced ${inr(m.invoiced)}, received ${inr(m.received)}, spent ${inr(m.spent)}`}
+                  aria-label={`${word(m.month)}: invoiced ${inr(m.invoiced)}, received ${inr(m.received)}${spent ? `, spent ${inr(m.spent)}` : ''}`}
                   className={cn('flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1 rounded-md px-0.5 hover:bg-muted/60', hover === m.month && 'bg-muted/60')}
                 >
                   <span className="flex h-full w-full items-end justify-center gap-px">
                     <span className="w-1/3 max-w-3 rounded-t-sm bg-tone-blue" style={{ height: `${(m.invoiced / max) * 100}%` }} />
                     <span className="w-1/3 max-w-3 rounded-t-sm bg-tone-green" style={{ height: `${(m.received / max) * 100}%` }} />
-                    <span className="w-1/3 max-w-3 rounded-t-sm bg-tone-rose/70" style={{ height: `${(m.spent / max) * 100}%` }} />
+                    {spent && <span className="w-1/3 max-w-3 rounded-t-sm bg-tone-rose/70" style={{ height: `${(m.spent / max) * 100}%` }} />}
                   </span>
                   <span className="text-[10px] text-muted-foreground">
                     {new Date(`${m.month}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'short' })}
@@ -324,7 +366,7 @@ function Months({ data, onMonth }: { data: MoneyOverview; onMonth: (from: string
         <div className="flex flex-col justify-center gap-3 border-t border-border pt-3 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-4">
           <YearLine label="Total sales (invoiced)" value={inr(sum.i)} className="text-tone-blue" />
           <YearLine label="Total received" value={inr(sum.r)} className="text-tone-green" />
-          <YearLine label="Total spent" value={inr(sum.s)} className="text-tone-rose" />
+          {spent && <YearLine label="Total spent" value={inr(sum.s)} className="text-tone-rose" />}
         </div>
       </CardContent>
     </Card>
