@@ -13,6 +13,7 @@ import { SEARCH_MIN, useLateFollowUps, useLeadCards, useLeadCounts, useLeadPages
 import { leadFilterParams, localDayStart, pageRows } from '@/features/crm/lead-pages'
 import { ShowMoreLeads } from '@/features/crm/ShowMoreLeads'
 import { LeadStrip } from '@/features/crm/LeadStrip'
+import { ConnectFacebookCard } from '@/features/facebook/ConnectFacebookCard'
 import { AddLeadDialog } from '@/features/crm/AddLeadDialog'
 import { LeadDrawerById } from '@/features/crm/LeadDrawerById'
 import { ViewPicker, type ViewChoice } from '@/features/crm/ViewPicker'
@@ -323,6 +324,7 @@ function Crm() {
         * scrolled under it used to peek out between it and the top bar.
         */}
       <LeadLimitLine />
+      <ConnectFacebookCard on="leads" />
       {!isEmptyStudio && <LeadStrip stuckOn={stuckOnly} onStuck={setStuckOnly} />}
       <div className="-mx-1 mt-3 flex flex-wrap items-center gap-2 border-b border-border bg-background px-1 pb-3 pt-1 sm:sticky sm:top-0 sm:z-20 sm:before:absolute sm:before:inset-x-0 sm:before:bottom-full sm:before:h-3 sm:before:bg-background md:mt-4 md:before:h-4">
         <Segmented

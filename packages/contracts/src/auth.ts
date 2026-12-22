@@ -218,7 +218,7 @@ export type AssistantLangNote = z.infer<typeof assistantLangNote>
 export const requirementsChoiceNote = z.object({ choice: z.enum(['now', 'later']) })
 export type RequirementsChoiceNote = z.infer<typeof requirementsChoiceNote>
 
-export const HINT_KEYS = ['assign_note', 'getting_started', 'hide_amounts', 'learn', 'guide', 'assistant_lang', 'requirements_choice', 'photo_sharing', 'setup_videos', 'team_videos', 'welcome', 'facebook_connect'] as const
+export const HINT_KEYS = ['assign_note', 'getting_started', 'hide_amounts', 'learn', 'guide', 'assistant_lang', 'requirements_choice', 'photo_sharing', 'setup_videos', 'team_videos', 'welcome', 'facebook_connect', 'facebook_connect_leads'] as const
 export const hintKey = z.enum(HINT_KEYS)
 export type HintKey = z.infer<typeof hintKey>
 
@@ -243,6 +243,8 @@ export const userHints = z
     welcome: hintNote.optional(),
     // "Get your Facebook leads here" on Home: closed = put away by this person.
     facebook_connect: hintNote.optional(),
+    // The same card on Leads, put away on its own.
+    facebook_connect_leads: hintNote.optional(),
   })
   .passthrough()
 export type UserHints = z.infer<typeof userHints>

@@ -5,6 +5,7 @@ import { requireModule } from '../../middleware/permissions'
 import { invoiceRoutes } from './routes-invoices'
 import { billingDueRoutes } from './routes-due'
 import { billingOverviewRoutes } from './routes-overview'
+import { billingInsightRoutes } from './routes-insights'
 import { invoiceActionRoutes } from './routes-invoice-actions'
 import { invoiceItemRoutes } from './routes-items'
 import { receivedPaymentRoutes } from './routes-payments'
@@ -17,6 +18,7 @@ export const billingRouter = new Hono<AppEnv>()
 
   // Money → Overview: the whole picture for a period.
   .route('/', billingOverviewRoutes)
+  .route('/', billingInsightRoutes)
 
   // GST states, and invoices: list, create, read, change, delete.
   .route('/', invoiceRoutes)
