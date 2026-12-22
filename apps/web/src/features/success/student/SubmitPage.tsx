@@ -16,7 +16,7 @@ import type { StStudentAssignment, StStudentState } from '@ipc/contracts'
 import { ApiError } from '@/shared/api/client'
 import { cn } from '@/shared/ui/cn'
 import { shrinkPhoto } from '@/features/designer/shrink'
-import { useSendAssignment } from '../api-work'
+import { useSendAssignment } from '../student-api'
 import { dueWords, istWhen } from '../format'
 import { AiCheckCard, AssignmentCard, proofWords } from './WorkCards'
 

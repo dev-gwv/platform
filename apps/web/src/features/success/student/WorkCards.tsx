@@ -19,7 +19,7 @@ import { shortLink, videoLink } from '@ipc/domain'
 import type { StLinkCheck, StStudentAssignment, StStudentSubmission } from '@ipc/contracts'
 import { cn } from '@/shared/ui/cn'
 import { istDay, istWhen, dueWords, sentWords } from '../format'
-import { usePhotoUrl } from '../api-work'
+import { usePhotoUrl } from '../photo'
 
 /**
  * The student's assignment cards (0326), as approved: the Assignment card

@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, Loader2 } from 'lucide-react'
 import { ApiError } from '@/shared/api/client'
 import { Button } from '@/shared/ui/button'
-import { lastAppTitle, setStudentToken, studentSignIn, studentToken } from '@/features/success/api'
+import { lastAppTitle, setStudentToken, studentSignIn, studentToken } from '@/features/success/student-api'
 import { TrackerTitle, useStudentManifest } from '@/features/success/student/StudentShell'
 
 type Batch = { batch_id: string; batch_name: string; program_name: string }

@@ -1,129 +1,13 @@
-import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { stAssignment, stQueueItem, z } from '@ipc/contracts'
-import { ApiError, callApi, fetchFileBlob } from '@/shared/api/client'
-import { config } from '@/shared/config'
-import { adminKeys, currentToken, studentKeys } from './api'
+import { callApi } from '@/shared/api/client'
+import { adminKeys } from './api'
 
 /**
- * Assignments and the AI check (0326): the student's send (photos, a link, a
- * note, with upload progress) and their own photos; the studio's assignments
- * and its "To check" queue.
+ * Assignments and the AI check (0326), studio side: the assignments and the
+ * "To check" queue. The student's send is in `student-api.ts`; a private
+ * photo's address is `photo.ts`.
  */
-
-// ── Student ────────────────────────────────────────────────────────────
-
-export interface SendInput {
-  assignmentId: string
-  photos: File[]
-  links: string[]
-  note: string
-}
-
-/** Send an assignment. XHR, not fetch, so the big button can show how far the upload has got. */
-export function sendAssignment(
-  v: SendInput,
-  onProgress: (pct: number) => void,
-): Promise<{ status: 'ai_checking' | 'needs_review' }> {
-  return new Promise((resolve, reject) => {
-    const form = new FormData()
-    for (const p of v.photos) form.append('photos', p, p.name)
-    for (const l of v.links) form.append('links', l)
-    if (v.note.trim()) form.append('note', v.note.trim())
-    const xhr = new XMLHttpRequest()
-    xhr.open('POST', `${config.apiBaseUrl}/public/success/assignments/${v.assignmentId}/submit`)
-    const token = currentToken()
-    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`)
-    xhr.timeout = 180_000
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100))
-    }
-    xhr.onload = () => {
-      let json: unknown = {}
-      try {
-        json = JSON.parse(xhr.responseText)
-      } catch {
-        json = {}
-      }
-      if (xhr.status >= 200 && xhr.status < 300) {
-        const status =
-          (json as { status?: string }).status === 'needs_review' ? 'needs_review' : 'ai_checking'
-        resolve({ status })
-        return
-      }
-      const msg =
-        typeof json === 'object' && json && 'error' in json
-          ? String((json as { error: unknown }).error)
-          : 'We could not send it. Please try again.'
-      reject(new ApiError(xhr.status, msg))
-    }
-    xhr.onerror = () =>
-      reject(new ApiError(0, 'Could not reach the server. Check your internet and try again.'))
-    xhr.ontimeout = () =>
-      reject(
-        new ApiError(
-          0,
-          'The upload took too long. Try fewer or smaller photos, or a better connection.',
-        ),
-      )
-    xhr.send(form)
-  })
-}
-
-export function useSendAssignment() {
-  const qc = useQueryClient()
-  const [progress, setProgress] = useState(0)
-  const m = useMutation({
-    mutationFn: (v: SendInput) => {
-      setProgress(0)
-      return sendAssignment(v, setProgress)
-    },
-    onSuccess: () => qc.invalidateQueries({ queryKey: studentKeys.me }),
-  })
-  return { ...m, progress }
-}
-
-/**
- * A private photo as an object URL: fetched with the student's own token
- * (student) or the studio session (admin), because an <img src> carries
- * neither.
- */
-export function usePhotoUrl(
-  fileId: string,
-  who: 'student' | 'studio',
-): { url: string | null; failed: boolean } {
-  const [state, setState] = useState<{ url: string | null; failed: boolean }>({
-    url: null,
-    failed: false,
-  })
-  useEffect(() => {
-    const ctl = new AbortController()
-    let made: string | null = null
-    const load =
-      who === 'studio'
-        ? fetchFileBlob(`/success/files/${fileId}`, ctl.signal)
-        : fetch(`${config.apiBaseUrl}/public/success/files/${fileId}`, {
-            headers: { Authorization: `Bearer ${currentToken() ?? ''}` },
-            signal: ctl.signal,
-          }).then((r) => {
-            if (!r.ok) throw new Error(String(r.status))
-            return r.blob()
-          })
-    load
-      .then((b) => {
-        made = URL.createObjectURL(b)
-        setState({ url: made, failed: false })
-      })
-      .catch(() => {
-        if (!ctl.signal.aborted) setState({ url: null, failed: true })
-      })
-    return () => {
-      ctl.abort()
-      if (made) URL.revokeObjectURL(made)
-    }
-  }, [fileId, who])
-  return state
-}
 
 // ── Studio ─────────────────────────────────────────────────────────────
 

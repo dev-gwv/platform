@@ -6,7 +6,7 @@ import { ApiError } from '@/shared/api/client'
 import { cn } from '@/shared/ui/cn'
 import { Skeleton } from '@/shared/ui/skeleton'
 import { Button } from '@/shared/ui/button'
-import { rememberAppTitle, setStudentToken, studentToken, useStudentState } from '../api'
+import { rememberAppTitle, setStudentToken, studentToken, useStudentState } from '../student-api'
 
 /**
  * The student app's frame (0324): a phone-width column, the program's name

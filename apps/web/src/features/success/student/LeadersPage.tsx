@@ -6,7 +6,7 @@ import { cn } from '@/shared/ui/cn'
 import { Skeleton } from '@/shared/ui/skeleton'
 import { Button } from '@/shared/ui/button'
 import { useQueryClient } from '@tanstack/react-query'
-import { studentSignOut, useStudentLeaders } from '../api'
+import { studentSignOut, useStudentLeaders } from '../student-api'
 import { Initials, toneFor } from './StudentShell'
 
 type Row = StLeaders['rows'][number]
