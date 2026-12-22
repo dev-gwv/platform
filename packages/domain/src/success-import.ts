@@ -2,7 +2,7 @@ import { parseCsv } from './csv'
 import { mergeIntervals, minutesWithin, phoneNorm, sessionWindow, stayedTillEnd, type Interval, type StayedRule } from './success'
 
 /**
- * Getting people into the Success Tracker (0324, grown in 0343): Zoom's
+ * Getting people into the Success Tracker (0324, grown in 0344): Zoom's
  * participants report (an uploaded CSV, or the same rows from Zoom's API),
  * matched to the batch's students, and the student list read from a Google
  * Sheet, a paste or a push from TagMango / Pabbly. Pure, so every rule here

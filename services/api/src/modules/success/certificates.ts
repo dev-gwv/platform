@@ -8,7 +8,7 @@ import { BATCH_COLUMNS, MISSION_COLUMNS, certificateDesign, loadBatch, scoreBatc
 import { courseDone, designSaved, dueCertificates } from './graduation'
 
 /**
- * Giving certificates (0343, docs/decisions/success-tracker.md). Who should
+ * Giving certificates (0344, docs/decisions/success-tracker.md). Who should
  * hold one is worked out in `graduation.ts`; this file writes. A certificate
  * is only ever made by `st_issue_certificate`, which answers one that exists
  * already as it is -- so nothing here can take one back, give one twice, or

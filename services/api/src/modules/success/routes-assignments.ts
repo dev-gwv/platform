@@ -121,7 +121,7 @@ export const assignmentsRoutes = new Hono<AppEnv>()
       withUser(
         c.env,
         auth.userId,
-        // The students' sends go with it, and their photos with the sends (0343's
+        // The students' sends go with it, and their photos with the sends (0344's
         // trigger) -- whoever presses Remove, whatever they may do to `files`.
         (sql) => sql<{ batch_id: string }[]>`
           delete from st_assignments where id = ${id} and company_id = ${auth.companyId} returning batch_id`,
@@ -245,7 +245,7 @@ export const assignmentsRoutes = new Hono<AppEnv>()
       withUser(
         c.env,
         auth.userId,
-        // "Belongs to a send" is answered by the index on st_submissions.files (0343), not a scan of every send.
+        // "Belongs to a send" is answered by the index on st_submissions.files (0344), not a scan of every send.
         (sql) => sql<{ name: string; mime: string; bytes: Buffer }[]>`
         select f.name, f.mime, f.bytes from files f
          where f.id = ${id} and f.company_id = ${auth.companyId}

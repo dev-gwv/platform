@@ -81,7 +81,7 @@ describe('what a student sees', () => {
     expect(s.missions[0]!.attendance).toMatchObject({
       minutes: 118,
       stayed: true,
-      // The room emptied when the second-last person left (0343), not when the last device did.
+      // The room emptied when the second-last person left (0344), not when the last device did.
       session_minutes: 118,
     })
     const text = JSON.stringify(s)

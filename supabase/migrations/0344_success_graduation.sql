@@ -1,4 +1,4 @@
--- 0343: Success Tracker v2 (owner, 22 Dec: "the best success tracker for my
+-- 0344: Success Tracker v2 (owner, 22 Dec: "the best success tracker for my
 -- students ... once they upload all the assignment, they will be graduated
 -- ... they can download their certificates ... the assignment can be
 -- auto-deleted after 7 days so that we can free up the space").
@@ -402,7 +402,7 @@ on conflict (company_id, key) do nothing;
 -- ── Sign-in (0327's body, changed) ─────────────────────────────────────
 -- Running batches a new number may join. With a join code: that batch alone.
 -- Without one: the batches that take new numbers at the bare address
--- (bare_join: the ones running before 0343), and only while those all belong
+-- (bare_join: the ones running before 0344), and only while those all belong
 -- to one studio -- another studio's batch is never offered to a stranger
 -- (before this, a new number was shown every studio's open batches).
 drop function if exists st_open_batches(text);

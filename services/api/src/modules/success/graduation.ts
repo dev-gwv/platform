@@ -12,7 +12,7 @@ import type { BatchData, CertificateRow, MemberRow, Scored } from './shared'
 import { dueOf, isOpen, type AssignmentRow } from './work'
 
 /**
- * Graduation as the screens read it (0343, docs/decisions/success-tracker.md):
+ * Graduation as the screens read it (0344, docs/decisions/success-tracker.md):
  * the rule is the batch's own (`settings.graduation`), worked out here from
  * @ipc/domain so the admin and the student always see the same thing. Pure --
  * giving a certificate (which writes) is in `certificates.ts`.

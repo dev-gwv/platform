@@ -31,7 +31,7 @@ const edit = requireAction('success_tracker', 'edit')
 /**
  * Programs and batches, a batch's overview, its settings (with a dry run of
  * what a save would set off), its join link and list-push address, and its
- * student-list sheet (0324, 0343).
+ * student-list sheet (0324, 0344).
  */
 export const batchesRoutes = new Hono<AppEnv>()
   .get('/batches', async (c) => {

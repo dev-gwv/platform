@@ -231,7 +231,7 @@ describe('ranking and what others see', () => {
   })
 })
 
-describe('nothing is held against anyone before the data is in (0343)', () => {
+describe('nothing is held against anyone before the data is in (0344)', () => {
   const came = (id: string) => ({ mission_id: id, minutes: 118, stayed_to_end: true })
   // Missions 1 and 2 are recorded; mission 3 has just started and is not.
   const three: MissionInput[] = [1, 2, 3].map((n) => ({
@@ -285,7 +285,7 @@ describe('nothing is held against anyone before the data is in (0343)', () => {
   })
 })
 
-describe('when the class really ended (0343)', () => {
+describe('when the class really ended (0344)', () => {
   const visit = (from: string, to: string) => ({ joined_at: at(from), left_at: at(to) })
   const room = [...Array.from({ length: 10 }, () => visit('11:00', '13:00')), visit('10:55', '14:30')]
 

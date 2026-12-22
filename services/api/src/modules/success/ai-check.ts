@@ -23,7 +23,7 @@ import { DayCounts } from './limits'
  * anyone else's work.
  *
  * It costs money each time, and anyone with a mobile number can join an open
- * batch, so it is capped (0343): three checks per student per assignment per
+ * batch, so it is capped (0344): three checks per student per assignment per
  * India day and 400 per studio per day. Past either the send waits for the
  * coach instead.
  */

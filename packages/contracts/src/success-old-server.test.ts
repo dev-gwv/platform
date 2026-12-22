@@ -4,7 +4,7 @@ import { stBatchList, stMember, stStudentState } from './success'
 /**
  * The website updates before the API (Cloudflare builds on merge; the API
  * deploys after CI). For those minutes the new screens meet answers from the
- * server before 0343: every one of them must still read.
+ * server before 0344: every one of them must still read.
  */
 const oldBatch = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -30,7 +30,7 @@ const oldBatch = {
   members: 3,
 }
 
-describe('an answer from the server before 0343', () => {
+describe('an answer from the server before 0344', () => {
   it('still reads as a batch list', () => {
     const r = stBatchList.parse({ programs: [], batches: [oldBatch] })
     expect(r.batches[0]).toMatchObject({ join_code: '', ingest_key: '', certificate_saved: false, zoom_meeting_id: null })

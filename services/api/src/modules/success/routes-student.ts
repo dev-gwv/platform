@@ -29,7 +29,7 @@ export { studentMember } from './student-session'
  *   * per number: 10 sign-ins an hour, whatever the address;
  *   * open sign-in (0327, on by default per batch): a number no batch knows
  *     joins an open batch with a name; per address 10 new joins an hour;
- *   * a join link (0343, `/success?j=<code>`) always means its batch. With a
+ *   * a join link (0344, `/success?j=<code>`) always means its batch. With a
  *     good code the name step is not counted as an unknown number, and an
  *     address may make 60 new joins an hour (a class on one Wi-Fi);
  *   * the answer to an unknown number says nothing about anyone;
@@ -133,7 +133,7 @@ export function resetSignInLimits() {
 const TOO_MANY = 'Too many tries. Please wait a while and try again, or ask your coach to check your number.'
 const NAME_WORDS = 'Type your name: first and last, 2 to 60 letters.'
 
-/** What st_sign_in answers (0343). `unknown`: no batch knew the number; `by_link`: it came with a good join code. */
+/** What st_sign_in answers (0344). `unknown`: no batch knew the number; `by_link`: it came with a good join code. */
 interface SignInAnswer {
   status: 'ok' | 'pick' | 'name' | 'none' | 'invalid'
   batches?: unknown

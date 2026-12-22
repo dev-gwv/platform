@@ -4,7 +4,7 @@ import { scoreBatch, type BatchData } from './shared'
 import { meetingIdFrom } from './zoom'
 
 /**
- * What saving a batch's settings would set off at once (0343), worked out
+ * What saving a batch's settings would set off at once (0344), worked out
  * without saving: the certificates the new rule gives now, and the sends
  * whose photos and files the new number of days removes at the next tick.
  * The screen asks first ("Saving this gives certificates to 9 students now").
@@ -24,7 +24,7 @@ const DAY = 86_400_000
  * The sends the hourly tick would empty with files kept `days` days: passed
  * that long ago, or waiting (for a check, or for the student to send again)
  * for 30 days or the kept days, whichever is longer. The same rule as
- * st_purge_files (0343).
+ * st_purge_files (0344).
  */
 export function wouldRemove(subs: BatchData['submissions'], days: number, now: number): { sends: number; bytes: number } {
   if (days <= 0) return { sends: 0, bytes: 0 }

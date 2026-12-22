@@ -66,7 +66,7 @@ export interface BatchRow {
   open_signin: boolean
   zoom_ignore: string[]
   members: number
-  /** 0343: the weekly class's Zoom, the join link's code, the list push, the certificate's design (as stored). */
+  /** 0344: the weekly class's Zoom, the join link's code, the list push, the certificate's design (as stored). */
   zoom_meeting_id: string | null
   join_url: string | null
   join_code: string
@@ -91,13 +91,13 @@ export interface MemberRow {
   zoom_aliases: string[]
   linked_at: string | null
   last_seen_at: string | null
-  /** When they joined the batch: lives before it are not held against them (0343). */
+  /** When they joined the batch: lives before it are not held against them (0344). */
   created_at: string
   /** Set on a removed student; only loaded when asked for (`removed`). */
   archived_at: string | null
 }
 
-/** A certificate as stored (0343). */
+/** A certificate as stored (0344). */
 export interface CertificateRow {
   id: string
   member_id: string
@@ -124,7 +124,7 @@ export interface AttendanceDbRow {
   minutes: number
   stayed_to_end: boolean
   matched_by: 'phone' | 'email' | 'name' | 'manual' | 'ignored' | null
-  /** Set by hand: a sync leaves it (0343). */
+  /** Set by hand: a sync leaves it (0344). */
   by_hand: boolean
 }
 
@@ -139,7 +139,7 @@ export interface BatchData {
   submissions: SubmissionRow[]
   /** Names and types of the files those sends carry (never their bytes). */
   files: Map<string, { name: string; mime: string }>
-  /** 0343: the batch's certificates, taken back or not. */
+  /** 0344: the batch's certificates, taken back or not. */
   certificates: CertificateRow[]
 }
 
@@ -285,7 +285,7 @@ export interface Scored {
   member: MemberRow
   progress: Progress
   rank: number
-  /** 0343: the way to graduating, open assignments past their deadline, and the certificate they hold. */
+  /** 0344: the way to graduating, open assignments past their deadline, and the certificate they hold. */
   graduation: Graduation
   overdue: number
   certificate: CertificateRow | null

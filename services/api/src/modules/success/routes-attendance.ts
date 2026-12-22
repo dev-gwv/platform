@@ -35,7 +35,7 @@ const stayedRule = async (sql: TransactionSql, batchId: string) =>
 const no = (status: 404 | 409 | 422, why: string) => ({ no: status, why }) as const
 
 /**
- * A mission's attendance (0324, 0343): the view, a Zoom file (previewed, then
+ * A mission's attendance (0324, 0344): the view, a Zoom file (previewed, then
  * saved), a read from Zoom, marks by hand, "everyone else did not come", and
  * linking a Zoom name to a student. Mounted from routes-missions.ts.
  */

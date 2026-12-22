@@ -10,7 +10,7 @@ import { CERTIFICATE_FROM, certificateDoc, tidyName, type CertificateFull } from
 import { studentMember } from './student-session'
 
 /**
- * A student's certificate (0343), under /public/success: their own, with
+ * A student's certificate (0344), under /public/success: their own, with
  * their session; the name on it, which they may correct once; and two routes
  * anyone may open without signing in -- "is this certificate real?" by its
  * code, and what a join link's first screen says. The check answers with the

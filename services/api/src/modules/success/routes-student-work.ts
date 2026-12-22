@@ -23,7 +23,7 @@ import { studentMember } from './student-session'
  * sends.
  *
  * Anyone with a mobile number can join an open batch, so a send is bounded
- * (0343): what a file is comes from its first bytes, never from its label; a
+ * (0344): what a file is comes from its first bytes, never from its label; a
  * student sends one assignment at most eight times an India day; and the same
  * press of Send arriving twice (a lost reply, tried again) is one send.
  */
@@ -178,7 +178,7 @@ export const studentWorkRoutes = new Hono<AppEnv>()
             }
             // What was sent is written down with the send (files_meta), so the screens can still say
             // "3 photos" once the files are removed; a new version starts that record again. The
-            // version it replaces loses its files by 0343's trigger, whichever request wins.
+            // version it replaces loses its files by 0344's trigger, whichever request wins.
             const [row] = await sql<{ id: string }[]>`
               insert into st_submissions (company_id, assignment_id, member_id, files, links, note, submitted_at, first_submitted_at,
                                           on_time, status, ai_error, ai_summary, files_meta, last_send_id)

@@ -31,7 +31,7 @@ export interface AssignmentRow {
   due_at: string | null
   how_to_url: string | null
   help_email: string | null
-  /** When it was made: an assignment made after its live's own deadline is due from here (0343). */
+  /** When it was made: an assignment made after its live's own deadline is due from here (0344). */
   created_at: string
 }
 
@@ -57,13 +57,13 @@ export interface SubmissionRow {
   reviewed_by_name: string | null
   reviewed_at: string | null
   review_note: string | null
-  /** When it was passed or sent back (0343, kept by a trigger): the files' clock starts here. */
+  /** When it was passed or sent back (0344, kept by a trigger): the files' clock starts here. */
   decided_at: string | null
   /** What was sent, as sent: still known once the files are removed. */
   files_meta: { name: string; mime: string; size: number }[]
   files_removed: number
   files_removed_at: string | null
-  /** The phone's id for the press of Send that made this version (0343): the same press again is the same send. */
+  /** The phone's id for the press of Send that made this version (0344): the same press again is the same send. */
   last_send_id: string | null
 }
 
@@ -285,7 +285,7 @@ export interface QueueAsk {
 }
 
 /**
- * The queue a page at a time (0343): the newest first, about `limit` of them,
+ * The queue a page at a time (0344): the newest first, about `limit` of them,
  * and whether there are older ones. "Every send" of a hundred students and
  * twelve missions used to arrive -- and draw every photo -- at once. The next
  * page is asked for by the time of the last send shown, so a page never ends

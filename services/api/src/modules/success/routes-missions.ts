@@ -15,7 +15,7 @@ const edit = requireAction('success_tracker', 'edit')
 /**
  * A batch's missions (0324): the list, one made or changed, one removed, and
  * the plan ("mission 8 on 15 Dec, weekly to 12"). A mission with no Zoom link
- * or meeting of its own uses the batch's (0343). Each mission's attendance is
+ * or meeting of its own uses the batch's (0344). Each mission's attendance is
  * in routes-attendance.ts, mounted at the foot.
  */
 export const missionsRoutes = new Hono<AppEnv>()
@@ -97,7 +97,7 @@ export const missionsRoutes = new Hono<AppEnv>()
   })
 
   // Its attendance, its assignment and the students' sent work go with it
-  // (their files by a trigger, 0343). The batch plans one mission fewer, so a
+  // (their files by a trigger, 0344). The batch plans one mission fewer, so a
   // course cut short can still end -- and students who have then sent
   // everything get their certificates.
   .delete('/missions/:id', edit, async (c) => {

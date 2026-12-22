@@ -104,7 +104,7 @@ export function batch(): BatchData {
   }
 }
 
-// ── Assignments, sends and certificates (0326, 0343) ───────────────────
+// ── Assignments, sends and certificates (0326, 0344) ───────────────────
 
 type Assignment = BatchData['assignments'][number]
 type Submission = BatchData['submissions'][number]

@@ -3,7 +3,7 @@ import type { Env } from '../../context'
 import type * as SheetModule from '../../lib/diamond-sheet'
 
 /**
- * The student list read by the server's own Google account (0343): the sheet
+ * The student list read by the server's own Google account (0344): the sheet
  * can stay private, shared with that address. Google itself is a stand-in.
  */
 const box = vi.hoisted(() => ({ tabs: [] as string[][][], fail: null as Error | null, asked: [] as string[] }))

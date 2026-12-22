@@ -5,7 +5,7 @@ import { batchOut, isPastAt, missionOut, scoreBatch, type BatchData } from './sh
 import { dueOf, workCounts } from './work'
 
 /**
- * The admin's overview of a batch (0324, grown in 0343): this week's numbers,
+ * The admin's overview of a batch (0324, grown in 0344): this week's numbers,
  * what needs them, how the batch stands on graduating. On its own so
  * `shared.ts` stays readable.
  */

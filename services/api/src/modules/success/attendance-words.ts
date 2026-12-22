@@ -2,7 +2,7 @@ import type { SessionWindow } from '@ipc/domain'
 import type { MissionRow } from './shared'
 
 /**
- * The sentences attendance speaks in (0343): India dates and times in words,
+ * The sentences attendance speaks in (0344): India dates and times in words,
  * "the class ran at another time", "this file is from another day". Pure.
  */
 

@@ -8,7 +8,7 @@ import { indiaDate } from './attendance-words'
  * the participants report of a past meeting, and who registered for it.
  * The keys come from the environment (ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID,
  * ZOOM_CLIENT_SECRET) and never from code. They are one Zoom account's keys,
- * so they serve only the studios switched on for them (`zoomAllowed`, 0343);
+ * so they serve only the studios switched on for them (`zoomAllowed`, 0344);
  * everyone else uploads the Zoom file. `fetchImpl` is the test seam.
  */
 
@@ -22,7 +22,7 @@ export const zoomConfigured = (env: Partial<ZoomKeys>): boolean =>
 
 /**
  * May this studio read attendance from Zoom? The keys are set and the studio
- * is switched on for them. Before 0343 any studio could read the one Zoom
+ * is switched on for them. Before 0344 any studio could read the one Zoom
  * account's participants by typing a meeting ID.
  */
 export async function zoomAllowed(env: Partial<ZoomKeys>, sql: TransactionSql, companyId: string): Promise<boolean> {

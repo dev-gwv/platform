@@ -29,7 +29,7 @@ import {
 const edit = requireAction('success_tracker', 'edit')
 
 /**
- * Certificates for the studio (0343): the batch's list, give one by hand
+ * Certificates for the studio (0344): the batch's list, give one by hand
  * (whatever the rule says), correct the printed name, take one back with a
  * reason or give it back, and what a screen needs to draw one or all of them.
  * Every read and change runs as the signed-in person, so another studio's

@@ -396,7 +396,7 @@ export const cronRouter = new Hono<AppEnv>()
     const provided = c.req.header('x-cron-secret') ?? ''
     const expected = c.env.CRON_SECRET ?? ''
     if (!expected || !timingSafeEqual(provided, expected)) fail(401, 'Unauthorized.')
-    // Its own check-in (0343): attendance, certificates and the file clean-up all hang on this tick, and
+    // Its own check-in (0344): attendance, certificates and the file clean-up all hang on this tick, and
     // before this a tick that stopped coming was noticed by nobody. A dry poke (?dry=1) does not count.
     const dryRun = c.req.query('dry') === '1'
     const work = async () => {

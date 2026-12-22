@@ -1,7 +1,7 @@
 import { todayInIndia } from '../../lib/dates'
 
 /**
- * Counts that start again each India day (0343): how often a student has sent
+ * Counts that start again each India day (0344): how often a student has sent
  * one assignment today, how many AI checks a student and a studio have used.
  * Kept in this process, like the sign-in limits (the API is one process per
  * server), so a restart starts them again -- which is why the callers also

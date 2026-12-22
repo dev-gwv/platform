@@ -46,7 +46,7 @@ export function removedOut(d: Pick<BatchData, 'certificates'>, m: MemberRow): St
 }
 
 /**
- * A batch's students (0324, 0343): the list with their scores (and, when
+ * A batch's students (0324, 0344): the list with their scores (and, when
  * asked, the removed ones), add one, change one, bring one back, paste many.
  * A removed student stays removed until an admin brings them back; paid
  * switched off by hand stays off.

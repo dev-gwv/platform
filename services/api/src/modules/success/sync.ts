@@ -14,7 +14,7 @@ import { ZOOM_OFF, ZoomError, zoomClient, zoomConfigured } from './zoom'
 export { prepareAttendance, previewRows, rememberAlias, rememberIgnored, saveAttendance, type Prepared } from './attendance'
 
 /**
- * Attendance in, the student list in (0324, 0343). Both the admin's buttons
+ * Attendance in, the student list in (0324, 0344). Both the admin's buttons
  * and the cron tick come through here, so a mission read from Zoom and one
  * uploaded as a file are stored the same way, and a student from the sheet,
  * a paste or a push is added the same way.
@@ -251,7 +251,7 @@ export interface SuccessTick {
   missions: number
   pruned: number
   rechecked: number
-  /** Sends whose photos and files were removed this tick (0343), with how many files and bytes. */
+  /** Sends whose photos and files were removed this tick (0344), with how many files and bytes. */
   purged: { sends: number; files: number; bytes: number }
   /** Certificates given by the rule this tick. */
   certificates: number
@@ -298,7 +298,7 @@ export async function runSuccessSync(env: Env, fetchImpl?: Fetch): Promise<Succe
   let missions = 0
   for (const b of due.batches) if (await safely('list', b.id, () => syncPaidList(env, b.id, fetchImpl))) sheets++
   for (const m of due.missions) if (await safely('zoom', m.id, () => syncMissionFromZoom(env, m.id, fetchImpl))) missions++
-  // Photos and files past their days go (0343); the send, its result and its points stay.
+  // Photos and files past their days go (0344); the send, its result and its points stay.
   const purged = await withService(
     env,
     async (sql) =>

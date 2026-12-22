@@ -118,7 +118,7 @@ app.use('*', (c, next) => {
     // browser attaches them to every matching call, and a preflight that does
     // not allow them fails the request itself — the whole app, not just the
     // tracing.
-    // X-Success-Client: the student app says which words it understands (0343).
+    // X-Success-Client: the student app says which words it understands (0344).
     allowHeaders: ['Authorization', 'Content-Type', 'X-Request-Id', 'sentry-trace', 'baggage', 'X-Success-Client'],
     allowMethods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
     // Without these the browser cannot read the ids the client shows in its
@@ -218,7 +218,7 @@ app.use('/assistant/feedback', rateLimit({ windowMs: 60_000, limit: 30 }))
 // designed quotation shows dozens of them, so files get a roomier bucket.
 const publicLimiter = rateLimit({ windowMs: 60_000, limit: 30 })
 const publicFileLimiter = rateLimit({ windowMs: 60_000, limit: 600 })
-// A signed-in student of the Success Tracker (0343): a whole class opens the
+// A signed-in student of the Success Tracker (0344): a whole class opens the
 // app in the minute a live ends, and phones on one mobile carrier often share
 // an address, so 30 a minute per address shut real students out. Their token
 // is 256 random bits, checked on every call; the routes that take no token
@@ -253,13 +253,13 @@ const formSendLimiter = rateLimit({
 // per-number limit and the cap on unknown numbers are in its router.
 app.use(
   '/public/success/sign-in',
-  // 40, not 20 (0343): a join by link is two calls, and phones on one carrier often share an address.
+  // 40, not 20 (0344): a join by link is two calls, and phones on one carrier often share an address.
   rateLimit({ windowMs: 15 * 60_000, limit: 40, scope: 'ip', message: 'Too many tries. Please wait a few minutes and try again.' }),
 )
 // A student's assignment send (0326) stores photos and starts an AI check.
 app.use(
   '/public/success/assignments/:id/submit',
-  // Per address, so a whole class on one carrier fits; each student has their own limit in the route (0343).
+  // Per address, so a whole class on one carrier fits; each student has their own limit in the route (0344).
   rateLimit({ windowMs: 10 * 60_000, limit: 40, scope: 'ip', message: 'That is a lot of sends. Please wait a few minutes.' }),
 )
 app.use('/public/forms/:key', async (c, next) => (c.req.method === 'POST' ? formSendLimiter(c, next) : next()))
@@ -271,7 +271,7 @@ app.use('/webhooks/meta', rateLimit({ windowMs: 60_000, limit: 3000 }))
 app.use('/webhooks/whatsapp', rateLimit({ windowMs: 60_000, limit: 3000 }))
 app.use('/webhooks/whatsapp/*', rateLimit({ windowMs: 60_000, limit: 3000 }))
 app.use('/webhooks/razorpay', rateLimit({ windowMs: 60_000, limit: 600 }))
-// The Success Tracker's student list (0343): every studio's buyers arrive from
+// The Success Tracker's student list (0344): every studio's buyers arrive from
 // Pabbly's same few addresses, and each address's key (128 random bits) has
 // its own 120 a minute in the route.
 app.use('/webhooks/success/*', rateLimit({ windowMs: 60_000, limit: 600 }))

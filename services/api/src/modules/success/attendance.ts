@@ -25,7 +25,7 @@ import type { StAttendanceRow } from '@ipc/contracts'
 import { loadBatch, MISSION_COLUMNS, missionOut, sessionMinutes, type BatchData, type MissionRow } from './shared'
 
 /**
- * A mission's attendance (0324, rebuilt in 0343): what a Zoom read or a Zoom
+ * A mission's attendance (0324, rebuilt in 0344): what a Zoom read or a Zoom
  * file becomes, marks made by hand that every later read leaves alone, a
  * second device folded into the student's one row, and rows nobody could
  * match looked at again whenever the student list changes.

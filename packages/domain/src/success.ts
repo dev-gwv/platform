@@ -47,11 +47,11 @@ export interface SuccessSettings {
   deadline_days: number
   /** Where a stuck student writes; shown on every assignment unless it names its own. */
   help_email: string | null
-  /** Who graduates (0343). */
+  /** Who graduates (0344). */
   graduation: GraduationRule
-  /** A send's files are removed this many days after it passes; 0 = kept (0343). */
+  /** A send's files are removed this many days after it passes; 0 = kept (0344). */
   keep_files_days: number
-  /** The WhatsApp number a stuck student messages, ten digits (0343). */
+  /** The WhatsApp number a stuck student messages, ten digits (0344). */
   help_whatsapp: string | null
 }
 
@@ -265,7 +265,7 @@ export interface MissionInput {
   live_at: string | null
   duration_min: number
   /**
-   * Its attendance is in (0343). Until it is, nobody has "missed" it: the
+   * Its attendance is in (0344). Until it is, nobody has "missed" it: the
    * mission is `live`, then `pending`. Left out = in, as before.
    */
   recorded?: boolean

@@ -7,20 +7,20 @@ import { successSettings } from '../../packages/domain/src/success'
 import { CERT_CODE_ALPHABET, certificateNumber, normalCertCode } from '../../packages/domain/src/success-graduation'
 
 /**
- * Success Tracker v2 (0343): certificates given once and kept, a send's files
+ * Success Tracker v2 (0344): certificates given once and kept, a send's files
  * that go by themselves, the join link, and who may sign in where.
  *
  * One database for the whole file. It is built the way production meets this
- * release: every migration before 0343, then rows as they were that day, then
- * 0343 on top of them -- so the backfills are tested on rows 0343 did not
- * make. A later test runs 0343 a second time.
+ * release: every migration before 0344, then rows as they were that day, then
+ * 0344 on top of them -- so the backfills are tested on rows 0344 did not
+ * make. A later test runs 0344 a second time.
  *
- * A test named "DEFECT in 0343" states what the migration should do and fails
+ * A test named "DEFECT in 0344" states what the migration should do and fails
  * until the migration is changed; the fix is in the comment above it.
  */
 const migDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'migrations')
-const M0343 = '0343_success_graduation.sql'
-const sql0343 = readFileSync(join(migDir, M0343), 'utf8')
+const M0344 = '0344_success_graduation.sql'
+const sql0344 = readFileSync(join(migDir, M0344), 'utf8')
 
 const id = (n: string) => `f3430000-0000-4000-8000-${n.padStart(12, '0')}`
 const A = id('a') // the studio whose students were on the tracker before the release
@@ -180,7 +180,7 @@ beforeAll(async () => {
   const files = readdirSync(migDir)
     .filter((x) => x.endsWith('.sql') && !x.startsWith('0000_'))
     .sort()
-  for (const f of files.filter((x) => x < M0343)) await db.exec(readFileSync(join(migDir, f), 'utf8'))
+  for (const f of files.filter((x) => x < M0344)) await db.exec(readFileSync(join(migDir, f), 'utf8'))
 
   // ── The day before the release: rows as 0324-0332 made them ──────────
   await db.exec(`
@@ -241,10 +241,10 @@ beforeAll(async () => {
   `)
 
   // ── The release, and anything numbered after it ──────────────────────
-  for (const f of files.filter((x) => x >= M0343)) await db.exec(readFileSync(join(migDir, f), 'utf8'))
+  for (const f of files.filter((x) => x >= M0344)) await db.exec(readFileSync(join(migDir, f), 'utf8'))
 })
 
-describe('0343 on the rows that were there before it', () => {
+describe('0344 on the rows that were there before it', () => {
   it('gives every batch its own join code and list-push key, and makes both required', async () => {
     const b = await batchRows()
     expect(b).toHaveLength(4)
@@ -362,7 +362,7 @@ describe('0343 on the rows that were there before it', () => {
       switches: await rows(`select company_id, key, enabled from company_entitlements order by 1, 2`),
     })
     const before = await snap()
-    await db.exec(sql0343)
+    await db.exec(sql0344)
     expect(await snap()).toEqual(before)
     // A batch made after the release is joined by its link, whoever's it is.
     expect(before.batches.find((b) => b.id === N9)).toMatchObject({ bare_join: false, zoom_meeting_id: null })
@@ -394,7 +394,7 @@ describe('0343 on the rows that were there before it', () => {
   })
 })
 
-describe('0343: st_code, and a batch made after the release', () => {
+describe('0344: st_code, and a batch made after the release', () => {
   it('makes a code of the length asked for, 26 at most', async () => {
     const r = await one<Record<string, string>>(
       `select st_code(8) as a, st_code(10) as b, st_code(26) as c, st_code(40) as d, st_code(1) as e, st_code(0) as f, st_code(null) as g`,
@@ -459,7 +459,7 @@ describe('0343: st_code, and a batch made after the release', () => {
   })
 })
 
-describe('0343: the day a send is decided is kept on the row', () => {
+describe('0344: the day a send is decided is kept on the row', () => {
   const decided = async (sid: string) =>
     (await one<{ d: string | null }>(`select case when decided_at is null then null when decided_at > now() - interval '1 hour' then 'now' else 'earlier' end as d from st_submissions where id = $1`, [sid])).d
   const set = (sid: string, sets: string) => db.exec(`update st_submissions set ${sets} where id = '${sid}'`)
@@ -542,7 +542,7 @@ describe('0343: the day a send is decided is kept on the row', () => {
   })
 })
 
-describe('0343: a send takes its files with it', () => {
+describe('0344: a send takes its files with it', () => {
   it('removes them when the mission is removed, and nobody else’s', async () => {
     const m = await one<{ id: string }>(
       `insert into st_missions (company_id, batch_id, number, title, live_at) values ('${A}', '${O8}', 30, 'To remove', now() - interval '1 day') returning id`,
@@ -603,7 +603,7 @@ describe('0343: a send takes its files with it', () => {
   })
 })
 
-describe('0343: st_purge_files removes a send’s files N days after it passes', () => {
+describe('0344: st_purge_files removes a send’s files N days after it passes', () => {
   let k7: { id: string; assignment: string }
   let k3: { id: string; assignment: string }
   let k0: { id: string; assignment: string }
@@ -649,12 +649,12 @@ describe('0343: st_purge_files removes a send’s files N days after it passes',
     expect((await one<{ d: number }>(`select st_keep_files_days(null) as d`)).d).toBe(7)
   })
 
-  // DEFECT in 0343: st_keep_files_days casts to int before it clamps, so a
+  // DEFECT in 0344: st_keep_files_days casts to int before it clamps, so a
   // number past 2,147,483,647 raises "integer out of range" -- and because
   // st_purge_files asks it about every send that has files, one such batch
   // stops the removal for every studio. Fix (clamp first, then cast):
   //   then least(365, greatest(0, round((p_settings ->> 'keep_files_days')::numeric)))::int
-  it('DEFECT in 0343: a number too large to be days is 365, not an error that stops every studio’s removal', async () => {
+  it('DEFECT in 0344: a number too large to be days is 365, not an error that stops every studio’s removal', async () => {
     expect(successSettings({ keep_files_days: 3000000000 }).keep_files_days).toBe(365)
     const big = await batchWith(A, PA, 'Typed by hand', '{"keep_files_days": 3000000000}')
     try {
@@ -830,7 +830,7 @@ const counter = async (company: string) =>
 const certCount = async (m: string) =>
   (await one<{ n: number }>(`select count(*)::int as n from st_certificates where member_id = $1`, [m])).n
 
-describe('0343: st_issue_certificate gives a certificate once', () => {
+describe('0344: st_issue_certificate gives a certificate once', () => {
   let riya: { id: string; phone: string }
   let first: Cert
 
@@ -912,21 +912,21 @@ describe('0343: st_issue_certificate gives a certificate once', () => {
     expect((await issue(long.id, 'Ab '.repeat(60)))!.name).toHaveLength(120)
   })
 
-  // DEFECT in 0343: st_issue_certificate trims the name before it folds the
+  // DEFECT in 0344: st_issue_certificate trims the name before it folds the
   // white space, and trim() takes spaces only. A name that starts or ends
   // with a tab or a new line (pasted from a sheet cell) is printed with a
   // stray space. Fix (fold first, then trim), in the declaration of v_name:
   //   v_name text := nullif(trim(regexp_replace(coalesce(p_name, ''), '\s+', ' ', 'g')), '');
-  it('DEFECT in 0343: a name given with a tab or a new line at its ends is printed without a stray space', async () => {
+  it('DEFECT in 0344: a name given with a tab or a new line at its ends is printed without a stray space', async () => {
     const m = await member(O7, { name: 'Sheet Paste' })
     expect((await issue(m.id, '\tDivya Menon\n'))!.name).toBe('Divya Menon')
   })
 
-  // DEFECT in 0343: only p_name is tidied. With no name passed, the student's
+  // DEFECT in 0344: only p_name is tidied. With no name passed, the student's
   // stored name goes on the certificate as it was typed, double spaces and
   // all. Fix, in the insert into st_certificates:
   //   left(coalesce(v_name, trim(regexp_replace(m.name, '\s+', ' ', 'g'))), 120)
-  it('DEFECT in 0343: the student’s own name is tidied too when no name is given', async () => {
+  it('DEFECT in 0344: the student’s own name is tidied too when no name is given', async () => {
     const m = await member(O7, { name: '  Sana   Khan ' })
     expect((await issue(m.id))!.name).toBe('Sana Khan')
   })
@@ -965,7 +965,7 @@ describe('0343: st_issue_certificate gives a certificate once', () => {
   })
 })
 
-describe('0343: a studio sees and changes only its own certificates', () => {
+describe('0344: a studio sees and changes only its own certificates', () => {
   let mine: Cert
   let theirs: Cert
   beforeAll(async () => {
@@ -1056,7 +1056,7 @@ type SignIn = {
   batches?: { batch_id: string; batch_name: string; program_name: string }[]
 }
 
-describe('0343: who may sign in, and where a join link leads', () => {
+describe('0344: who may sign in, and where a join link leads', () => {
   const S7 = id('57')
   const S8 = id('58')
   const SN = id('59')
@@ -1350,13 +1350,13 @@ describe('0343: who may sign in, and where a join link leads', () => {
     expect(await signIn(PRIYA_N, { batch: S7, name: '12345' })).toMatchObject({ status: 'ok', joined: false })
   })
 
-  // DEFECT in 0343 (the line is 0327's, copied): st_sign_in trims the name
+  // DEFECT in 0344 (the line is 0327's, copied): st_sign_in trims the name
   // before it folds the white space, and trim() takes spaces only, so a name
   // that starts or ends with a tab or a new line is stored with a stray
   // space. The API is meant to clean the name first; the database should not
   // depend on it. Fix (fold first, then trim), in the declaration of v_name:
   //   v_name text := trim(regexp_replace(coalesce(p_name, ''), '\s+', ' ', 'g'));
-  it('DEFECT in 0343: a name typed with a tab or a new line at its ends is stored without a stray space', async () => {
+  it('DEFECT in 0344: a name typed with a tab or a new line at its ends is stored without a stray space', async () => {
     await open(S7)
     const r = await signIn('9876688888', { join: code(S7), name: '\tNeha Rao\n' })
     expect(r).toMatchObject({ status: 'ok', joined: true })
@@ -1412,7 +1412,7 @@ describe('0343: who may sign in, and where a join link leads', () => {
   })
 })
 
-describe('0343 once more, over everything this file made', () => {
+describe('0344 once more, over everything this file made', () => {
   it('runs again without touching a certificate, a send whose files went, or a studio’s switches', async () => {
     const snap = async () => ({
       certificates: await rows(`select id, number, code, name, revoked_at::text as r from st_certificates order by id`),
@@ -1426,14 +1426,14 @@ describe('0343 once more, over everything this file made', () => {
     const before = await snap()
     expect(before.certificates.length).toBeGreaterThan(5)
     expect(before.sends.some((s) => (s as { files_removed: number }).files_removed > 0)).toBe(true)
-    await db.exec(sql0343)
+    await db.exec(sql0344)
     expect(await snap()).toEqual(before)
   })
 })
 
-describe('0343: dates', () => {
+describe('0344: dates', () => {
   it('never asks the database what day it is: the server’s day is not India’s until 5:30 am', () => {
-    const sql = sql0343.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' ')
+    const sql = sql0344.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' ')
     expect(sql).not.toMatch(/\bcurrent_date\b/i)
     expect(sql).not.toMatch(/\b(current_time|localtime|localtimestamp)\b/i)
     expect(sql).not.toMatch(/now\s*\(\s*\)\s*::\s*date/i)
