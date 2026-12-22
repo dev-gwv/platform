@@ -370,6 +370,10 @@ export const stImportResult = z.object({
   skipped: z.number().int(),
   /** On the list but removed here: left removed (0343). */
   removed: z.number().int().default(0),
+  /** Marked not paid here by hand: left as they are (0343). */
+  unpaid_kept: z.number().int().default(0),
+  /** The whole result in one sentence. */
+  message: z.string().default(''),
 })
 
 // ── Admin: attendance ──────────────────────────────────────────────────
@@ -672,6 +676,8 @@ export const stLeaderRow = z.object({
   you: z.boolean(),
 })
 export const stLeaders = z.object({
+  /** The program has run another batch (0343): only then is "All time" worth offering. */
+  has_other: z.boolean().default(false),
   scope: z.enum(['batch', 'all']),
   batch_name: z.string(),
   rows: z.array(stLeaderRow),

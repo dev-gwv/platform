@@ -1,9 +1,11 @@
 import { Hono } from 'hono'
 import { guessSheetMap } from '@ipc/domain'
 import {
+  stBatchDryRun,
   stBatchList,
   stBatchPatch,
   stBatchRequest,
+  stNewKeyRequest,
   stOverview,
   stProgram,
   stProgramRequest,
@@ -19,12 +21,18 @@ import { withUser } from '../../lib/db'
 import { attempt } from '../../lib/attempt'
 import { BATCH_COLUMNS, batchOut, loadBatch, type BatchRow } from './shared'
 import { overviewOf } from './overview'
-import { fetchSheetRows, SheetError, syncPaidList } from './sync'
-import { zoomConfigured } from './zoom'
+import { readStudentSheet, sheetReader, SheetError, syncPaidList } from './sync'
+import { meetingIdFrom, zoomAllowed } from './zoom'
+import { dryRun, meetingIdToStore } from './batch-change'
+import { afterChange } from './certificates'
 
 const edit = requireAction('success_tracker', 'edit')
 
-/** Programs and batches, a batch's overview, and its paid-list sheet (0324). */
+/**
+ * Programs and batches, a batch's overview, its settings (with a dry run of
+ * what a save would set off), its join link and list-push address, and its
+ * student-list sheet (0324, 0343).
+ */
 export const batchesRoutes = new Hono<AppEnv>()
   .get('/batches', async (c) => {
     const auth = c.get('auth')
@@ -75,16 +83,30 @@ export const batchesRoutes = new Hono<AppEnv>()
     return c.json(stProgram.parse(row))
   })
 
+  // A new batch. "Same settings and certificate as Batch 7" (copy_from) copies
+  // that batch's settings (the help contacts are in them), its certificate and
+  // its weekly Zoom. The meeting ID is read from the join link when it holds one.
   .post('/batches', edit, async (c) => {
     const body = stBatchRequest.safeParse(await c.req.json().catch(() => ({})))
-    if (!body.success) fail(422, 'Give the batch a name and a program.')
+    if (!body.success) fail(422, body.error.issues[0]?.message ?? 'Give the batch a name and a program.')
     const auth = c.get('auth')
     const d = body.data
     const id = await attempt(c, 'success.batch_create', () =>
       withUser(c.env, auth.userId, async (sql) => {
+        const [p] = await sql`select 1 from st_programs where id = ${d.program_id} and company_id = ${auth.companyId}`
+        if (!p) return 'no_program' as const
+        const [from] = d.copy_from
+          ? await sql<{ settings: unknown; certificate: unknown; zoom_meeting_id: string | null; join_url: string | null }[]>`
+              select settings, certificate, zoom_meeting_id, join_url from st_batches where id = ${d.copy_from} and company_id = ${auth.companyId}`
+          : []
+        if (d.copy_from && !from) return 'no_copy' as const
+        const joinUrl = d.join_url ?? from?.join_url ?? null
+        // Their own link without an ID in it never inherits another batch's meeting.
+        const meeting = d.zoom_meeting_id ?? meetingIdFrom(d.join_url) ?? (d.join_url ? null : (from?.zoom_meeting_id ?? null))
         const [b] = await sql<{ id: string }[]>`
-          insert into st_batches (company_id, program_id, name, starts_on, mission_count, status)
-          values (${auth.companyId}, ${d.program_id}, ${d.name}, ${d.starts_on ?? null}, ${d.mission_count}, ${d.status})
+          insert into st_batches (company_id, program_id, name, starts_on, mission_count, status, settings, certificate, zoom_meeting_id, join_url)
+          values (${auth.companyId}, ${d.program_id}, ${d.name}, ${d.starts_on ?? null}, ${d.mission_count}, ${d.status},
+                  ${sql.json((from?.settings ?? {}) as never)}::jsonb, ${sql.json((from?.certificate ?? {}) as never)}::jsonb, ${meeting}, ${joinUrl})
           returning id`
         // The missions too, weekly from the first live, for the admin to rename.
         if (b && d.first_live_at) {
@@ -101,46 +123,131 @@ export const batchesRoutes = new Hono<AppEnv>()
         return b?.id ?? null
       }),
     )
+    if (id === 'no_program') fail(404, 'We could not find that program.')
+    if (id === 'no_copy') fail(404, 'We could not find the batch to copy from.')
     if (!id) fail(400, 'We could not save the batch.')
     return c.json({ id }, 201)
   })
 
+  // Change a batch. Only what is sent changes (a field left out is left
+  // alone). `dry: true` saves nothing and answers what the save would set off
+  // at once, so the screen can ask first. Saving the sheet's columns reads the
+  // sheet at once; saving the rule or the certificate gives the certificates
+  // that are now due.
   .patch('/batches/:id', edit, async (c) => {
     const id = uuidParam(c)
-    const body = stBatchPatch.safeParse(await c.req.json().catch(() => ({})))
+    const raw: unknown = await c.req.json().catch(() => ({}))
+    const body = stBatchPatch.safeParse(raw)
     if (!body.success) fail(422, body.error.issues[0]?.message ?? 'Check the batch’s details.')
     const auth = c.get('auth')
     const d = body.data
-    const has = (k: keyof typeof d) => Object.prototype.hasOwnProperty.call(d, k)
-    const ok = await attempt(c, 'success.batch_update', () =>
+    // From the body as it came: the contract turns a missing link into null, which must not clear it.
+    const sent = (k: keyof typeof d) => !!raw && typeof raw === 'object' && Object.prototype.hasOwnProperty.call(raw, k)
+
+    if (d.dry) {
+      const out = await attempt(c, 'success.batch_dry', () =>
+        withUser(c.env, auth.userId, async (sql) => {
+          const data = await loadBatch(sql, id)
+          if (!data || data.batch.company_id !== auth.companyId) return 'missing' as const
+          return dryRun(
+            data,
+            {
+              ...(sent('settings') && d.settings ? { settings: d.settings } : {}),
+              ...(sent('certificate') && d.certificate ? { certificate: d.certificate } : {}),
+              status: d.status,
+              mission_count: d.mission_count,
+            },
+            Date.now(),
+          )
+        }),
+      )
+      if (!out) fail(400, 'We could not check that.')
+      if (out === 'missing') fail(404, 'We could not find that batch.')
+      return c.json(stBatchDryRun.parse(out))
+    }
+
+    const meeting = meetingIdToStore({ id: sent('zoom_meeting_id'), url: sent('join_url') }, d.zoom_meeting_id, d.join_url)
+    const settingsSent = sent('settings') && !!d.settings
+    const certSent = sent('certificate') && !!d.certificate
+    const sheetGone = sent('paid_sheet_url') && !d.paid_sheet_url
+    const row = await attempt(c, 'success.batch_update', () =>
       withUser(c.env, auth.userId, async (sql) => {
-        const rows = await sql`
+        const rows = await sql<{ paid_sheet_url: string | null; has_map: boolean }[]>`
           update st_batches set
             program_id = coalesce(${d.program_id ?? null}, program_id),
             name = coalesce(${d.name ?? null}, name),
-            starts_on = case when ${has('starts_on')} then ${d.starts_on ?? null}::date else starts_on end,
+            starts_on = case when ${sent('starts_on')} then ${d.starts_on ?? null}::date else starts_on end,
             mission_count = coalesce(${d.mission_count ?? null}, mission_count),
             status = coalesce(${d.status ?? null}, status),
-            settings = case when ${has('settings')} then ${d.settings ? sql.json(d.settings) : null}::jsonb else settings end,
-            paid_sheet_url = case when ${has('paid_sheet_url')} then ${d.paid_sheet_url ?? null} else paid_sheet_url end,
-            open_signin = coalesce(${d.open_signin ?? null}, open_signin),
-            paid_sheet_map = case when ${has('paid_sheet_map')} then ${d.paid_sheet_map ? sql.json(d.paid_sheet_map) : null}::jsonb else paid_sheet_map end
+            settings = case when ${settingsSent} then ${sql.json((d.settings ?? {}) as never)}::jsonb else settings end,
+            certificate = case when ${certSent} then ${sql.json((d.certificate ?? {}) as never)}::jsonb else certificate end,
+            zoom_meeting_id = case when ${meeting !== undefined} then ${meeting ?? null} else zoom_meeting_id end,
+            join_url = case when ${sent('join_url')} then ${d.join_url ?? null} else join_url end,
+            paid_sheet_url = case when ${sent('paid_sheet_url')} then ${d.paid_sheet_url ?? null} else paid_sheet_url end,
+            paid_sheet_map = case when ${sent('paid_sheet_map')} then ${d.paid_sheet_map ? sql.json(d.paid_sheet_map) : null}::jsonb else paid_sheet_map end,
+            -- No sheet any more: its last trouble is not a trouble any more.
+            paid_sync_error = case when ${sheetGone} then null else paid_sync_error end,
+            open_signin = coalesce(${d.open_signin ?? null}, open_signin)
            where id = ${id} and company_id = ${auth.companyId}
-          returning id`
-        return rows.length > 0 ? 'ok' : 'missing'
+          returning paid_sheet_url, (paid_sheet_map is not null) as has_map`
+        return rows[0] ?? ('missing' as const)
       }),
     )
-    if (!ok) fail(400, 'We could not save the batch.')
-    if (ok === 'missing') fail(404, 'We could not find that batch.')
-    return c.json({ ok: true })
+    if (!row) fail(400, 'We could not save the batch.')
+    if (row === 'missing') fail(404, 'We could not find that batch.')
+    // The columns were just chosen: read the sheet now and say what came in.
+    const sync = sent('paid_sheet_map') && row.paid_sheet_url && row.has_map ? await syncPaidList(c.env, id) : null
+    const matters = settingsSent || certSent || d.status !== undefined || d.mission_count !== undefined || !!sync?.ok
+    const issued = matters ? await afterChange(c.env, id) : 0
+    return c.json({ ok: true, sync, issued })
+  })
+
+  // A new join link, or a new address for TagMango / Pabbly. The old one stops working at once.
+  .post('/batches/:id/keys', edit, async (c) => {
+    const id = uuidParam(c)
+    const body = stNewKeyRequest.safeParse(await c.req.json().catch(() => ({})))
+    if (!body.success) fail(422, 'Choose which link to make again.')
+    const auth = c.get('auth')
+    const which = body.data.which
+    const make = () =>
+      attempt(
+        c,
+        'success.batch_key',
+        () =>
+          withUser(c.env, auth.userId, async (sql) => {
+            const rows =
+              which === 'join'
+                ? await sql<{ join_code: string; ingest_key: string }[]>`
+                    update st_batches set join_code = st_code(8) where id = ${id} and company_id = ${auth.companyId}
+                    returning join_code, ingest_key`
+                : await sql<{ join_code: string; ingest_key: string }[]>`
+                    update st_batches set ingest_key = replace(gen_random_uuid()::text, '-', ''), ingest_last_error = null, ingest_last_error_at = null
+                     where id = ${id} and company_id = ${auth.companyId}
+                    returning join_code, ingest_key`
+            return rows[0] ?? ('missing' as const)
+          }),
+        // A code another batch already has (one in a billion): draw again.
+        { onCode: (code) => (code === '23505' ? ('again' as const) : undefined) },
+      )
+    let out = await make()
+    for (let i = 0; out === 'again' && i < 3; i++) out = await make()
+    if (!out || out === 'again') fail(400, 'We could not make a new link. Try again.')
+    if (out === 'missing') fail(404, 'We could not find that batch.')
+    return c.json({ ok: true, join_code: out.join_code, ingest_key: out.ingest_key })
   })
 
   .get('/batches/:id/overview', async (c) => {
     const id = uuidParam(c)
     const auth = c.get('auth')
-    const data = await attempt(c, 'success.overview', () => withUser(c.env, auth.userId, (sql) => loadBatch(sql, id)))
-    if (!data) fail(404, 'We could not find that batch.')
-    return c.json(stOverview.parse(overviewOf(data, Date.now(), zoomConfigured(c.env))))
+    const out = await attempt(c, 'success.overview', () =>
+      withUser(c.env, auth.userId, async (sql) => {
+        const data = await loadBatch(sql, id)
+        // Zoom reads only for a studio switched on for the server's keys; everyone else uploads the file.
+        return data ? { data, zoom: await zoomAllowed(c.env, sql, data.batch.company_id) } : null
+      }),
+    )
+    if (!out) fail(404, 'We could not find that batch.')
+    return c.json(stOverview.parse(overviewOf(out.data, Date.now(), out.zoom, sheetReader(c.env))))
   })
 
   // The first rows of the sheet, to choose which column is which.
@@ -150,12 +257,13 @@ export const batchesRoutes = new Hono<AppEnv>()
     if (!body.success) fail(422, 'Paste the Google Sheet’s link.')
     let rows: string[][]
     try {
-      rows = await fetchSheetRows(body.data.url)
+      rows = await readStudentSheet(c.env, body.data.url)
     } catch (e) {
       fail(422, e instanceof SheetError ? e.message : 'The sheet could not be read just now.')
     }
     const header = rows[0] ?? []
-    return c.json(stSheetPreview.parse({ header, rows: rows.slice(1, 6), guess: { ...guessSheetMap(header), phone: Math.max(0, guessSheetMap(header).phone) } }))
+    const guess = guessSheetMap(header)
+    return c.json(stSheetPreview.parse({ header, rows: rows.slice(1, 6), guess: { ...guess, phone: Math.max(0, guess.phone) } }))
   })
 
   .post('/batches/:id/sheet/sync', edit, async (c) => {
@@ -163,8 +271,11 @@ export const batchesRoutes = new Hono<AppEnv>()
     const auth = c.get('auth')
     // The batch must be this studio's: RLS answers that before the service-role sync runs.
     const mine = await attempt(c, 'success.sheet_owner', () =>
-      withUser(c.env, auth.userId, async (sql) => (await sql`select 1 from st_batches where id = ${id}`).length > 0),
+      withUser(c.env, auth.userId, async (sql) => (await sql`select 1 from st_batches where id = ${id} and company_id = ${auth.companyId}`).length > 0),
     )
     if (!mine) fail(404, 'We could not find that batch.')
-    return c.json(stSyncResult.parse(await syncPaidList(c.env, id)))
+    const result = await syncPaidList(c.env, id)
+    // Someone newly on the paid list may have been waiting only for that.
+    if (result.ok) await afterChange(c.env, id)
+    return c.json(stSyncResult.parse(result))
   })

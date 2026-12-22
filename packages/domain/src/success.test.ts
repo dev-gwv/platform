@@ -160,7 +160,8 @@ describe('a member’s progress', () => {
       },
     ]
     const p = memberProgress(S, missions, [att(1, 120, true), att(2, 120, true)], NOW, work)
-    expect(p.possible).toBe(8 * 400 + 3 * 600 + 600)
+    // Mission 2's late pass has no score: its quality bonus (100) is neither possible nor earned.
+    expect(p.possible).toBe(8 * 400 + 3 * 600 + 600 - 100)
     expect(p.points).toBe(400 + 500 + 80 + 400 + 250 + 600)
     expect(p.work).toEqual({ due: 4, passed: 3 })
     expect(p.missions[0]).toMatchObject({ points: 980, possible: 1000 })
@@ -324,5 +325,15 @@ describe('when the class really ended (0343)', () => {
   it('lets someone who left as the host said goodbye count, even with "last 0 minutes"', () => {
     const w = sessionWindow(at('11:00'), 120, room)!
     expect(stayedTillEnd([visit('11:00', '12:59')], w, { min_pct: 80, last_min: 0 })).toBe(true)
+  })
+})
+
+describe('a pass nobody scored', () => {
+  it('can still reach 100%: the quality bonus is neither won nor lost', () => {
+    const one: MissionInput[] = [{ id: 'm1', number: 1, live_at: missions[0]!.live_at, duration_min: 120 }]
+    const came = [{ mission_id: 'm1', minutes: 118, stayed_to_end: true }]
+    const work = (quality: number | null) => [{ id: 'a1', mission_id: 'm1', due_at: null, passed: { on_time: true, quality } }]
+    expect(memberProgress(S, one, came, NOW, work(null))).toMatchObject({ points: 900, possible: 900, success_pct: 100 })
+    expect(memberProgress(S, one, came, NOW, work(0.5))).toMatchObject({ points: 950, possible: 1000, success_pct: 95 })
   })
 })

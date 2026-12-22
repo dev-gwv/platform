@@ -204,7 +204,7 @@ immutable
 set search_path = public
 as $$
   select case when jsonb_typeof(p_settings -> 'keep_files_days') = 'number'
-              then least(365, greatest(0, round((p_settings ->> 'keep_files_days')::numeric)::int))
+              then least(365, greatest(0, round((p_settings ->> 'keep_files_days')::numeric)))::int
               else 7 end
 $$;
 
@@ -247,7 +247,12 @@ begin
       from files f where f.id = any (r.ids);
     -- The trigger above deletes the rows of `files`.
     update st_submissions s
-       set files = '{}', files_removed = cardinality(r.ids), files_removed_at = now()
+       set files = '{}', files_removed = cardinality(r.ids), files_removed_at = now(),
+           -- A send written while the release was going out has no record of what was sent: keep one now.
+           files_meta = case when jsonb_array_length(s.files_meta) = cardinality(r.ids) then s.files_meta
+                             else coalesce((select jsonb_agg(jsonb_build_object('name', f.name, 'mime', f.mime, 'size', f.size_bytes)
+                                                             order by array_position(r.ids, f.id))
+                                              from files f where f.id = any (r.ids)), '[]'::jsonb) end
      where s.id = r.id;
     v_sends := v_sends + 1;
     v_files := v_files + v_n;
@@ -331,7 +336,7 @@ declare
   m    record;
   v_seq int;
   v_prefix text;
-  v_name text := nullif(regexp_replace(trim(coalesce(p_name, '')), '\s+', ' ', 'g'), '');
+  v_name text := nullif(trim(regexp_replace(coalesce(p_name, ''), '\s+', ' ', 'g')), '');
 begin
   select * into v from st_certificates where member_id = p_member;
   if found then return v; end if;
@@ -358,7 +363,8 @@ begin
       insert into st_certificates (company_id, batch_id, member_id, number, code, name, program_name, batch_name, issued_by)
       values (m.company_id, m.batch_id, m.id,
               v_prefix || '-' || case when v_seq < 10000 then lpad(v_seq::text, 4, '0') else v_seq::text end, st_code(10),
-              left(coalesce(v_name, m.name), 120), m.program_name, m.batch_name, p_by)
+              left(coalesce(v_name, nullif(trim(regexp_replace(m.name, '\s+', ' ', 'g')), ''), m.name), 120),
+              m.program_name, m.batch_name, p_by)
       on conflict (member_id) do nothing
       returning * into v;
       if v.id is null then
@@ -431,7 +437,7 @@ as $$
                             'open', b.status = 'active' and b.open_signin)
     from st_batches b
     join st_programs p on p.id = b.program_id
-   where b.join_code = upper(trim(coalesce(p_join, ''))) and b.status in ('active', 'finished')
+   where b.join_code = upper(trim(coalesce(p_join, ''))) and b.status <> 'archived'
 $$;
 revoke all on function st_join_info(text) from public, anon, authenticated;
 grant execute on function st_join_info(text) to service_role;
@@ -464,7 +470,7 @@ set search_path = public
 as $$
 declare
   v_phone  text := right(regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g'), 10);
-  v_name   text := regexp_replace(trim(coalesce(p_name, '')), '\s+', ' ', 'g');
+  v_name   text := trim(regexp_replace(coalesce(p_name, ''), '\s+', ' ', 'g'));
   v_join   text := nullif(upper(trim(coalesce(p_join, ''))), '');
   v_batch_in uuid := p_batch;
   v_list   jsonb;
@@ -485,7 +491,8 @@ begin
 
   -- A join link names its batch, whoever opens it. An old code is no code.
   if v_join is not null then
-    select b.id into v_batch from st_batches b where b.join_code = v_join and b.status in ('active', 'finished');
+    -- A draft batch's link is still its link: nobody joins it yet, and nobody is sent to another batch by it.
+    select b.id into v_batch from st_batches b where b.join_code = v_join and b.status <> 'archived';
     if v_batch is null then
       v_join := null;
     elsif v_batch_in is null then

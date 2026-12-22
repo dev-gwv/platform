@@ -1,5 +1,5 @@
 import type { TransactionSql } from 'postgres'
-import { assignmentDueAt, isPast } from '@ipc/domain'
+import { assignmentDueAt, isOnTime, isPast } from '@ipc/domain'
 import type {
   StAssignment,
   StLinkCheck,
@@ -63,6 +63,8 @@ export interface SubmissionRow {
   files_meta: { name: string; mime: string; size: number }[]
   files_removed: number
   files_removed_at: string | null
+  /** The phone's id for the press of Send that made this version (0343): the same press again is the same send. */
+  last_send_id: string | null
 }
 
 export const ASSIGNMENT_COLUMNS = (sql: TransactionSql) => sql`
@@ -73,7 +75,7 @@ export const SUBMISSION_COLUMNS = (sql: TransactionSql) => sql`
   s.id, s.assignment_id, s.member_id, s.files::text[] as files, s.links, s.note, s.submitted_at, s.first_submitted_at,
   s.on_time, s.attempts, s.status, s.link_checks, s.ai_score, s.ai_checks, s.ai_summary, s.ai_checked_at, s.ai_error,
   s.reviewed_by, split_part(trim(u.name), ' ', 1) as reviewed_by_name, s.reviewed_at, s.review_note,
-  s.decided_at, s.files_meta, s.files_removed, s.files_removed_at`
+  s.decided_at, s.files_meta, s.files_removed, s.files_removed_at, s.last_send_id`
 
 export async function loadWork(
   sql: TransactionSql,
@@ -115,6 +117,20 @@ export function dueOf(
   return assignmentDueAt(a, live, d.settings.deadline_days, joinedAt)
 }
 
+/**
+ * Was a send on time? As it was judged at the first send, or by the deadline
+ * in force today: a deadline made longer rescues an earlier late send, and
+ * one made shorter never takes points back.
+ */
+export function onTimeOf(
+  d: Pick<BatchData, 'missions' | 'settings'>,
+  a: AssignmentRow,
+  s: Pick<SubmissionRow, 'on_time' | 'first_submitted_at'>,
+  joinedAt: string | null = null,
+): boolean {
+  return s.on_time || isOnTime(s.first_submitted_at, dueOf(d, a, joinedAt))
+}
+
 /** Sent, passed and waiting-for-a-mentor counts for one assignment. */
 export function workCounts(
   d: BatchData,
@@ -152,6 +168,8 @@ function filesOf(d: BatchData, s: SubmissionRow) {
 }
 
 export function submissionOut(d: BatchData, s: SubmissionRow): StStudentSubmission {
+  const a = d.assignments.find((x) => x.id === s.assignment_id)
+  const joinedAt = d.members.find((m) => m.id === s.member_id)?.created_at ?? null
   return {
     id: s.id,
     status: s.status,
@@ -160,14 +178,14 @@ export function submissionOut(d: BatchData, s: SubmissionRow): StStudentSubmissi
     note: s.note,
     submitted_at: s.submitted_at,
     first_submitted_at: s.first_submitted_at,
-    on_time: s.on_time,
+    on_time: a ? onTimeOf(d, a, s, joinedAt) : s.on_time,
     attempts: s.attempts,
     link_checks: s.link_checks ?? [],
     ai_score: s.ai_score,
     ai_checks: s.ai_checks ?? [],
     ai_summary: s.ai_summary,
     ai_checked_at: s.ai_checked_at,
-    reviewed_by_name: s.reviewed_at ? s.reviewed_by_name || 'your mentor' : null,
+    reviewed_by_name: s.reviewed_at ? s.reviewed_by_name || 'your coach' : null,
     reviewed_at: s.reviewed_at,
     review_note: s.review_note,
     decided_at: s.decided_at,
@@ -216,33 +234,84 @@ export function studentAssignments(
   })
 }
 
+const queueItem = (d: BatchData, s: SubmissionRow, a: AssignmentRow, memberName: string): StQueueItem => ({
+  ...submissionOut(d, s),
+  ai_error: s.ai_error,
+  assignment_id: a.id,
+  assignment_title: a.title,
+  kind: a.kind,
+  mission_number: missionNumber(d, a),
+  criteria: a.criteria,
+  due_at: dueOf(d, a),
+  member_id: s.member_id,
+  member_name: memberName,
+})
+
+/** The sends of students still in the batch, each with its assignment. A removed student's send is in no queue and no count. */
+function sendsOf(d: BatchData): { s: SubmissionRow; a: AssignmentRow; name: string }[] {
+  const names = new Map(d.members.filter((m) => !m.archived_at).map((m) => [m.id, m.name]))
+  const byId = new Map(d.assignments.map((a) => [a.id, a]))
+  return d.submissions.flatMap((s) => {
+    const a = byId.get(s.assignment_id)
+    const name = names.get(s.member_id)
+    return a && name !== undefined ? [{ s, a, name }] : []
+  })
+}
+
+const sentMs = (iso: string) => new Date(iso).getTime()
+/** Newest first, to the microsecond (the database's own text), whatever the locale. */
+const newestFirst = (a: string, b: string) => sentMs(b) - sentMs(a) || (a < b ? 1 : a > b ? -1 : 0)
+
 /** The admin's queue: waiting for a mentor first, then the newest. */
 export function queueOf(d: BatchData, which: 'to_check' | 'all'): StQueueItem[] {
-  const names = new Map(d.members.map((m) => [m.id, m.name]))
-  const byId = new Map(d.assignments.map((a) => [a.id, a]))
-  return d.submissions
-    .filter((s) => (which === 'all' ? true : s.status === 'needs_review'))
-    .filter((s) => names.has(s.member_id) && byId.has(s.assignment_id))
+  return sendsOf(d)
+    .filter(({ s }) => (which === 'all' ? true : s.status === 'needs_review'))
     .sort(
-      (a, b) =>
-        Number(b.status === 'needs_review') - Number(a.status === 'needs_review') ||
-        b.submitted_at.localeCompare(a.submitted_at),
+      (x, y) =>
+        Number(y.s.status === 'needs_review') - Number(x.s.status === 'needs_review') ||
+        newestFirst(x.s.submitted_at, y.s.submitted_at),
     )
-    .map((s) => {
-      const a = byId.get(s.assignment_id)!
-      return {
-        ...submissionOut(d, s),
-        ai_error: s.ai_error,
-        assignment_id: a.id,
-        assignment_title: a.title,
-        kind: a.kind,
-        mission_number: missionNumber(d, a),
-        criteria: a.criteria,
-        due_at: dueOf(d, a),
-        member_id: s.member_id,
-        member_name: names.get(s.member_id)!,
-      }
-    })
+    .map(({ s, a, name }) => queueItem(d, s, a, name))
+}
+
+export interface QueueAsk {
+  which: 'to_check' | 'all'
+  /** Only one mission's sends (its number), or only the monthly ones. */
+  mission?: number | 'monthly' | null
+  /** How many to answer: 1 to 100. */
+  limit: number
+  /** Only sends older than this one's `submitted_at` (the last one already on screen). */
+  before?: string | null
+}
+
+/**
+ * The queue a page at a time (0343): the newest first, about `limit` of them,
+ * and whether there are older ones. "Every send" of a hundred students and
+ * twelve missions used to arrive -- and draw every photo -- at once. The next
+ * page is asked for by the time of the last send shown, so a page never ends
+ * between two sends of the very same instant (it takes both): none is shown
+ * twice and none is lost.
+ */
+export function queuePage(d: BatchData, ask: QueueAsk): { items: StQueueItem[]; more: boolean } {
+  const limit = Math.min(100, Math.max(1, Math.round(ask.limit) || 30))
+  const before = ask.before && Number.isFinite(sentMs(ask.before)) ? ask.before : null
+  const rows = sendsOf(d)
+    .filter(({ s }) => ask.which === 'all' || s.status === 'needs_review')
+    .filter(({ a }) =>
+      ask.mission === 'monthly' ? a.kind === 'monthly' : typeof ask.mission === 'number' ? missionNumber(d, a) === ask.mission : true,
+    )
+    .filter(({ s }) => !before || newestFirst(before, s.submitted_at) < 0)
+    .sort((x, y) => newestFirst(x.s.submitted_at, y.s.submitted_at))
+  let take = Math.min(limit, rows.length)
+  while (take > 0 && take < rows.length && rows[take]!.s.submitted_at === rows[take - 1]!.s.submitted_at) take++
+  return { items: rows.slice(0, take).map(({ s, a, name }) => queueItem(d, s, a, name)), more: rows.length > take }
+}
+
+/** `?mission=9` or `?mission=monthly`, as the queue reads it; anything else is no filter. */
+export function missionFilter(raw: string | undefined): number | 'monthly' | null {
+  if (!raw) return null
+  if (raw === 'monthly') return 'monthly'
+  return /^\d{1,3}$/.test(raw) ? Number(raw) : null
 }
 
 /**

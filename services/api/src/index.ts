@@ -25,6 +25,7 @@ import { financialsRouter } from './modules/financials/router'
 import { crmRouter } from './modules/crm/router'
 import { webhooksRouter, metaRouter } from './modules/webhooks/router'
 import { framelineWebhookRouter } from './modules/webhooks/frameline'
+import { successIngestRouter } from './modules/success/routes-ingest'
 import { platformSupportCallsRouter, supportRequestRouter } from './modules/support-calls/router'
 import { platformMobileRouter, publicMobileRouter } from './modules/mobile/router'
 import { ALWAYS_OPEN, APP_PLATFORM_HEADER, APP_VERSION_HEADER, tooOld } from './lib/push'
@@ -117,7 +118,8 @@ app.use('*', (c, next) => {
     // browser attaches them to every matching call, and a preflight that does
     // not allow them fails the request itself — the whole app, not just the
     // tracing.
-    allowHeaders: ['Authorization', 'Content-Type', 'X-Request-Id', 'sentry-trace', 'baggage'],
+    // X-Success-Client: the student app says which words it understands (0343).
+    allowHeaders: ['Authorization', 'Content-Type', 'X-Request-Id', 'sentry-trace', 'baggage', 'X-Success-Client'],
     allowMethods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
     // Without these the browser cannot read the ids the client shows in its
     // error states, nor the limit headers it could back off on.
@@ -216,11 +218,19 @@ app.use('/assistant/feedback', rateLimit({ windowMs: 60_000, limit: 30 }))
 // designed quotation shows dozens of them, so files get a roomier bucket.
 const publicLimiter = rateLimit({ windowMs: 60_000, limit: 30 })
 const publicFileLimiter = rateLimit({ windowMs: 60_000, limit: 600 })
-app.use('/public/*', async (c, next) =>
-  c.req.method === 'GET' && (c.req.path.startsWith('/public/files/') || c.req.path.startsWith('/public/success/files/'))
-    ? publicFileLimiter(c, next)
-    : publicLimiter(c, next),
-)
+// A signed-in student of the Success Tracker (0343): a whole class opens the
+// app in the minute a live ends, and phones on one mobile carrier often share
+// an address, so 30 a minute per address shut real students out. Their token
+// is 256 random bits, checked on every call; the routes that take no token
+// (sign-in, the certificate check) keep their own tighter limits.
+const studentLimiter = rateLimit({ windowMs: 60_000, limit: 600 })
+app.use('/public/*', async (c, next) => {
+  if (c.req.method === 'GET' && (c.req.path.startsWith('/public/files/') || c.req.path.startsWith('/public/success/files/'))) {
+    return publicFileLimiter(c, next)
+  }
+  if (c.req.path.startsWith('/public/success/') && (c.req.header('Authorization') ?? '').startsWith('Bearer ')) return studentLimiter(c, next)
+  return publicLimiter(c, next)
+})
 const enquiryLimiter = rateLimit({ windowMs: 60_000, limit: 10 })
 // A client note on a deliverable notifies the studio: a much lower ceiling
 // than reading, per address and link (the database also caps a link a day).
@@ -243,12 +253,14 @@ const formSendLimiter = rateLimit({
 // per-number limit and the cap on unknown numbers are in its router.
 app.use(
   '/public/success/sign-in',
-  rateLimit({ windowMs: 15 * 60_000, limit: 20, scope: 'ip', message: 'Too many tries. Please wait a few minutes and try again.' }),
+  // 40, not 20 (0343): a join by link is two calls, and phones on one carrier often share an address.
+  rateLimit({ windowMs: 15 * 60_000, limit: 40, scope: 'ip', message: 'Too many tries. Please wait a few minutes and try again.' }),
 )
 // A student's assignment send (0326) stores photos and starts an AI check.
 app.use(
   '/public/success/assignments/:id/submit',
-  rateLimit({ windowMs: 10 * 60_000, limit: 12, scope: 'ip', message: 'That is a lot of sends. Please wait a few minutes.' }),
+  // Per address, so a whole class on one carrier fits; each student has their own limit in the route (0343).
+  rateLimit({ windowMs: 10 * 60_000, limit: 40, scope: 'ip', message: 'That is a lot of sends. Please wait a few minutes.' }),
 )
 app.use('/public/forms/:key', async (c, next) => (c.req.method === 'POST' ? formSendLimiter(c, next) : next()))
 // Meta, WhatsApp and Razorpay sign every post (checked in the router), and
@@ -259,9 +271,13 @@ app.use('/webhooks/meta', rateLimit({ windowMs: 60_000, limit: 3000 }))
 app.use('/webhooks/whatsapp', rateLimit({ windowMs: 60_000, limit: 3000 }))
 app.use('/webhooks/whatsapp/*', rateLimit({ windowMs: 60_000, limit: 3000 }))
 app.use('/webhooks/razorpay', rateLimit({ windowMs: 60_000, limit: 600 }))
+// The Success Tracker's student list (0343): every studio's buyers arrive from
+// Pabbly's same few addresses, and each address's key (128 random bits) has
+// its own 120 a minute in the route.
+app.use('/webhooks/success/*', rateLimit({ windowMs: 60_000, limit: 600 }))
 app.use('/webhooks/*', async (c, next) => {
   const p = new URL(c.req.url).pathname
-  if (p === '/webhooks/meta' || p === '/webhooks/razorpay' || p === '/webhooks/whatsapp' || p.startsWith('/webhooks/whatsapp/')) return next()
+  if (p === '/webhooks/meta' || p === '/webhooks/razorpay' || p === '/webhooks/whatsapp' || p.startsWith('/webhooks/whatsapp/') || p.startsWith('/webhooks/success/')) return next()
   return generalWebhookLimit(c, next)
 })
 app.use('/health', rateLimit({ windowMs: 60_000, limit: 60 }))
@@ -295,6 +311,7 @@ app.route('/crm', crmSequencesRouter)
 app.route('/crm', crmRouter)
 app.route('/webhooks', webhooksRouter)
 app.route('/webhooks', framelineWebhookRouter)
+app.route('/webhooks', successIngestRouter)
 app.route('/galleries', galleriesRouter)
 app.route('/designs', designsRouter)
 app.route('/public', publicDesignsRouter)

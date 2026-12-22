@@ -46,6 +46,8 @@ export function leadersOf(
   }
   const ranked = rankMembers([...merged.values()].map((m) => ({ ...m, id: m.key })))
   return {
+    // The route says whether the program has run another batch.
+    has_other: false,
     scope,
     batch_name: batchName,
     rows: ranked.map((r) => {

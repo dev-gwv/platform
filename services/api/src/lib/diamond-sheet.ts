@@ -189,7 +189,7 @@ async function serviceToken(env: Env): Promise<string | null> {
 }
 
 /** The sheet's cells, by the service account when the server has one, else as a public CSV. */
-async function readSheet(env: Env, url: string): Promise<string[][][]> {
+export async function readSheet(env: Env, url: string): Promise<string[][][]> {
   const published = publishedCsvUrl(url)
   if (published) return [parseCsv(await fetchCsv(published))]
   const ref = sheetRef(url)

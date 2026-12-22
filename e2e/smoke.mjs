@@ -34,6 +34,8 @@ const PAGES = [
   ['/ai/sequences', 'Follow-up sequence maker'],
   ['/ai/captions', 'Social media captions'],
   ['/ai/ad-scripts', 'Ad scripts'],
+  // A new studio has no batch yet: the page opens on its first-batch screen.
+  ['/ai/success', 'Success Tracker'],
   ['/galleries', 'Photo sharing'],
   ['/ai/referrals', 'Referral cards'],
   ['/settings/subscription', 'Plan & billing'],

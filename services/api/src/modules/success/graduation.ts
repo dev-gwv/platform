@@ -44,7 +44,7 @@ export function workStates(d: BatchData, memberId: string): { id: string; state:
  * only then: a coach who adds missions week by week must not graduate a
  * student after mission 1.
  */
-export function courseDone(d: BatchData, now: number): boolean {
+export function courseDone(d: Pick<BatchData, 'batch' | 'missions'>, now: number): boolean {
   if (d.batch.status === 'finished') return true
   if (!d.missions.length || d.missions.length < d.batch.mission_count) return false
   return d.missions.every((m) => !!m.live_at && new Date(m.live_at).getTime() + m.duration_min * 60_000 <= now)
@@ -62,7 +62,8 @@ export function graduationFor(d: BatchData, member: MemberRow, progress: Pick<Pr
     attended: progress.attended,
     lives: progress.past,
     paid: member.paid,
-    course_done: courseDone(d, now),
+    // When attendance is asked, the last live's attendance has to be in too: it can change who qualifies.
+    course_done: courseDone(d, now) && (d.settings.graduation.min_attendance_pct <= 0 || d.batch.status === 'finished' || d.missions.every((m) => m.recorded)),
     design_saved: designSaved(d),
   })
 }
@@ -100,11 +101,40 @@ export function certificateBrief(c: CertificateRow): StCertificateBrief {
   return { id: c.id, number: c.number, code: c.code, name: c.name, issued_at: c.issued_at, revoked_at: c.revoked_at }
 }
 
+/**
+ * What holds a student's certificate back, in the phone's words. The phone
+ * never learns about payment or the design: both read as "your coach". When
+ * the rule asks for a pass and everything is sent but not yet passed, there
+ * is nothing left for the student to do: that reads as "being checked", not
+ * as work still to send.
+ */
+export function studentBlocked(g: Graduation, hasCertificate: boolean, toSend: number): StStudentGraduation['blocked'] {
+  // A certificate in hand (even one taken back) is the whole story.
+  if (hasCertificate) return null
+  if (g.blocked === 'unpaid' || g.blocked === 'design') return 'coach'
+  if (g.blocked) return g.blocked
+  return g.total > 0 && g.left > 0 && toSend === 0 ? 'checking' : null
+}
+
 /** The student's own way to graduating: what is left, what holds the certificate back, and the certificate. */
 export function studentGraduation(d: BatchData, s: Scored, now: number): StStudentGraduation {
   const g = s.graduation
   const byId = new Map(d.assignments.map((a) => [a.id, a]))
   const mine = new Map(d.submissions.filter((x) => x.member_id === s.member.id).map((x) => [x.assignment_id, x.status]))
+  // Only what the student can act on: not sent, or asked to send again. A send
+  // that waits for a check (when the rule asks for a pass) is not theirs to do.
+  const missing = g.missing
+    .map((id) => byId.get(id))
+    .filter((a): a is AssignmentRow => !!a)
+    .map((a) => ({ a, state: workStateOf(mine.get(a.id)) }))
+    .filter((x) => x.state === 'none' || x.state === 'redo')
+    .map(({ a, state }) => ({
+      assignment_id: a.id,
+      title: a.title,
+      mission_number: missionNumber(d, a),
+      state: state === 'redo' ? ('redo' as const) : ('none' as const),
+      open: isOpen(d, a, now),
+    }))
   return {
     total: g.total,
     done: Math.min(g.done, g.needed),
@@ -112,20 +142,9 @@ export function studentGraduation(d: BatchData, s: Scored, now: number): StStude
     left: g.left,
     pct: g.pct,
     rule: graduationWords(d.settings.graduation),
-    missing: g.missing
-      .map((id) => byId.get(id))
-      .filter((a): a is AssignmentRow => !!a)
-      .map((a) => ({
-        assignment_id: a.id,
-        title: a.title,
-        mission_number: missionNumber(d, a),
-        state: mine.get(a.id) === 'needs_redo' ? ('redo' as const) : ('none' as const),
-        open: isOpen(d, a, now),
-      })),
+    missing,
     checking: g.checking,
-    // A certificate in hand (even one taken back) is the whole story; before that, say what it waits for.
-    // The phone never learns about payment or the design: both read as "your coach".
-    blocked: s.certificate ? null : g.blocked === 'unpaid' || g.blocked === 'design' ? 'coach' : g.blocked,
+    blocked: studentBlocked(g, !!s.certificate, missing.length),
     attendance:
       d.settings.graduation.min_attendance_pct > 0
         ? {

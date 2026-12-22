@@ -1,5 +1,6 @@
 import type { TransactionSql } from 'postgres'
 import {
+  LIVE_GRACE_MIN,
   qualityOf,
   type WorkInput,
   atRisk,
@@ -34,6 +35,7 @@ import {
 import {
   dueOf,
   loadWork,
+  onTimeOf,
   studentAssignments,
   type AssignmentRow,
   type SubmissionRow,
@@ -84,7 +86,7 @@ export interface MemberRow {
   name: string
   phone_norm: string | null
   email: string | null
-  source: 'sheet' | 'zoom' | 'manual' | 'csv' | 'self'
+  source: 'sheet' | 'zoom' | 'manual' | 'csv' | 'self' | 'webhook'
   paid: boolean
   zoom_aliases: string[]
   linked_at: string | null
@@ -254,20 +256,26 @@ const missionInputs = (d: BatchData, now: number): MissionInput[] => {
   })
 }
 
-/** One student's assignments as the points engine reads them: due dates, and their passed sends. */
+/**
+ * One student's assignments as the points engine reads them: due dates, and
+ * their passed sends. The deadline is the student's own (never earlier than
+ * the day they joined plus the batch's deadline days), so nothing counts
+ * against someone for work that was due before they were here.
+ */
 export function workInputs(d: BatchData, memberId: string): WorkInput[] {
   const mine = new Map(
     d.submissions.filter((x) => x.member_id === memberId).map((x) => [x.assignment_id, x]),
   )
+  const joinedAt = d.members.find((m) => m.id === memberId)?.created_at ?? null
   return d.assignments.map((a) => {
     const sub = mine.get(a.id)
     return {
       id: a.id,
       mission_id: a.mission_id,
-      due_at: dueOf(d, a),
+      due_at: dueOf(d, a, joinedAt),
       passed:
         sub && sub.status === 'passed'
-          ? { on_time: sub.on_time, quality: qualityOf(sub.ai_score) }
+          ? { on_time: onTimeOf(d, a, sub, joinedAt), quality: qualityOf(sub.ai_score) }
           : null,
     }
   })
@@ -377,6 +385,13 @@ export function memberOut(s: Scored): StMember {
 export const isPastAt = (m: { live_at: string | null }, now: number) =>
   !!m.live_at && new Date(m.live_at).getTime() <= now
 
+/** Is the class on by the clock: from its start until half an hour after its planned end? */
+export const isOnNow = (m: { live_at: string | null; duration_min: number }, now: number): boolean => {
+  if (!m.live_at) return false
+  const start = new Date(m.live_at).getTime()
+  return start <= now && now < start + (m.duration_min + LIVE_GRACE_MIN) * 60_000
+}
+
 // ── The student's own view ─────────────────────────────────────────────
 
 /** What a signed-in student sees: their own numbers and nobody else's details. */
@@ -420,8 +435,9 @@ export function studentStateOf(d: BatchData, memberId: string, now: number): StS
     missions: d.missions.map((m) => {
       const r = byId.get(m.id)!
       const a = mine.get(m.id)
-      // The link to join stays while the live is on, and falls back to the batch's own.
-      const joinable = r.state === 'next' || r.state === 'later' || r.state === 'live'
+      // The link to join stays while the class is on by the clock -- also for someone
+      // already marked or seen by Zoom, who may have dropped off -- and falls back to the batch's own.
+      const joinable = r.state === 'next' || r.state === 'later' || r.state === 'live' || isOnNow(m, now)
       return {
         number: m.number,
         title: m.title,

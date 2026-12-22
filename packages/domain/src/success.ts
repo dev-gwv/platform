@@ -368,12 +368,14 @@ export function memberProgress(
     workDue++
     const earned = w.passed ? workPoints(settings, w.passed) : 0
     if (w.passed) workPassed++
+    // A pass nobody scored (a coach pressed Pass, no AI score) has no quality bonus to win or lose.
+    const max = w.passed && w.passed.quality === null ? p.assignment : workMax
     if (w.mission_id) {
       const prev = byMission.get(w.mission_id) ?? { earned: 0, max: 0 }
-      byMission.set(w.mission_id, { earned: prev.earned + earned, max: prev.max + workMax })
+      byMission.set(w.mission_id, { earned: prev.earned + earned, max: prev.max + max })
     } else {
       monthlyEarned += earned
-      monthlyMax += workMax
+      monthlyMax += max
     }
   }
   let points = monthlyEarned
