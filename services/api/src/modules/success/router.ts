@@ -6,12 +6,16 @@ import { batchesRoutes } from './routes-batches'
 import { membersRoutes } from './routes-members'
 import { missionsRoutes } from './routes-missions'
 import { assignmentsRoutes } from './routes-assignments'
+import { certificatesRoutes } from './routes-certificates'
 
 /**
  * The Success Tracker for the studio (0324), at /success: programs, batches,
- * missions, students and attendance. Owners and admins by default (the
- * success_tracker module); every write also needs its edit action. The
- * student app's own API is ./routes-student.ts, under /public/success.
+ * missions, students and attendance, assignments and certificates. Owners and
+ * admins by default (the success_tracker module); every write also needs its
+ * edit action. The student app's own API is ./routes-student.ts, under
+ * /public/success -- its sign-in, a certificate's public check and a join
+ * link's first screen need no session; everything else there needs the
+ * student's own.
  */
 export const successRouter = new Hono<AppEnv>()
   .use('*', requireAuth)
@@ -20,5 +24,6 @@ export const successRouter = new Hono<AppEnv>()
   .route('/', missionsRoutes)
   .route('/', membersRoutes)
   .route('/', assignmentsRoutes)
+  .route('/', certificatesRoutes)
 
 export { studentRouter as publicSuccessRouter } from './routes-student'

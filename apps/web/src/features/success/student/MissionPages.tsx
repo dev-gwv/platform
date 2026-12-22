@@ -1,269 +1,246 @@
 import { Link } from '@tanstack/react-router'
-import {
-  CalendarDays,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  Clock3,
-  PlayCircle,
-  BookOpen,
-  Video,
-  X,
-} from 'lucide-react'
+import { Award, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, PlayCircle, Upload, Video, type LucideIcon } from 'lucide-react'
 import type { StStudentAssignment, StStudentMission, StStudentState } from '@ipc/contracts'
 import { cn } from '@/shared/ui/cn'
-import { istDay, istTime, istWhen, minutesText } from '../format'
-import { STATE_WORD } from './HomePage'
-import { AiCheckCard, AssignmentCard } from './WorkCards'
-import { PointsCard } from './PointsCard'
-import { dueWords } from '../format'
+import { coachLink } from './coach'
+import { isToSend, monthlyGroups, ownName, workByMission } from './journey'
+import { earnedParts, missionRow, pointRules, workWords, type EarnedPart, type RowIcon } from './missions'
+import { AssignmentCard } from './WorkCards'
+import { CARD, CoachButton, EYEBROW, OUTLINE, PRIMARY, Tile, useNow, ZoomNameLine, type TileTone } from './ui'
+import { dayGap, isOver, joinableNow, minutesWords, monthName, whenWords } from './when'
+import { W, num } from './words'
 
-const CHIP: Record<StStudentMission['state'], string> = {
-  done: 'bg-tone-green-soft text-tone-green',
-  left: 'bg-tone-amber-soft text-tone-amber',
-  missed: 'bg-tone-rose-soft text-tone-rose',
-  next: 'bg-tone-blue-soft text-tone-blue',
-  later: 'bg-muted text-muted-foreground',
+const ROW_ICON: Record<RowIcon, { icon: LucideIcon; tone: TileTone }> = {
+  done: { icon: Check, tone: 'green' },
+  ok: { icon: Check, tone: 'muted' },
+  send: { icon: Upload, tone: 'blue' },
+  live: { icon: Video, tone: 'solid' },
+  next: { icon: Video, tone: 'blue' },
+  later: { icon: Video, tone: 'muted' },
+  wait: { icon: Clock3, tone: 'muted' },
 }
 
-const ICON = { done: Check, left: Clock3, missed: X, next: Video, later: Video } as const
+const ROW = 'flex min-h-[72px] items-center gap-3 rounded-2xl border border-border bg-card p-3.5 shadow-sm'
 
-/** Every mission, in order (0324). */
+/** Every mission, in order: an icon for its state, its day, its title and one line. */
 export function StudentMissions({ s }: { s: StStudentState }) {
-  const monthly = s.assignments.filter((a) => a.kind === 'monthly')
-  const work = new Map(
-    s.assignments.filter((a) => a.mission_number).map((a) => [a.mission_number!, a]),
-  )
+  const now = useNow()
+  const monthly = monthlyGroups(s.assignments, now)
+  const work = workByMission(s.assignments)
   return (
     <div className="space-y-4">
-      <h1 className="flex h-[48px] items-center text-[24px] font-bold tracking-tight">Missions</h1>
-      {monthly.length > 0 && (
+      <h1 className="flex h-[48px] items-center text-[24px] font-bold tracking-tight">{W.missions.title}</h1>
+      {monthly.now.length > 0 && (
         <section className="space-y-2.5">
-          <h2 className="text-[13px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-            This month
-          </h2>
-          {monthly.map((a) => (
-            <Link
-              key={a.id}
-              to="/success/app/work/$id"
-              params={{ id: a.id }}
-              className="flex min-h-[72px] items-center gap-3 rounded-2xl border border-border bg-card p-3.5 shadow-sm"
-            >
-              <span
-                className="flex size-[44px] shrink-0 items-center justify-center rounded-xl bg-tone-blue-soft text-tone-blue"
-                aria-hidden
-              >
-                <CalendarDays className="size-5" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-[13px] text-muted-foreground">Monthly assignment</span>
-                <span className="block truncate text-[16px] font-semibold">{a.title}</span>
-              </span>
-              <WorkChip a={a} />
-              <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-            </Link>
+          <h2 className={EYEBROW}>{W.missions.thisMonth}</h2>
+          {monthly.now.map((a) => (
+            <MonthlyRow key={a.id} a={a} now={now} />
           ))}
-          <h2 className="pt-1 text-[13px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-            Weekly
-          </h2>
         </section>
       )}
-      <ol className="space-y-2.5">
-        {s.missions.map((m) => {
-          const Icon = ICON[m.state]
-          return (
-            <li key={m.number}>
-              <Link
-                to="/success/app/missions/$n"
-                params={{ n: String(m.number) }}
-                className="flex min-h-[72px] items-center gap-3 rounded-2xl border border-border bg-card p-3.5 shadow-sm"
-              >
-                <span
-                  className={cn(
-                    'flex size-[44px] shrink-0 items-center justify-center rounded-xl',
-                    CHIP[m.state],
-                  )}
-                  aria-hidden
-                >
-                  <Icon className="size-5" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[13px] text-muted-foreground">
-                    Mission {m.number} · {m.live_at ? istWhen(m.live_at) : 'Time to be set'}
+      <section className="space-y-2.5">
+        {(monthly.now.length > 0 || monthly.other.length > 0) && <h2 className={EYEBROW}>{W.missions.weekly}</h2>}
+        <ol className="space-y-2.5">
+          {s.missions.map((m) => {
+            const row = missionRow(m, work.get(m.number), now)
+            const look = ROW_ICON[row.icon]
+            return (
+              <li key={m.number}>
+                <Link to="/success/app/missions/$n" params={{ n: String(m.number) }} className={ROW}>
+                  <Tile icon={look.icon} tone={look.tone} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] text-muted-foreground">{W.missions.rowDate(m.number, m.live_at)}</span>
+                    <span className="block truncate text-[16px] font-semibold">{m.title}</span>
+                    <span className="line-clamp-2 text-[14px] leading-snug text-muted-foreground">{row.line}</span>
                   </span>
-                  <span className="block truncate text-[16px] font-semibold">{m.title}</span>
-                  {work.get(m.number) && <WorkLine a={work.get(m.number)!} />}
-                </span>
-                <span
-                  className={cn(
-                    'shrink-0 rounded-full px-2.5 py-1 text-[12px] font-medium',
-                    CHIP[m.state],
-                  )}
-                >
-                  {STATE_WORD[m.state]}
-                </span>
-                <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-              </Link>
-            </li>
-          )
-        })}
-      </ol>
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                </Link>
+              </li>
+            )
+          })}
+        </ol>
+      </section>
+      {monthly.other.length > 0 && (
+        <section className="space-y-2.5">
+          <h2 className={EYEBROW}>{W.missions.otherMonths}</h2>
+          {monthly.other.map((a) => (
+            <MonthlyRow key={a.id} a={a} now={now} month />
+          ))}
+        </section>
+      )}
     </div>
   )
 }
 
-/** One mission: the live session as Zoom saw the student, and its links. */
+function MonthlyRow({ a, now, month }: { a: StStudentAssignment; now: number; month?: boolean }) {
+  const send = isToSend(a)
+  const words = workWords(a)
+  const line =
+    send && a.submission
+      ? W.home.rowAgain
+      : a.submission && words
+        ? words[0]!.toUpperCase() + words.slice(1)
+        : !a.open
+          ? a.opens_at && !isOver(a.opens_at, now)
+            ? W.work.opensOn(a.opens_at, now)
+            : W.work.notOpen
+          : !a.due_at
+            ? W.home.rowNoDue
+            : isOver(a.due_at, now)
+              ? W.home.rowWasDue(a.due_at)
+              : W.next.due(a.due_at, now)
+  return (
+    <Link to="/success/app/work/$id" params={{ id: a.id }} className={ROW}>
+      <Tile icon={send ? Upload : a.submission ? Check : CalendarDays} tone={send ? 'blue' : a.submission ? 'green' : 'muted'} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[13px] text-muted-foreground">{month && a.due_at ? W.missions.monthlyOf(a.due_at) : W.missions.monthly}</span>
+        <span className="block truncate text-[16px] font-semibold">{a.title}</span>
+        <span className="block truncate text-[14px] text-muted-foreground">{line}</span>
+      </span>
+      <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+    </Link>
+  )
+}
+
+/** One mission: its live class, its assignment with the check inside, what it earned, and its links. */
 export function StudentMission({ s, n }: { s: StStudentState; n: number }) {
+  const now = useNow()
   const m = s.missions.find((x) => x.number === n)
   if (!m) {
     return (
-      <div className="space-y-4 pt-4">
+      <div className="space-y-4">
         <BackLink />
-        <p className="text-base">There is no mission {n} in this batch.</p>
+        <p className="text-[16px]">{W.missions.none(n)}</p>
       </div>
     )
   }
-  const a = m.attendance
   const work = s.assignments.find((x) => x.mission_number === m.number)
-  const past = m.state === 'done' || m.state === 'left' || m.state === 'missed'
+  const parts = earnedParts(m, work, pointRules(s.how_points))
   return (
     <div className="space-y-4">
       <BackLink />
-      <div className="flex flex-wrap gap-2">
-        <span className="inline-flex h-[30px] items-center rounded-full bg-tone-blue-soft px-3 text-[14px] font-medium text-tone-blue">
-          Mission {m.number}
-          {m.live_at ? ` · ${istDay(m.live_at)}` : ''}
-        </span>
-        <span
-          className={cn(
-            'inline-flex h-[30px] items-center gap-1 rounded-full px-3 text-[14px] font-medium',
-            CHIP[m.state],
-          )}
-        >
-          {m.state === 'done' && <Check className="size-4" aria-hidden />}
-          {STATE_WORD[m.state]}
-        </span>
+      <div>
+        <p className="text-[14px] font-medium text-muted-foreground">
+          {W.missions.pageDate(m.number, m.live_at)}
+        </p>
+        <h1 className="mt-0.5 break-words text-[26px] font-bold leading-tight tracking-tight">{m.title}</h1>
       </div>
-      <h1 className="text-[26px] font-bold leading-tight tracking-tight">{m.title}</h1>
 
-      <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
-        <h2 className="mb-2.5 text-[13px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-          Live session
-        </h2>
-        {past ? (
-          a ? (
-            <>
-              <div className="flex flex-wrap gap-2">
-                <span className="inline-flex h-[30px] items-center gap-1 rounded-full bg-tone-green-soft px-3 text-[14px] font-medium text-tone-green">
-                  <Check className="size-4" aria-hidden /> Attended
-                </span>
-                {a.stayed ? (
-                  <span className="inline-flex h-[30px] items-center rounded-full bg-tone-green-soft px-3 text-[14px] font-medium text-tone-green">
-                    Stayed till the end
-                  </span>
-                ) : (
-                  <span className="inline-flex h-[30px] items-center rounded-full bg-tone-amber-soft px-3 text-[14px] font-medium text-tone-amber">
-                    Left early
-                  </span>
-                )}
-              </div>
-              <p className="mt-3 text-[15px] text-muted-foreground">
-                Joined {istTime(a.joined_at)} · left {istTime(a.left_at)} · {minutesText(a.minutes)}
-                {a.session_minutes ? ` of ${minutesText(a.session_minutes)}` : ''}
-              </p>
-              <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-muted" aria-hidden>
-                <div
-                  className={cn(
-                    'h-full rounded-full',
-                    a.stayed ? 'bg-tone-green' : 'bg-tone-amber',
-                  )}
-                  style={{
-                    width: `${Math.min(100, a.session_minutes ? (a.minutes / a.session_minutes) * 100 : 100)}%`,
-                  }}
-                />
-              </div>
-              <p className="mt-3 text-[14px] text-muted-foreground">
-                {m.points.toLocaleString('en-IN')} of {m.possible.toLocaleString('en-IN')} points
-              </p>
-            </>
-          ) : (
-            <p className="text-[15px] text-muted-foreground">
-              <span className="font-medium text-tone-rose">Missed.</span> Watch the recording to
-              catch up.
-            </p>
-          )
-        ) : (
-          <>
-            <p className="text-[17px] font-semibold">{istWhen(m.live_at)}</p>
-            <p className="text-[15px] text-muted-foreground">
-              {minutesText(m.duration_min)} on Zoom. Stay till the end for the full points.
-            </p>
-            {m.join_url && (
-              <a
-                href={m.join_url}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-3 flex h-[52px] items-center justify-center gap-2 rounded-full bg-tone-blue text-[16px] font-semibold text-white"
-              >
-                <Video className="size-5" aria-hidden /> Join the live
-              </a>
-            )}
-          </>
-        )}
-      </section>
-
-      {work && <AssignmentCard a={work} />}
-      <PointsCard lines={s.how_points} title={`Points for mission ${m.number}`} />
-      {work?.submission && work.submission.status !== 'submitted' && (
-        <AiCheckCard sub={work.submission} criteria={work.criteria} />
-      )}
+      <LiveCard s={s} m={m} now={now} />
+      {work && <AssignmentCard a={work} s={s} now={now} />}
+      {parts.length > 0 && <EarnedLine parts={parts} />}
 
       {(m.recording_url || m.how_to_url) && (
         <section className="space-y-2.5">
-          {m.recording_url && (
-            <LinkRow
-              href={m.recording_url}
-              icon={PlayCircle}
-              label="Watch the recording"
-              tone="text-tone-rose"
-            />
-          )}
-          {m.how_to_url && (
-            <LinkRow
-              href={m.how_to_url}
-              icon={BookOpen}
-              label="How-to for this mission"
-              tone="text-tone-teal"
-            />
-          )}
+          {m.recording_url && <LinkRow href={m.recording_url} icon={PlayCircle} label={W.live.recording} />}
+          {m.how_to_url && <LinkRow href={m.how_to_url} icon={BookOpen} label={W.live.howTo} />}
         </section>
       )}
     </div>
+  )
+}
+
+/** The live class: one sentence for its state, Join while it is on or coming, and "Were you there?" when not counted. */
+export function LiveCard({ s, m, now }: { s: StStudentState; m: StStudentMission; now: number }) {
+  const a = m.attendance
+  const coming = m.state === 'next' || m.state === 'later'
+  const today = !!m.live_at && dayGap(m.live_at, now) === 0
+  // Still on by the clock: Join stays for someone already counted in it, who may have dropped off.
+  const on = joinableNow(m, now)
+  const about = W.toCoach.iWasThere(m.number, m.live_at)
+  return (
+    <section className={CARD}>
+      <h2 className={cn(EYEBROW, 'mb-2')}>{W.live.heading}</h2>
+      {m.state === 'live' ? (
+        <p className="flex items-center gap-2 text-[19px] font-bold tracking-tight">
+          <span className="size-2.5 shrink-0 animate-pulse rounded-full bg-tone-blue" aria-hidden /> {W.live.now}
+        </p>
+      ) : coming ? (
+        <>
+          <p className="text-[18px] font-semibold leading-snug">{m.live_at ? (isOver(m.live_at, now) ? whenWords(m.live_at, now) : W.live.when(m.live_at, now)) : W.live.noDateLong}</p>
+          {m.live_at && <p className="mt-0.5 text-[15px] text-muted-foreground">{W.live.length(minutesWords(m.duration_min))}</p>}
+        </>
+      ) : (
+        <>
+          <p className="flex items-start gap-2.5 text-[17px] font-semibold leading-snug">
+            {(m.state === 'done' || m.state === 'left') && <Check className="mt-0.5 size-5 shrink-0 text-tone-green" strokeWidth={3} aria-hidden />}
+            {m.state === 'pending' && <Clock3 className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden />}
+            <span className="min-w-0">
+              {m.state === 'done'
+                ? W.live.cameLong
+                : m.state === 'left'
+                  ? W.live.leftLong
+                  : m.state === 'pending'
+                    ? W.live.countingLong
+                    : m.state === 'before'
+                      ? W.live.beforeLong
+                      : W.live.notCountedLong}
+            </span>
+          </p>
+          {a && (m.state === 'done' || m.state === 'left') && (
+            <p className="mt-1.5 text-[14.5px] text-muted-foreground">{W.live.times(a.joined_at, a.left_at, minutesWords(a.minutes))}</p>
+          )}
+        </>
+      )}
+
+      {(m.state === 'live' || coming || on) && (
+        <>
+          {(m.state === 'live' || today || on) && (
+            <ZoomNameLine name={ownName(s.me)} className="mt-2.5 text-[14.5px] leading-snug" />
+          )}
+          {m.join_url ? (
+            <a href={m.join_url} target="_blank" rel="noreferrer" className={cn(m.state === 'live' || today || on ? PRIMARY : OUTLINE, 'mt-3')}>
+              <Video className="size-5" aria-hidden /> {W.next.join}
+            </a>
+          ) : (
+            m.live_at && <p className="mt-3 rounded-xl bg-muted px-3.5 py-3 text-[15px]">{W.next.noLink}</p>
+          )}
+        </>
+      )}
+
+      {/* Only with somewhere to send the answer: a batch with no help number or email gets no question it cannot answer. */}
+      {m.state === 'missed' && coachLink(s, about) && (
+        <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-muted px-3.5 py-2.5">
+          <p className="text-[15px] font-medium">{W.live.wereYouThere}</p>
+          <CoachButton s={s} about={about} label={W.live.tellCoach} />
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** "Live class 300 ✓ · Till the end 100 ✓ · Assignment 500 waiting". */
+function EarnedLine({ parts }: { parts: EarnedPart[] }) {
+  const E = W.points.earned
+  return (
+    <section className="flex items-start gap-3 rounded-2xl border border-border bg-card px-4 py-3 shadow-sm">
+      <Award className="mt-0.5 size-5 shrink-0 text-muted-foreground" aria-hidden />
+      <ul className="flex min-w-0 flex-1 flex-wrap gap-x-4 gap-y-1 text-[14.5px]">
+        {parts.map((p) => (
+          <li key={p.label} className="inline-flex items-center gap-1.5">
+            <span className={p.state === 'got' ? 'font-medium' : 'text-muted-foreground'}>{p.label}</span>
+            {p.points !== null && <span className={cn('font-semibold', p.state !== 'got' && 'text-muted-foreground')}>{num(p.points)}</span>}
+            {p.state === 'got' ? (
+              <Check className="size-4 text-tone-green" strokeWidth={3} aria-label="✓" />
+            ) : (
+              <span className="text-muted-foreground">{p.state === 'waiting' ? E.waiting : p.state === 'toEarn' ? E.toEarn : p.note}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
 function BackLink() {
   return (
-    <Link
-      to="/success/app/missions"
-      className="-ml-1 inline-flex h-[44px] items-center gap-0.5 text-[16px] text-muted-foreground"
-    >
-      <ChevronLeft className="size-5" aria-hidden /> Missions
+    <Link to="/success/app/missions" className="-ml-1 inline-flex h-[44px] items-center gap-0.5 pr-3 text-[16px] font-medium text-muted-foreground">
+      <ChevronLeft className="size-5" aria-hidden /> {W.missions.back}
     </Link>
   )
 }
 
-function LinkRow({
-  href,
-  icon: Icon,
-  label,
-  tone,
-}: {
-  href: string
-  icon: typeof PlayCircle
-  label: string
-  tone: string
-}) {
+function LinkRow({ href, icon: Icon, label }: { href: string; icon: LucideIcon; label: string }) {
   let host = ''
   try {
     host = new URL(href).hostname.replace(/^www\./, '')
@@ -271,79 +248,36 @@ function LinkRow({
     host = ''
   }
   return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer"
-      className="flex min-h-[60px] items-center gap-3 rounded-2xl border border-border bg-card px-4 shadow-sm"
-    >
-      <Icon className={cn('size-6 shrink-0', tone)} aria-hidden />
+    <a href={href} target="_blank" rel="noreferrer" className="flex min-h-[60px] items-center gap-3 rounded-2xl border border-border bg-card px-4 shadow-sm">
+      <Icon className="size-6 shrink-0 text-tone-blue" aria-hidden />
       <span className="min-w-0 flex-1">
         <span className="block text-[16px] font-medium">{label}</span>
         {host && <span className="block truncate text-[13px] text-muted-foreground">{host}</span>}
       </span>
-      <ChevronRight className="size-4 text-muted-foreground" aria-hidden />
+      <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
     </a>
-  )
-}
-
-const WORK_CHIP: Record<string, string> = {
-  todo: 'bg-tone-amber-soft text-tone-amber',
-  late: 'bg-tone-rose-soft text-tone-rose',
-  sent: 'bg-tone-violet-soft text-tone-violet',
-  passed: 'bg-tone-green-soft text-tone-green',
-  later: 'bg-muted text-muted-foreground',
-}
-
-function workState(a: StStudentAssignment): { key: keyof typeof WORK_CHIP; word: string } {
-  const sub = a.submission
-  if (sub?.status === 'passed') return { key: 'passed', word: 'Passed' }
-  if (sub && sub.status !== 'needs_redo')
-    return { key: 'sent', word: sub.status === 'needs_review' ? 'With mentor' : 'Checking' }
-  if (!a.open) return { key: 'later', word: 'After the live' }
-  if (a.due_at && new Date(a.due_at).getTime() < Date.now())
-    return { key: 'late', word: sub ? 'Redo · late' : 'Late' }
-  return { key: 'todo', word: sub ? 'Redo' : dueWords(a.due_at) }
-}
-
-function WorkChip({ a }: { a: StStudentAssignment }) {
-  const w = workState(a)
-  return (
-    <span
-      className={cn('shrink-0 rounded-full px-2.5 py-1 text-[12px] font-medium', WORK_CHIP[w.key])}
-    >
-      {w.word}
-    </span>
-  )
-}
-
-/** "Assignment: Due in 2 days" under a mission in the list. */
-function WorkLine({ a }: { a: StStudentAssignment }) {
-  const w = workState(a)
-  return (
-    <span className={cn('mt-0.5 block text-[13px] font-medium', WORK_CHIP[w.key]!.split(' ')[1])}>
-      Assignment · {w.word}
-    </span>
   )
 }
 
 /** A monthly assignment's own page (a weekly one lives on its mission). */
 export function StudentWork({ s, id }: { s: StStudentState; id: string }) {
+  const now = useNow()
   const a = s.assignments.find((x) => x.id === id)
   return (
     <div className="space-y-4">
       <BackLink />
       {!a ? (
-        <p className="text-base">This assignment is not in your batch.</p>
+        <p className="text-[16px]">{W.work.notHere}</p>
       ) : (
         <>
-          <h1 className="text-[26px] font-bold leading-tight tracking-tight">{a.title}</h1>
-          <AssignmentCard a={a} />
-          {a.submission && a.submission.status !== 'submitted' && (
-            <AiCheckCard sub={a.submission} criteria={a.criteria} />
-          )}
+          <div>
+            <p className="text-[14px] font-medium text-muted-foreground">{a.due_at ? `${W.missions.monthly} · ${monthName(a.due_at)}` : W.missions.monthly}</p>
+            <h1 className="mt-0.5 break-words text-[26px] font-bold leading-tight tracking-tight">{a.title}</h1>
+          </div>
+          <AssignmentCard a={a} s={s} now={now} />
         </>
       )}
     </div>
   )
 }
+

@@ -1,3 +1,5 @@
+import { isPlaceholderName } from '@ipc/domain'
+
 /**
  * India times for the Success Tracker: a live is "Sat 19 Dec, 11 am"
  * wherever the phone thinks it is.
@@ -8,7 +10,7 @@ const IST = (o: Intl.DateTimeFormatOptions) =>
 const lower = (s: string) => s.replace(/\s?([ap])\.?m\.?/i, ' $1m').toLowerCase()
 
 /** "11 am", "11:02 am". */
-export function istTime(iso: string | null | undefined): string {
+export function istTime(iso: string | number | null | undefined): string {
   if (!iso) return ''
   const d = new Date(iso)
   const s = IST({ hour: 'numeric', minute: '2-digit', hour12: true }).format(d)
@@ -16,8 +18,16 @@ export function istTime(iso: string | null | undefined): string {
 }
 
 /** "5 Dec". */
-export const istDay = (iso: string | null | undefined): string =>
+export const istDay = (iso: string | number | null | undefined): string =>
   iso ? IST({ day: 'numeric', month: 'short' }).format(new Date(iso)) : ''
+
+/** "Sun 20 Dec": the day with its weekday, no time. */
+export const istDayLong = (iso: string | number | null | undefined): string =>
+  iso ? `${IST({ weekday: 'short' }).format(new Date(iso))} ${istDay(iso)}` : ''
+
+/** "Thu": just the weekday. */
+export const istWeekday = (iso: string | number | null | undefined): string =>
+  iso ? IST({ weekday: 'short' }).format(new Date(iso)) : ''
 
 /** "Sat 19 Dec, 11 am". */
 export function istWhen(iso: string | null | undefined): string {
@@ -58,9 +68,37 @@ export function ago(iso: string | null | undefined, now = Date.now()): string {
 }
 
 /** Whole India days from now to an instant's day (negative = past). */
-function istDayGap(iso: string, now: number): number {
+export function istDayGap(iso: string | number, now: number): number {
   const day = (t: number) => Math.floor((t + 330 * 60_000) / 86_400_000)
   return day(new Date(iso).getTime()) - day(now)
+}
+
+/** "1 student", "3 students"; `many` for a plural that is not just an s ("person", "people"). */
+export const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`
+
+/** "8", "8 and 9", "7, 8 and 9". */
+export function listWords(items: ReadonlyArray<string | number>): string {
+  const a = items.map(String)
+  if (a.length <= 1) return a[0] ?? ''
+  return `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`
+}
+
+/** A live class still to come: "Today at 8 pm", "Tomorrow at 8 pm", "In 3 days" -- by the India calendar. */
+export function comingWords(iso: string, now = Date.now()): string {
+  const d = istDayGap(iso, now)
+  if (d <= 0) return `Today at ${istTime(iso)}`
+  if (d === 1) return `Tomorrow at ${istTime(iso)}`
+  return `In ${d} days`
+}
+
+/**
+ * A deadline inside a sentence: "due Thu 24 Dec" before it, "was due Thu 24
+ * Dec" after; '' without one. Never "closed": a late send is still taken
+ * (for half the points) and still counts for graduating.
+ */
+export function dueShort(dueAt: string | null | undefined, now = Date.now()): string {
+  if (!dueAt) return ''
+  return `${new Date(dueAt).getTime() > now ? 'due' : 'was due'} ${istDayLong(dueAt)}`
 }
 
 /** "Due today", "Due tomorrow", "Due in 2 days", "1 day late" -- by the India calendar. */
@@ -89,3 +127,18 @@ export function sentWords(sentAt: string, dueAt: string | null | undefined): str
   if (gap <= 0) return `${head} · on the deadline day`
   return `${head} · ${gap} day${gap === 1 ? '' : 's'} before the deadline`
 }
+
+/** A student's first name, or '' for one the list gave no name: "Student 0006" is a stand-in, not what anyone is called. */
+export function firstName(name: string): string {
+  const whole = name.trim()
+  return isPlaceholderName(whole) ? '' : (whole.split(/\s+/)[0] ?? '')
+}
+
+/** How a message to a student opens: "Hi Priya," -- and plain "Hi," when their name is not known yet. */
+export const hi = (name: string): string => {
+  const first = firstName(name)
+  return first ? `Hi ${first},` : 'Hi,'
+}
+
+/** How the admin's own screens call a student in a sentence: the first name, or the whole stand-in ("Student 0006"). */
+export const callName = (name: string): string => firstName(name) || name.trim()

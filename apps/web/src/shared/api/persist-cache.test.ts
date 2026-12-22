@@ -31,6 +31,13 @@ describe('pages kept on the device', () => {
     expect(usable({ ...stored, buster: 'v1' }, now, CACHE_FORMAT)).toBe(false)
   })
 
+  it('does not put back a copy kept before the Success Tracker’s answers grew', () => {
+    // 'v2' is what the build before 0344 wrote: its tracker answers have no `graduation`, no `parts`.
+    const now = Date.parse('2026-12-22T10:00:00Z')
+    const kept = { buster: 'v2', savedAt: now - 60_000, state: { queries: [], mutations: [] } }
+    expect(usable(kept, now, CACHE_FORMAT)).toBe(false)
+  })
+
   it('blames a crash on the restored copy only in the first seconds', () => {
     const at = Date.parse('2026-11-21T10:00:00Z')
     expect(crashAfterRestore(at + 2_000, at)).toBe(true)

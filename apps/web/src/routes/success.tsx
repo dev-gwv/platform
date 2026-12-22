@@ -1,171 +1,192 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { ChevronRight, Loader2 } from 'lucide-react'
 import { ApiError } from '@/shared/api/client'
-import { Button } from '@/shared/ui/button'
-import { lastAppTitle, setStudentToken, studentSignIn, studentToken } from '@/features/success/api'
+import { useUrlParam } from '@/shared/hooks/use-url-param'
+import { Skeleton } from '@/shared/ui/skeleton'
+import {
+  currentToken,
+  joinCode,
+  keepSignIn,
+  lastAppTitle,
+  linkBatch,
+  rememberJoinCode,
+  setSignedInWith,
+  setStudentToken,
+  signedInWith,
+  signInWithCode,
+  studentKeys,
+  studentSignIn,
+  useJoinInfo,
+  useStudentState,
+} from '@/features/success/student-api'
+import { SignInSteps } from '@/features/success/student/SignInSteps'
 import { TrackerTitle, useStudentManifest } from '@/features/success/student/StudentShell'
-
-type Batch = { batch_id: string; batch_name: string; program_name: string }
+import { joinCodeOf, offersAnotherBatch, openedLink, safeNext, SIGN_IN_START, signInScreen } from '@/features/success/student/sign-in'
+import { W } from '@/features/success/student/words'
 
 /**
  * The student's sign-in (0324): their mobile number and nothing else (the
- * owner's choice; docs/decisions/success-tracker.md). A number in two running
- * batches picks one. Open sign-in (0327): a number no batch knows picks an
- * open batch when there are several, types their name, and joins.
+ * owner's choice; docs/decisions/success-tracker.md). A join link
+ * (`/success?j=<code>`, 0344) names its batch on the first screen; a new
+ * number types a name and joins, and a student whose batch has no name for
+ * them is asked for it once. The link's code is kept on the phone only
+ * once a sign-in made with it has worked, and is forgotten on sign-out: a
+ * link that was merely opened must not turn the plain address into "you are
+ * joining" another batch. A link that is no batch's any more (archived,
+ * replaced, cut short) says so and takes no number: it is never the plain
+ * address by another name. After sign-in the student goes where their link
+ * was heading (`?next=`).
  */
 export function SuccessSignInPage() {
   useStudentManifest()
   const navigate = useNavigate()
   const qc = useQueryClient()
-  const [phone, setPhone] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [batches, setBatches] = useState<Batch[] | null>(null)
-  const [joining, setJoining] = useState<Batch | null>(null)
-  const [name, setName] = useState('')
+  const [jParam, setJ] = useUrlParam('j')
+  const [nextParam] = useUrlParam('next')
+  const linkCode = joinCodeOf(jParam)
+  // Where the link was heading, as this page first read it: once the router has moved on, the address no longer says.
+  const [next] = useState(() => safeNext(nextParam) ?? '/success/app')
+  const left = useRef(false)
+  const enter = useCallback(() => {
+    if (left.current) return
+    left.current = true
+    void navigate({ to: next, replace: true } as never)
+  }, [navigate, next])
+  const [remembered, setRemembered] = useState(() => joinCodeOf(joinCode()))
+  const asked = linkCode ?? remembered
+  const info = useJoinInfo(asked)
+  const noBatch = info.error instanceof ApiError && info.error.status === 404
+  // The link that was opened is nobody's: the screen says so, and no number is taken under it.
+  const deadLink = openedLink(jParam, !!linkCode && noBatch) === 'dead'
+  // A code no batch has counts as no code (the one this phone remembers; a dead link sends nothing at all).
+  const code = noBatch ? null : asked
 
+  const [form, tell] = useReducer(signInScreen, SIGN_IN_START)
+  const [busy, setBusy] = useState<string | null>(null)
+  // They came by a link that no longer works and pressed "Already a student? Sign in": at the plain address
+  // their number signs them in, and is never offered a batch to join. A good link opened later is itself again.
+  const [cameByOldLink, setCameByOldLink] = useState(false)
+  const fromOldLink = cameByOldLink && !linkCode
+
+  // The code this phone remembers is no batch's any more: forgotten. (An old link that was only opened was never kept.)
+  const staleCode = noBatch && asked === remembered
   useEffect(() => {
-    if (studentToken()) void navigate({ to: '/success/app', replace: true })
-  }, [navigate])
+    if (!staleCode) return
+    rememberJoinCode(null)
+    setRemembered(null)
+  }, [staleCode])
 
-  const digits = phone.replace(/\D/g, '').slice(-10)
-  const ready = /^[6-9]\d{9}$/.test(digits)
-  const cleanName = name.replace(/\s+/g, ' ').trim()
-  const nameReady = cleanName.length >= 2 && cleanName.length <= 60
-
-  function restart() {
-    setBatches(null)
-    setJoining(null)
-    setName('')
-    setError(null)
-  }
+  // Already signed in. The same link again (or no link) goes straight in; a link to another batch asks for the number.
+  const token = currentToken()
+  const sameLink = !linkCode || linkCode === signedInWith()
+  const me = useStudentState()
+  const tokenDead = me.error instanceof ApiError && me.error.status === 401
+  // Signed in before join links existed: the link of their own batch is recognised by its names.
+  const sameBatch = !!me.data && !!info.data && me.data.batch_name === info.data.batch_name && me.data.program_name === info.data.program_name
+  const goIn = !!token && !tokenDead && (sameLink || sameBatch)
+  const checking = !!token && !tokenDead && !sameLink && !sameBatch && (me.isPending || info.isPending)
+  useEffect(() => {
+    if (tokenDead) setStudentToken(null)
+  }, [tokenDead])
+  useEffect(() => {
+    if (!goIn) return
+    // Their own batch's link: from now on this phone's sign-in counts as made with it.
+    if (linkCode && sameBatch) {
+      setSignedInWith(linkCode)
+      rememberJoinCode(linkCode)
+    }
+    enter()
+  }, [goIn, linkCode, sameBatch, enter])
 
   async function go(batchId?: string, withName?: string) {
-    setBusy(true)
-    setError(null)
+    setBusy(batchId ?? 'go')
+    tell({ type: 'sending' })
+    // The batch the sentences name: the link's, or the one this phone remembers.
+    let batch = info.data
     try {
-      const r = await studentSignIn(digits, batchId, withName)
+      if (linkCode) {
+        // Under a link, the number goes out only once the link's batch has been read (see `linkBatch`).
+        const link = await linkBatch(info.data, () => info.refetch({ cancelRefetch: false }))
+        // Nobody's link: the screen says so by now, and nothing is sent.
+        if ('dead' in link) return
+        if ('failed' in link) {
+          tell({ type: 'failed', message: link.failed })
+          return
+        }
+        batch = link.batch
+      }
+      let used = code
+      const r = await signInWithCode(
+        (join) => studentSignIn({ phone: form.digits, batchId, name: withName, join }),
+        code,
+        // A code answered "nobody" is forgotten: the next try goes without it.
+        () => {
+          used = null
+          rememberJoinCode(null)
+          setRemembered(null)
+        },
+        // A link opened just now is about its batch alone: never a second try somewhere else.
+        !!linkCode,
+      )
       if (r.status === 'pick') {
-        setBatches(r.batches)
+        tell({ type: 'which', batches: r.batches })
+        return
+      }
+      if (offersAnotherBatch(r, fromOldLink)) {
+        // Nobody's number, and they did not come to join this batch: said plainly, with nothing to join.
+        tell({ type: 'failed', message: W.signIn.unknownOldLink })
         return
       }
       if (r.status === 'name') {
-        setBatches(null)
-        setJoining(r)
+        tell({ type: 'who', batch: { batch_id: r.batch_id, batch_name: r.batch_name, program_name: r.program_name }, known: r.known })
         return
       }
-      setStudentToken(r.token)
-      qc.removeQueries({ queryKey: ['session', 'success-student'] })
-      void navigate({ to: '/success/app', replace: true })
+      keepSignIn(r.token, used)
+      qc.removeQueries({ queryKey: studentKeys.all })
+      enter()
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'Something went wrong. Try again.')
+      const unknown = e instanceof ApiError && e.status === 404
+      // Not in this link's batch: if the plain address meant this batch, it no longer does.
+      if (unknown && linkCode && linkCode === remembered) {
+        rememberJoinCode(null)
+        setRemembered(null)
+      }
+      const nobody = batch ? W.signIn.notInBatch(batch.batch_name) : fromOldLink ? W.signIn.unknownOldLink : W.signIn.unknown
+      tell({ type: 'failed', message: unknown ? nobody : e instanceof ApiError ? e.message : W.common.wrong })
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
-  }
-
-  function submit(e: FormEvent) {
-    e.preventDefault()
-    if (ready && !busy) void go()
   }
 
   return (
     <div className="min-h-dvh bg-background">
       <div className="mx-auto flex min-h-dvh w-full max-w-[440px] flex-col px-5 pb-10 pt-12">
-        <TrackerTitle title={lastAppTitle()} className="text-[24px]" />
-        <h1 className="mt-10 text-[28px] font-bold leading-tight tracking-tight">Sign in with your phone</h1>
-        <p className="mt-1 text-[16px] text-muted-foreground">Your 10-digit mobile number.</p>
+        <TrackerTitle title={info.data?.app_title ?? lastAppTitle()} className="text-[24px]" />
 
-        {joining ? (
-          <form
-            className="mt-8 space-y-4"
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (nameReady && !busy) void go(joining.batch_id, cleanName)
-            }}
-          >
-            <p className="text-[15px] text-muted-foreground">
-              Joining <span className="font-semibold text-foreground">{joining.batch_name}</span> · {joining.program_name}
-            </p>
-            <label htmlFor="st-name" className="block text-[16px] font-semibold">
-              Your name
-            </label>
-            <input
-              id="st-name"
-              autoComplete="name"
-              autoFocus
-              placeholder="First and last name"
-              value={name}
-              maxLength={60}
-              onChange={(e) => setName(e.target.value)}
-              className={`h-[64px] w-full rounded-2xl border-2 bg-card px-4 text-[20px] font-semibold shadow-sm outline-none placeholder:font-normal placeholder:text-muted-foreground/60 ${
-                nameReady ? 'border-tone-green/50 focus:border-tone-green' : 'border-dashed border-tone-amber focus:border-tone-amber'
-              }`}
-            />
-            {error && (
-              <p role="alert" className="rounded-xl bg-tone-rose-soft px-4 py-3 text-[15px] text-tone-rose">
-                {error}
-              </p>
-            )}
-            <Button type="submit" disabled={!nameReady || busy} className="h-[56px] w-full bg-tone-blue text-[17px] font-semibold text-white hover:bg-tone-blue/90">
-              {busy && <Loader2 className="animate-spin" aria-hidden />} Join
-            </Button>
-            <button type="button" className="h-[44px] text-[15px] text-muted-foreground underline" onClick={restart}>
-              Use another number
-            </button>
-          </form>
-        ) : batches ? (
-          <div className="mt-8 space-y-3">
-            <p className="text-[16px] font-semibold">Which batch?</p>
-            {batches.map((b) => (
-              <button
-                key={b.batch_id}
-                type="button"
-                disabled={busy}
-                onClick={() => void go(b.batch_id)}
-                className="flex min-h-[64px] w-full items-center gap-3 rounded-2xl border border-border bg-card px-4 text-left shadow-sm"
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[17px] font-semibold">{b.batch_name}</span>
-                  <span className="block text-[14px] text-muted-foreground">{b.program_name}</span>
-                </span>
-                <ChevronRight className="size-5 text-muted-foreground" aria-hidden />
-              </button>
-            ))}
-            <button type="button" className="h-[44px] text-[15px] text-muted-foreground underline" onClick={restart}>
-              Use another number
-            </button>
+        {checking || goIn ? (
+          <div className="mt-10 space-y-4" role="status" aria-label={W.common.loading}>
+            <Skeleton className="h-9 w-56" />
+            <Skeleton className="h-[64px] w-full rounded-2xl" />
+            <Skeleton className="h-[56px] w-full rounded-xl" />
           </div>
         ) : (
-          <form onSubmit={submit} className="mt-8 space-y-4">
-            <label htmlFor="st-phone" className="sr-only">
-              Mobile number
-            </label>
-            <div className="flex h-[64px] items-center rounded-2xl border-2 border-tone-blue/40 bg-card shadow-sm focus-within:border-tone-blue">
-              <span className="pl-4 pr-2 text-[22px] font-semibold text-muted-foreground">+91</span>
-              <input
-                id="st-phone"
-                inputMode="numeric"
-                autoComplete="tel-national"
-                autoFocus
-                placeholder="98765 43210"
-                value={phone}
-                maxLength={14}
-                onChange={(e) => setPhone(e.target.value.replace(/[^\d\s]/g, ''))}
-                className="h-full min-w-0 flex-1 rounded-r-2xl bg-transparent pr-4 text-[22px] font-semibold tracking-wide outline-none placeholder:font-normal placeholder:text-muted-foreground/60"
-              />
-            </div>
-            {error && (
-              <p role="alert" className="rounded-xl bg-tone-rose-soft px-4 py-3 text-[15px] text-tone-rose">
-                {error}
-              </p>
-            )}
-            <Button type="submit" disabled={!ready || busy} className="h-[56px] w-full bg-tone-blue text-[17px] font-semibold text-white hover:bg-tone-blue/90">
-              {busy && <Loader2 className="animate-spin" aria-hidden />} Continue
-            </Button>
-          </form>
+          <SignInSteps
+            form={form}
+            busy={busy}
+            batch={info.data ?? null}
+            oldLink={deadLink}
+            onNumber={(raw) => tell({ type: 'number', raw })}
+            onName={(raw) => tell({ type: 'name', raw })}
+            onGo={(batchId, name) => void go(batchId, name)}
+            onAnother={() => tell({ type: 'another' })}
+            onPlain={() => {
+              // The plain address, with nothing of the link left: not its code, and not a number typed under it.
+              tell({ type: 'another' })
+              setCameByOldLink(true)
+              setJ('')
+            }}
+          />
         )}
       </div>
     </div>

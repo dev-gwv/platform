@@ -396,8 +396,22 @@ export const cronRouter = new Hono<AppEnv>()
     const provided = c.req.header('x-cron-secret') ?? ''
     const expected = c.env.CRON_SECRET ?? ''
     if (!expected || !timingSafeEqual(provided, expected)) fail(401, 'Unauthorized.')
-    const result = await attempt(c, 'cron.success', () => runSuccessSync(c.env))
-    if (!result) throw new Error('cron.success failed')
+    // Its own check-in (0344): attendance, certificates and the file clean-up all hang on this tick, and
+    // before this a tick that stopped coming was noticed by nobody. A dry poke (?dry=1) does not count.
+    const dryRun = c.req.query('dry') === '1'
+    const work = async () => {
+      const result = await attempt(c, 'cron.success', () => runSuccessSync(c.env))
+      if (!result) throw new Error('cron.success failed')
+      return result
+    }
+    const result = dryRun
+      ? await work()
+      : await Sentry.withMonitor('success-tracker-cron', work, {
+          schedule: { type: 'interval', value: 1, unit: 'hour' },
+          checkinMargin: 20,
+          maxRuntime: 15,
+          timezone: 'Etc/UTC',
+        })
     log.info({ path: c.req.path, ...result }, 'cron success ran')
     return c.json({ ok: true, ...result })
   })

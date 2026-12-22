@@ -24,14 +24,34 @@ export function defaultDueAt(liveAt: string | null, deadlineDays: number): strin
   ).toISOString()
 }
 
-/** When an assignment is due: its own date, else the default from its mission's live. */
+/**
+ * When an assignment is due: its own date, else the default from its
+ * mission's live. Nothing is ever born overdue: an assignment made after
+ * that default had passed (a course that starts at mission 8, one added to
+ * an old mission) is due the same number of days after it was made. For one
+ * student (`joinedAt`) it is never earlier than the day they joined plus the
+ * same number of days -- also for someone who joined between the live and
+ * its deadline, who would otherwise get only what was left of everyone
+ * else's days.
+ */
 export function assignmentDueAt(
-  a: { due_at: string | null; kind: 'weekly' | 'monthly' },
+  a: { due_at: string | null; kind: 'weekly' | 'monthly'; created_at?: string | null },
   missionLiveAt: string | null,
   deadlineDays: number,
+  joinedAt: string | null = null,
 ): string | null {
   if (a.due_at) return a.due_at
-  return a.kind === 'weekly' ? defaultDueAt(missionLiveAt, deadlineDays) : null
+  if (a.kind !== 'weekly') return null
+  const byLive = defaultDueAt(missionLiveAt, deadlineDays)
+  if (!byLive) return byLive
+  let due = byLive
+  // Made late: only once the live's own deadline has passed (made a day before it, the deadline stands).
+  const made = a.created_at ? new Date(a.created_at).getTime() : NaN
+  if (Number.isFinite(made) && made > new Date(due).getTime()) due = defaultDueAt(a.created_at ?? null, deadlineDays) ?? due
+  // Joined late: whichever is later, so every student has the batch's full days.
+  const byJoin = defaultDueAt(joinedAt, deadlineDays)
+  if (byJoin && new Date(byJoin).getTime() > new Date(due).getTime()) due = byJoin
+  return due
 }
 
 /** Sent by the deadline (to the minute). No deadline yet = on time. */

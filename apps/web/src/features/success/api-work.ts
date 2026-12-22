@@ -1,154 +1,114 @@
-import { useEffect, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { stAssignment, stQueueItem, z } from '@ipc/contracts'
-import { ApiError, callApi, fetchFileBlob } from '@/shared/api/client'
-import { config } from '@/shared/config'
-import { adminKeys, currentToken, studentKeys } from './api'
+import { queryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
+import { stAssignment, stQueueItem, stQueuePage, z } from '@ipc/contracts'
+import type { StQueueItem } from '@ipc/contracts'
+import { callApi } from '@/shared/api/client'
+import { adminKeys, asRead } from './api'
 
 /**
- * Assignments and the AI check (0326): the student's send (photos, a link, a
- * note, with upload progress) and their own photos; the studio's assignments
- * and its "To check" queue.
+ * Assignments and the AI check (0326), studio side: the assignments and the
+ * "To check" queue. The student's send is in `student-api.ts`; a private
+ * photo's address is `photo.ts`.
  */
-
-// ── Student ────────────────────────────────────────────────────────────
-
-export interface SendInput {
-  assignmentId: string
-  photos: File[]
-  links: string[]
-  note: string
-}
-
-/** Send an assignment. XHR, not fetch, so the big button can show how far the upload has got. */
-export function sendAssignment(
-  v: SendInput,
-  onProgress: (pct: number) => void,
-): Promise<{ status: 'ai_checking' | 'needs_review' }> {
-  return new Promise((resolve, reject) => {
-    const form = new FormData()
-    for (const p of v.photos) form.append('photos', p, p.name)
-    for (const l of v.links) form.append('links', l)
-    if (v.note.trim()) form.append('note', v.note.trim())
-    const xhr = new XMLHttpRequest()
-    xhr.open('POST', `${config.apiBaseUrl}/public/success/assignments/${v.assignmentId}/submit`)
-    const token = currentToken()
-    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`)
-    xhr.timeout = 180_000
-    xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100))
-    }
-    xhr.onload = () => {
-      let json: unknown = {}
-      try {
-        json = JSON.parse(xhr.responseText)
-      } catch {
-        json = {}
-      }
-      if (xhr.status >= 200 && xhr.status < 300) {
-        const status =
-          (json as { status?: string }).status === 'needs_review' ? 'needs_review' : 'ai_checking'
-        resolve({ status })
-        return
-      }
-      const msg =
-        typeof json === 'object' && json && 'error' in json
-          ? String((json as { error: unknown }).error)
-          : 'We could not send it. Please try again.'
-      reject(new ApiError(xhr.status, msg))
-    }
-    xhr.onerror = () =>
-      reject(new ApiError(0, 'Could not reach the server. Check your internet and try again.'))
-    xhr.ontimeout = () =>
-      reject(
-        new ApiError(
-          0,
-          'The upload took too long. Try fewer or smaller photos, or a better connection.',
-        ),
-      )
-    xhr.send(form)
-  })
-}
-
-export function useSendAssignment() {
-  const qc = useQueryClient()
-  const [progress, setProgress] = useState(0)
-  const m = useMutation({
-    mutationFn: (v: SendInput) => {
-      setProgress(0)
-      return sendAssignment(v, setProgress)
-    },
-    onSuccess: () => qc.invalidateQueries({ queryKey: studentKeys.me }),
-  })
-  return { ...m, progress }
-}
-
-/**
- * A private photo as an object URL: fetched with the student's own token
- * (student) or the studio session (admin), because an <img src> carries
- * neither.
- */
-export function usePhotoUrl(
-  fileId: string,
-  who: 'student' | 'studio',
-): { url: string | null; failed: boolean } {
-  const [state, setState] = useState<{ url: string | null; failed: boolean }>({
-    url: null,
-    failed: false,
-  })
-  useEffect(() => {
-    const ctl = new AbortController()
-    let made: string | null = null
-    const load =
-      who === 'studio'
-        ? fetchFileBlob(`/success/files/${fileId}`, ctl.signal)
-        : fetch(`${config.apiBaseUrl}/public/success/files/${fileId}`, {
-            headers: { Authorization: `Bearer ${currentToken() ?? ''}` },
-            signal: ctl.signal,
-          }).then((r) => {
-            if (!r.ok) throw new Error(String(r.status))
-            return r.blob()
-          })
-    load
-      .then((b) => {
-        made = URL.createObjectURL(b)
-        setState({ url: made, failed: false })
-      })
-      .catch(() => {
-        if (!ctl.signal.aborted) setState({ url: null, failed: true })
-      })
-    return () => {
-      ctl.abort()
-      if (made) URL.revokeObjectURL(made)
-    }
-  }, [fileId, who])
-  return state
-}
 
 // ── Studio ─────────────────────────────────────────────────────────────
 
+export type QueueWhich = 'to_check' | 'all'
+/** '' = every mission, a mission's number, or 'monthly'. */
+export type QueueMission = string
+
 export const workKeys = {
   assignments: (batchId: string) => ['success-admin', 'assignments', batchId] as const,
-  queue: (batchId: string, which: 'to_check' | 'all') =>
-    ['success-admin', 'queue', batchId, which] as const,
+  queue: (batchId: string, which: QueueWhich, mission: QueueMission = '') =>
+    ['success-admin', 'queue', batchId, which, mission] as const,
+  sends: (batchId: string, mission: QueueMission) => ['success-admin', 'sends', batchId, mission] as const,
 }
 
-export const useAssignments = (batchId: string) =>
-  useQuery({
+const assignmentList = stAssignment.array()
+const sendList = stQueueItem.array()
+// A kept answer is read through its contract again (`asRead`): one function a list, made once.
+const readAssignments = asRead(assignmentList)
+const readSends = asRead(sendList)
+
+export const assignmentsQuery = (batchId: string) =>
+  queryOptions({
     queryKey: workKeys.assignments(batchId),
-    queryFn: () =>
-      callApi(`/success/batches/${batchId}/assignments`, { responseSchema: stAssignment.array() }),
+    queryFn: () => callApi(`/success/batches/${batchId}/assignments`, { responseSchema: assignmentList }),
+    select: readAssignments,
+  })
+export const useAssignments = (batchId: string) => useQuery(assignmentsQuery(batchId))
+
+export const QUEUE_PAGE = 30
+
+/** A page of the queue; a server from before 0344 answers the whole list, which reads as one last page. */
+const queuePage = z.union([stQueuePage, stQueueItem.array().transform((items) => ({ items, more: false }))])
+export type QueuePage = z.infer<typeof queuePage>
+
+export function queuePath(batchId: string, which: QueueWhich, mission: QueueMission, limit: number, before: string | null): string {
+  const q = new URLSearchParams({ which, limit: String(limit) })
+  if (mission) q.set('mission', mission)
+  if (before) q.set('before', before)
+  return `/success/batches/${batchId}/submissions?${q.toString()}`
+}
+
+/** The cursor of the next page: the oldest send on this one; null when there are no older ones. */
+export const olderThan = (page: QueuePage): string | null =>
+  page.more && page.items.length
+    ? page.items.reduce((min, x) => (x.submitted_at < min ? x.submitted_at : min), page.items[0]!.submitted_at)
+    : null
+
+/** The kept pages, each read through its contract again. */
+const readPage = asRead(queuePage)
+const readQueue = (kept: InfiniteData<QueuePage, string | null>): InfiniteData<QueuePage, string | null> => ({ ...kept, pages: kept.pages.map(readPage) })
+
+/** The queue, thirty at a time (0344): `fetchNextPage` is "Show more". */
+export const useQueue = (batchId: string, which: QueueWhich, mission: QueueMission = '') =>
+  useInfiniteQuery({
+    queryKey: workKeys.queue(batchId, which, mission),
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) =>
+      callApi(queuePath(batchId, which, mission, QUEUE_PAGE, pageParam), { responseSchema: queuePage }),
+    getNextPageParam: (last) => olderThan(last),
+    select: readQueue,
+    // A send the AI is still checking settles by itself.
+    refetchInterval: (q) =>
+      q.state.data?.pages.some((p) => p.items.some((x) => x.status === 'ai_checking')) ? 5000 : false,
   })
 
-export const useQueue = (batchId: string, which: 'to_check' | 'all') =>
+/** The pages as one list, a send shown once even when two pages both carry it. */
+export function queueItems(data: InfiniteData<QueuePage> | undefined): StQueueItem[] {
+  const seen = new Set<string>()
+  const out: StQueueItem[] = []
+  for (const p of data?.pages ?? []) {
+    for (const x of p.items) {
+      if (seen.has(x.id)) continue
+      seen.add(x.id)
+      out.push(x)
+    }
+  }
+  return out
+}
+
+/**
+ * Every send on one mission's assignment (or on the monthly ones), for "Who
+ * has not": read page after page until there are no older ones.
+ */
+export const useSendsOf = (batchId: string, mission: QueueMission | null) =>
   useQuery({
-    queryKey: workKeys.queue(batchId, which),
-    queryFn: () =>
-      callApi(`/success/batches/${batchId}/submissions?which=${which}`, {
-        responseSchema: stQueueItem.array(),
-      }),
-    // A send the AI is still checking settles by itself.
-    refetchInterval: (q) => (q.state.data?.some((x) => x.status === 'ai_checking') ? 5000 : false),
+    queryKey: workKeys.sends(batchId, mission ?? ''),
+    enabled: mission !== null && mission !== '',
+    queryFn: async () => {
+      const all = new Map<string, StQueueItem>()
+      let before: string | null = null
+      for (let i = 0; i < 40; i++) {
+        const page: QueuePage = await callApi(queuePath(batchId, 'all', mission!, 100, before), { responseSchema: queuePage })
+        for (const x of page.items) all.set(x.id, x)
+        const next = olderThan(page)
+        if (!next || next === before) break
+        before = next
+      }
+      return [...all.values()]
+    },
+    select: readSends,
   })
 
 const ok = z.object({ ok: z.boolean() })
@@ -183,14 +143,23 @@ export const useDeleteAssignment = () =>
     callApi(`/success/assignments/${id}`, { method: 'DELETE', responseSchema: ok }),
   )
 
+/** What a decision sends: a note only with a redo, a score only when the mentor picked one. */
+export function reviewBody(v: { decision: 'pass' | 'redo'; note: string; score: number | null; submitted_at?: string | undefined }) {
+  return {
+    decision: v.decision,
+    // A note is the redo's; one typed and then cancelled is never sent with a pass.
+    note: v.decision === 'redo' ? v.note.trim() || null : null,
+    // Left out on a pass with no pick: the AI's score stays.
+    ...(v.decision === 'pass' && v.score !== null ? { score: v.score } : {}),
+    // The version on the mentor's screen: the server refuses when a newer one has come.
+    ...(v.submitted_at ? { submitted_at: v.submitted_at } : {}),
+  }
+}
+
 export const useReview = () =>
   useAdminWrite(
-    (v: { id: string; decision: 'pass' | 'redo'; note: string; score: number | null }) =>
-      callApi(`/success/submissions/${v.id}/review`, {
-        method: 'POST',
-        body: { decision: v.decision, note: v.note.trim() || null, score: v.score },
-        responseSchema: ok,
-      }),
+    (v: { id: string; decision: 'pass' | 'redo'; note: string; score: number | null; submitted_at?: string | undefined }) =>
+      callApi(`/success/submissions/${v.id}/review`, { method: 'POST', body: reviewBody(v), responseSchema: ok }),
   )
 
 export const useRecheck = () =>

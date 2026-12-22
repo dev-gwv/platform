@@ -17,9 +17,15 @@ export function SheetContent({
   children,
   title,
   description,
+  closeClassName,
   onOpenAutoFocus,
   ...props
-}: ComponentProps<typeof DialogPrimitive.Content> & { title: string; description?: ReactNode }) {
+}: ComponentProps<typeof DialogPrimitive.Content> & {
+  title: string
+  description?: ReactNode
+  /** Extra classes for the Close button, for a sheet on a phone-only screen that wants a thumb-sized one. */
+  closeClassName?: string
+}) {
   return (
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="ipc-overlay fixed inset-0 z-50 bg-black/30" />
@@ -47,7 +53,12 @@ export function SheetContent({
           <DialogPrimitive.Description className="sr-only">{title}</DialogPrimitive.Description>
         )}
         {children}
-        <DialogPrimitive.Close className="absolute right-3 top-3 rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <DialogPrimitive.Close
+          className={cn(
+            'absolute right-3 top-3 rounded-full p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+            closeClassName,
+          )}
+        >
           <X className="size-4" aria-hidden />
           <span className="sr-only">Close</span>
         </DialogPrimitive.Close>

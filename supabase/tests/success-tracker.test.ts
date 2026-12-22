@@ -8,6 +8,12 @@ import { beforeAll, describe, expect, it } from 'vitest'
  * The Success Tracker (0324): a student signs in with their number alone, to
  * an active batch where they are on the paid list or Zoom has seen them; the
  * session is only a hash; and each studio sees only its own courses.
+ *
+ * Sign-in is 0344's since Success Tracker v2: a graduate of a finished batch
+ * gets back in, and a new number at the plain address is offered only the
+ * batches of the studio that was on the tracker before 0344 (`bare_join`) --
+ * every other batch is joined by its own link. The rest of 0344 (certificates,
+ * files, the link in depth) is in success-graduation.test.ts.
  */
 const migDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'migrations')
 const A = 'f3240000-0000-4000-8000-00000000000a'
@@ -60,10 +66,13 @@ beforeAll(async () => {
     .filter((x) => x.endsWith('.sql') && !x.startsWith('0000_'))
     .sort()
   for (const f of files) await db.exec(readFileSync(join(migDir, f), 'utf8'))
-  // Safe to run twice.
+  // Safe to run twice. 0344 goes last, as it does on a real database: 0324 and
+  // 0327 put their own st_sign_in and st_open_batches back, and with those
+  // beside 0344's every call is "not unique" until 0344 drops them again.
   await db.exec(readFileSync(join(migDir, '0324_success_tracker.sql'), 'utf8'))
   await db.exec(readFileSync(join(migDir, '0326_success_assignments.sql'), 'utf8'))
   await db.exec(readFileSync(join(migDir, '0327_success_open_signin.sql'), 'utf8'))
+  await db.exec(readFileSync(join(migDir, '0344_success_graduation.sql'), 'utf8'))
   await db.exec(`
     insert into auth.users (id, email) values ('${UA}', 'a@st.test'), ('${UB}', 'b@st.test');
     insert into companies (id, name, owner_user_id) values ('${A}', 'IPC', '${UA}'), ('${B}', 'Other', '${UB}');
@@ -90,6 +99,9 @@ beforeAll(async () => {
       select '${A}', m.id, s.id, 'Zara', 90 from st_missions m, st_members s where s.name = 'Zoom Zara';
     -- The 0324 tests are the closed rule; 0327's open batches come last.
     update st_batches set open_signin = false;
+    -- Studio A is the one that was on the tracker before 0344: its batches
+    -- still take a new number at the plain address. Studio B's never did.
+    update st_batches set bare_join = (company_id = '${A}');
   `)
 })
 
@@ -99,10 +111,13 @@ type SignIn = {
   batch_id?: string
   batch_name?: string
   joined?: boolean
+  unknown?: boolean
+  by_link?: boolean
   batches?: { batch_id: string; batch_name: string }[]
 }
-const signIn = (phone: string, batch: string | null, n: number, name: string | null = null) =>
-  one<{ r: SignIn }>(`select st_sign_in($1, $2, $3, $4) as r`, [phone, batch, hash(n), name])
+/** `join`: the code of the join link the student opened, if any (0344). */
+const signIn = (phone: string, batch: string | null, n: number, name: string | null = null, join: string | null = null) =>
+  one<{ r: SignIn }>(`select st_sign_in($1, $2, $3, $4, $5) as r`, [phone, batch, hash(n), name, join])
 
 describe('0324: a student signs in by phone', () => {
   it('asks which batch when the number is in two running batches', async () => {
@@ -129,10 +144,11 @@ describe('0324: a student signs in by phone', () => {
     expect((await one<{ id: string }>(`select st_session_member($1) as id`, [hash(2)])).id).toBe(M1)
   })
 
-  it('lets in someone Zoom has seen, not an unpaid stranger, a finished batch, or a bad number', async () => {
+  it('lets in someone Zoom has seen and a graduate of a finished batch, not an unpaid stranger or a bad number', async () => {
     expect((await signIn('9000000002', null, 3)).r.status).toBe('ok')
     expect((await signIn('9000000001', null, 4)).r.status).toBe('none')
-    expect((await signIn('9000000009', null, 5)).r.status).toBe('none')
+    // 0344: a paid student of a finished batch comes back (for the certificate). Before it: 'none'.
+    expect((await signIn('9000000009', null, 5)).r).toMatchObject({ status: 'ok', batch_id: OLD, joined: false })
     expect((await signIn('12345', null, 6)).r.status).toBe('invalid')
     expect((await signIn('9111111111', null, 7)).r.status).toBe('none')
   })
@@ -313,7 +329,8 @@ describe('0327: open sign-in -- any number joins an open batch', () => {
   it('asks a new number for a name, then adds them to the open batch and signs in', async () => {
     await open(B8)
     const ask = (await signIn('9222222222', null, 103)).r
-    expect(ask).toMatchObject({ status: 'name', batch_id: B8, batch_name: 'Batch 8' })
+    // 0344: the answer says the number is new and did not come by a join link, so the API can count it.
+    expect(ask).toMatchObject({ status: 'name', batch_id: B8, batch_name: 'Batch 8', unknown: true, by_link: false })
     expect((await one<{ n: number }>(`select count(*)::int as n from st_members where phone_norm = '9222222222'`)).n).toBe(0)
     const r = (await signIn('9222222222', null, 104, '  Neha   Rao ')).r
     expect(r).toMatchObject({ status: 'ok', batch_id: B8, joined: true })
@@ -334,20 +351,33 @@ describe('0327: open sign-in -- any number joins an open batch', () => {
     await expect(signIn('9333333333', B8, 107, 'N')).rejects.toThrow(/2 to 60/)
   })
 
-  it('shows the picker when several batches are open, and the member joins the picked batch’s studio', async () => {
+  it('shows the picker when several batches are open, and never another studio’s batch', async () => {
     await open(B7, B8, BB)
     const pick = (await signIn('9444444444', null, 108)).r
-    expect(pick.status).toBe('pick')
-    expect(pick.batches!.map((b) => b.batch_name).sort()).toEqual(['B batch', 'Batch 7', 'Batch 8'])
-    expect((await signIn('9444444444', BB, 109)).r.status).toBe('name')
-    const r = (await signIn('9444444444', BB, 110, 'Kiran Das')).r
-    expect(r).toMatchObject({ status: 'ok', batch_id: BB, joined: true })
+    expect(pick).toMatchObject({ status: 'pick', unknown: true, by_link: false })
+    // 0344: studio B's open batch is not offered to a stranger at the plain
+    // address (before it the picker listed every studio's), nor can it be
+    // picked by its id.
+    expect(pick.batches!.map((b) => b.batch_name).sort()).toEqual(['Batch 7', 'Batch 8'])
+    expect((await signIn('9444444444', BB, 109)).r.status).toBe('none')
+    // Its own join link opens it, in any case, and the member joins that batch's studio.
+    const code = (await one<{ c: string }>(`select join_code as c from st_batches where id = '${BB}'`)).c
+    expect((await signIn('9444444444', null, 114, null, code)).r).toMatchObject({
+      status: 'name',
+      batch_id: BB,
+      batch_name: 'B batch',
+      unknown: true,
+      by_link: true,
+    })
+    const r = (await signIn('9444444444', null, 110, 'Kiran Das', code.toLowerCase())).r
+    expect(r).toMatchObject({ status: 'ok', batch_id: BB, joined: true, by_link: true })
     expect(
       (await one<{ c: string }>(`select company_id as c from st_members where id = $1`, [r.member_id])).c,
     ).toBe(B)
-    // A closed batch cannot be picked by hand.
+    // A closed batch cannot be picked by hand, nor joined by its link.
     await open(B8)
     expect((await signIn('9555555555', BB, 111, 'Sneaky Sam')).r.status).toBe('none')
+    expect((await signIn('9555555555', null, 115, 'Sneaky Sam', code)).r.status).toBe('none')
   })
 
   it('keeps an archived member out: no sign-in, and no joining that batch again', async () => {
@@ -360,7 +390,13 @@ describe('0327: open sign-in -- any number joins an open batch', () => {
 
   it('keeps the open list to the server', async () => {
     expect((await one<{ b: unknown[] }>(`select st_open_batches(null) as b`)).b).toHaveLength(1)
+    // 0344: the list takes a join code too; one function answers both calls.
+    expect((await one<{ b: unknown[] }>(`select st_open_batches(null, null) as b`)).b).toHaveLength(1)
+    expect(
+      (await one<{ n: number }>(`select count(*)::int as n from pg_proc where proname in ('st_open_batches', 'st_sign_in')`)).n,
+    ).toBe(2)
     await expect(asUser(UA, `select st_open_batches(null)`)).rejects.toThrow(/permission denied/)
+    await expect(asUser(UA, `select st_open_batches(null, 'ABCDEFGH')`)).rejects.toThrow(/permission denied/)
     await expect(asUser(UA, `select st_sign_in('9666666666', null, '${hash(113)}', 'X Y')`)).rejects.toThrow(
       /permission denied/,
     )

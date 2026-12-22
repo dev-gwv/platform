@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { parseCsv, phonesIn, publishedCsvUrl, rosterFromRows, rosterFromTabs, sheetReadDue, sheetRef } from './diamond-sheet'
+import { generateKeyPairSync } from 'node:crypto'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Env } from '../context'
+import { parseCsv, phonesIn, publishedCsvUrl, readSheet, rosterFromRows, rosterFromTabs, sheetReadDue, sheetRef } from './diamond-sheet'
 
 describe('the IPC Diamond member sheet', () => {
   it('finds the spreadsheet and tab in a pasted link', () => {
@@ -105,5 +107,41 @@ describe('the IPC Diamond member sheet', () => {
     expect(sheetReadDue(null, now)).toBe(true)
     expect(sheetReadDue('2026-10-21T01:00:00Z', now)).toBe(false)
     expect(sheetReadDue('2026-10-21T00:00:00Z', now)).toBe(true)
+  })
+})
+
+describe('reading a sheet with the server’s own Google account', () => {
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } })
+  const env = { GOOGLE_SA_EMAIL: 'reader@project.iam.gserviceaccount.com', GOOGLE_SA_PRIVATE_KEY: privateKey } as Env
+  const LINK = 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz012345/edit#gid=7'
+  /** Google, standing in: a token, the tabs' names, and whatever cells are asked for. Returns the ranges asked. */
+  const google = (tabs: { sheetId: number; title: string }[]) => {
+    const asked: string[] = []
+    vi.stubGlobal('fetch', async (url: string) => {
+      if (url.includes('oauth2.googleapis.com')) return Response.json({ access_token: 't' })
+      if (url.includes('fields=sheets.properties')) return Response.json({ sheets: tabs.map((properties) => ({ properties })) })
+      const range = decodeURIComponent(/\/values\/([^?]+)/.exec(url)?.[1] ?? '')
+      asked.push(range)
+      return Response.json({ values: [['Name', 'Phone'], ['Asha', 9876543210]] })
+    })
+    return asked
+  }
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('reads columns A to Z of the member sheet, and a number as its digits', async () => {
+    const asked = google([{ sheetId: 7, title: "Dec's list" }, { sheetId: 8, title: 'Other' }])
+    expect(await readSheet(env, LINK)).toEqual([[['Name', 'Phone'], ['Asha', '9876543210']]])
+    expect(asked).toEqual(["'Dec''s list'!A1:Z10000"])
+  })
+
+  it('reads the whole tab when asked: a column past Z and a row past 10,000 are there to be picked', async () => {
+    const asked = google([{ sheetId: 7, title: "Dec's list" }, { sheetId: 8, title: 'Other' }])
+    await readSheet(env, LINK, true)
+    // The tab's name alone is all of it.
+    expect(asked).toEqual(["'Dec''s list'"])
+    // Google gave no tab names: 201 columns, the most a column picker may point at.
+    const blind = google([])
+    await readSheet(env, LINK, true)
+    expect(blind).toEqual(['A1:GS20001'])
   })
 })

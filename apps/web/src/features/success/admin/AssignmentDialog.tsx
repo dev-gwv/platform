@@ -5,13 +5,18 @@ import { defaultDueAt } from '@ipc/domain'
 import type { StAssignment, StBatch, StMission } from '@ipc/contracts'
 import { ApiError } from '@/shared/api/client'
 import { Button } from '@/shared/ui/button'
+import { useConfirm } from '@/shared/ui/confirm'
 import { Dialog, DialogContent, DialogFooter } from '@/shared/ui/dialog'
 import { Input, Textarea } from '@/shared/ui/input'
 import { Segmented } from '@/shared/ui/segmented'
+import { Skeleton } from '@/shared/ui/skeleton'
+import { ErrorState } from '@/shared/ui/states'
 import { cn } from '@/shared/ui/cn'
+import { useOverview } from '../api'
 import { useDeleteAssignment, useSaveAssignment } from '../api-work'
-import { istInstant, istParts, istWhen } from '../format'
-import { Field } from './MissionsTab'
+import { istInstant, istParts, istWhen, plural } from '../format'
+import { Field } from './parts'
+import { certificatesGoOut, removeAssignmentWords } from './week'
 
 /**
  * Add or edit an assignment (0326): a mission's weekly one, or a monthly one
@@ -65,6 +70,9 @@ export function AssignmentDialog({
   mission,
   assignment,
   kind,
+  loading = false,
+  failed = false,
+  onRetry,
   open,
   onOpenChange,
 }: {
@@ -73,16 +81,29 @@ export function AssignmentDialog({
   mission: Pick<StMission, 'id' | 'number' | 'title' | 'live_at'> | null
   assignment: StAssignment | null
   kind: 'weekly' | 'monthly'
+  /** The assignment to edit is still on its way: the form waits for it rather than opening blank. */
+  loading?: boolean
+  /** It could not be loaded: say so, never a blank form that would overwrite it. */
+  failed?: boolean
+  onRetry?: () => void
   open: boolean
   onOpenChange: (o: boolean) => void
 }) {
   const [f, setF] = useState<Form>(() => formOf(assignment, kind))
+  const [more, setMore] = useState(false)
   const save = useSaveAssignment()
   const remove = useDeleteAssignment()
+  const confirm = useConfirm()
+  // Taking an assignment away can leave students with everything sent: said before it is removed, but only when a certificate would really go out.
+  const overview = useOverview(batch.id).data
+  const givesNow = !!overview && certificatesGoOut(overview)
   useEffect(() => {
-    if (open) setF(formOf(assignment, kind))
-    // Only when the dialog opens; typing must not reset it.
-  }, [open, assignment, kind])
+    if (!open) return
+    setF(formOf(assignment, kind))
+    // The deadline and the links sit behind More unless this assignment already uses them.
+    setMore(kind === 'monthly' || !!assignment?.due_custom || !!assignment?.opens_at || !!assignment?.how_to_url || !!assignment?.help_email)
+    // Only when the dialog opens, or the assignment it waits for arrives; typing must not reset it.
+  }, [open, assignment?.id, kind])
   const set = (k: keyof Form) => (e: { target: { value: string } }) =>
     setF((p) => ({ ...p, [k]: e.target.value }))
   const fallback =
@@ -125,15 +146,44 @@ export function AssignmentDialog({
     )
   }
 
+  async function removeIt() {
+    if (!assignment) return
+    const yes = await confirm({
+      title: `Remove “${assignment.title}”?`,
+      description: removeAssignmentWords(assignment.submitted, givesNow),
+      confirmLabel: 'Remove',
+      destructive: true,
+    })
+    if (!yes) return
+    remove.mutate(assignment.id, {
+      onSuccess: () => {
+        toast.success('Assignment removed.')
+        onOpenChange(false)
+      },
+      onError: (e) => toast.error(e instanceof ApiError ? e.message : 'We could not remove the assignment.'),
+    })
+  }
+
   const heading = assignment
     ? 'Edit assignment'
     : kind === 'monthly'
       ? 'New monthly assignment'
-      : `Assignment for mission ${mission?.number ?? ''}`
+      : `Assignment for Mission ${mission?.number ?? ''}`
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title={heading} className="max-w-2xl">
-        <div className="max-h-[70vh] space-y-3 overflow-y-auto pr-1">
+      {/* The form scrolls inside; the title and the buttons at the foot stay where they are. */}
+      <DialogContent title={heading} className="flex max-w-2xl flex-col overflow-hidden pb-0">
+        <div className="-mx-4 min-h-0 flex-1 overflow-y-auto px-4 pb-1">
+        {failed ? (
+          <ErrorState message="The assignment did not load." {...(onRetry ? { onRetry } : {})} />
+        ) : loading ? (
+          <div className="space-y-3" role="status" aria-label="Loading">
+            <Skeleton className="h-9" />
+            <Skeleton className="h-20" />
+            <Skeleton className="h-9" />
+          </div>
+        ) : (
+        <div className="space-y-3">
           {kind === 'weekly' && mission && (
             <p className="text-sm text-muted-foreground">
               Mission {mission.number} · {mission.title}
@@ -155,7 +205,7 @@ export function AssignmentDialog({
               placeholder="Shoot indoors with one flash. Send your 3 best portraits and a short BTS clip."
             />
           </Field>
-          <div className="grid gap-3 sm:grid-cols-[110px_110px_1fr]">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-[110px_110px_1fr]">
             <Field label="Photos, fewest">
               <Input inputMode="numeric" value={f.photos_min} onChange={set('photos_min')} />
             </Field>
@@ -167,8 +217,8 @@ export function AssignmentDialog({
                 aria-invalid={max < min}
               />
             </Field>
-            <p className="self-end pb-2 text-sm text-muted-foreground">
-              {max === 0 ? 'No photos asked for.' : 'Photos or screenshots, 0 = none, 10 at most.'}
+            <p className="col-span-2 self-end text-sm text-muted-foreground sm:col-span-1 sm:pb-2">
+              {max === 0 ? 'No photos asked for.' : max < min ? 'The most cannot be fewer than the fewest.' : `${min === max ? max : `${min} to ${max}`} photos or screenshots, 10 at most.`}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
@@ -213,7 +263,7 @@ export function AssignmentDialog({
                   }
                 />
                 <Button
-                  variant="ghost"
+                  variant="outline"
                   size="icon"
                   aria-label="Remove this check"
                   className="hover:text-destructive"
@@ -242,6 +292,12 @@ export function AssignmentDialog({
             </p>
           </div>
 
+          {!more && (
+            <Button variant="outline" size="sm" onClick={() => setMore(true)}>
+              Deadline and links
+            </Button>
+          )}
+          {more && (
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
               <p className="text-sm font-medium">Deadline</p>
@@ -259,7 +315,7 @@ export function AssignmentDialog({
                   options={[
                     {
                       value: 'batch',
-                      label: `${batch.settings.deadline_days} days after the live`,
+                      label: `${plural(batch.settings.deadline_days, 'day')} after the live class`,
                     },
                     { value: 'own', label: 'Its own date' },
                   ]}
@@ -275,18 +331,15 @@ export function AssignmentDialog({
                 />
               ) : (
                 <p className="pt-1 text-sm text-muted-foreground">
-                  {fallback ? `${istWhen(fallback)}` : 'Set when the live has a date'}
+                  {fallback ? `${istWhen(fallback)}` : 'Set once the live class has a date'}
                 </p>
               )}
               {f.ownDue && (
                 <p className="text-xs text-muted-foreground">Due at 11:59 pm India time.</p>
               )}
             </div>
-            <Field label="Opens on (optional)">
+            <Field label={kind === 'weekly' ? 'Opens on (blank: after the live class)' : 'Opens on (blank: now)'}>
               <Input type="date" value={f.opens_date} onChange={set('opens_date')} />
-              <p className="text-xs text-muted-foreground">
-                {kind === 'weekly' ? 'Blank: it opens when the live has run.' : 'Blank: open now.'}
-              </p>
             </Field>
             <Field label="How-to link">
               <Input
@@ -303,22 +356,17 @@ export function AssignmentDialog({
               />
             </Field>
           </div>
+          )}
         </div>
-        <DialogFooter className="mt-4">
+        )}
+        </div>
+        <DialogFooter className="mb-0 mt-0">
           {assignment && (
             <Button
-              variant="ghost"
-              className="mr-auto hover:text-destructive"
+              variant="outline"
+              className="mr-auto hover:border-destructive hover:text-destructive"
               disabled={remove.isPending}
-              onClick={() => {
-                if (
-                  !window.confirm(
-                    `Remove “${assignment.title}” and the ${assignment.submitted} sends on it?`,
-                  )
-                )
-                  return
-                remove.mutate(assignment.id, { onSuccess: () => onOpenChange(false) })
-              }}
+              onClick={() => void removeIt()}
             >
               Remove
             </Button>
@@ -326,7 +374,7 @@ export function AssignmentDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button disabled={save.isPending || missing} onClick={submit}>
+          <Button disabled={save.isPending || missing || loading || failed} onClick={submit}>
             {assignment ? 'Save' : 'Add assignment'}
           </Button>
         </DialogFooter>

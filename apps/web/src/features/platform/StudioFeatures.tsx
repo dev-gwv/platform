@@ -7,6 +7,7 @@ const FEATURES: { key: EntitlementKey; label: string; description: string }[] = 
   { key: 'whatsapp_api', label: 'Own WhatsApp number', description: 'Connect their WhatsApp Business number' },
   { key: 'instagram_dm', label: 'Instagram messages', description: 'Messages become leads. Test studios only until Meta approves it' },
   { key: 'white_label', label: 'White label', description: 'No Studio AutoPilot on anything a client sees' },
+  { key: 'success_zoom', label: 'Zoom attendance', description: 'Success Tracker reads attendance from our Zoom account. Only for studios whose classes run on it' },
 ]
 
 /** The higher-tier switches for one studio (0202). */
