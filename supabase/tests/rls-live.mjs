@@ -4564,16 +4564,16 @@ if (listed) {
     { asStudio: asStudio.status, noToken: noToken.status, fromB: fromB.status, bList: bList.json.batches?.length, bEdit: bEdit.status },
   )
 
-  // Open again: a number nobody knows gives a name and joins (0327).
+  // Open again: a number nobody knows gives a name and joins (0327) -- by the batch's own join link
+  // (0344: the plain address takes nobody new into a batch made after it).
   await api(`/success/batches/${bid}`, { token: aToken, method: 'PATCH', body: { open_signin: true } })
+  const stCode = (await api('/success/batches', { token: aToken })).json.batches?.find((x) => x.id === bid)?.join_code
   const newcomer = randPhone()
   const jip = '198.51.100.77'
-  let stAsk = await api('/public/success/sign-in', { ip: jip, method: 'POST', body: { phone: newcomer } })
-  // Other open batches on this database? Pick ours.
-  if (stAsk.json.status === 'pick') stAsk = await api('/public/success/sign-in', { ip: jip, method: 'POST', body: { phone: newcomer, batch_id: bid } })
-  const stBadName = await api('/public/success/sign-in', { ip: jip, method: 'POST', body: { phone: newcomer, batch_id: bid, name: 'N' } })
-  const stJoined = await api('/public/success/sign-in', { ip: jip, method: 'POST', body: { phone: newcomer, batch_id: bid, name: '  Neha   Joiner ' } })
-  const stTwice = await api('/public/success/sign-in', { ip: jip, method: 'POST', body: { phone: newcomer, batch_id: bid, name: 'Neha Joiner' } })
+  const stAsk = await api('/public/success/sign-in', { ip: jip, method: 'POST', body: { phone: newcomer, join: stCode } })
+  const stBadName = await api('/public/success/sign-in', { ip: jip, method: 'POST', body: { phone: newcomer, join: stCode, name: 'N' } })
+  const stJoined = await api('/public/success/sign-in', { ip: jip, method: 'POST', body: { phone: newcomer, join: stCode, name: '  Neha   Joiner ' } })
+  const stTwice = await api('/public/success/sign-in', { ip: jip, method: 'POST', body: { phone: newcomer, join: stCode, name: 'Neha Joiner' } })
   const stJMe = await api('/public/success/me', { token: stJoined.json.token })
   const stJLeaders = await api('/public/success/leaders', { token: stJoined.json.token })
   const stRoster = await api(`/success/batches/${bid}/members`, { token: aToken })
@@ -4581,7 +4581,7 @@ if (listed) {
   const stJSeen = JSON.stringify(stJLeaders.json)
   check(
     'success: open sign-in -- a new number is asked its name, joins once as "Joined themselves" (unpaid), and sees the board without anyone\'s phone',
-    stAsk.status === 200 && stAsk.json.status === 'name' && stAsk.json.batch_id === bid && stBadName.status === 422 &&
+    !!stCode && stAsk.status === 200 && stAsk.json.status === 'name' && stAsk.json.batch_id === bid && stBadName.status === 422 &&
       stJoined.status === 200 && stJoined.json.status === 'ok' && stTwice.status === 200 && stTwice.json.status === 'ok' &&
       stJMe.status === 200 && stJMe.json.me.name === 'Neha Joiner' && stJLeaders.status === 200 &&
       stSelf.length === 1 && stSelf[0].source === 'self' && stSelf[0].paid === false &&
@@ -4590,7 +4590,7 @@ if (listed) {
   )
   const stArchive = await api(`/success/members/${stSelf[0]?.id}`, { token: aToken, method: 'PATCH', body: { archived: true } })
   const stAfterArchive = await api('/public/success/me', { token: stJoined.json.token })
-  const stRejoin = await api('/public/success/sign-in', { ip: jip, method: 'POST', body: { phone: newcomer, batch_id: bid, name: 'Neha Joiner' } })
+  const stRejoin = await api('/public/success/sign-in', { ip: jip, method: 'POST', body: { phone: newcomer, join: stCode, name: 'Neha Joiner' } })
   check(
     'success: a removed student is signed out and cannot join that batch again',
     stArchive.status === 200 && stAfterArchive.status === 401 && stRejoin.status === 404,
@@ -4690,7 +4690,7 @@ if (listed) {
     const empReview = await api(`/success/submissions/${item?.id}/review`, { token: joined.json.access_token, method: 'POST', body: { decision: 'pass' } })
     check(
       'success 0326: the queue is the studio’s own -- another studio and staff without the module are refused',
-      queue.status === 200 && queue.json.length === 2 && item?.member_name === 'Priya Shah' && item.ai_error?.includes('No AI key') && adminPhoto.status === 200 &&
+      queue.status === 200 && queue.json.length === 2 && item?.member_name === 'Priya Shah' && item.ai_error?.includes('not switched on') && adminPhoto.status === 200 &&
         bQueue.status === 404 && bReview.status === 404 && bPhoto.status === 404 && empQueue.status === 403 && empReview.status === 403,
       { queue: queue.status, n: queue.json.length, item: item?.member_name, admin: adminPhoto.status, bQueue: bQueue.status, bReview: bReview.status, bPhoto: bPhoto.status, emp: [empQueue.status, empReview.status] },
     )
@@ -4762,10 +4762,10 @@ if (listed) {
     { plan: plan.status, bad: bad.status, after: after.map((m) => [m.number, m.live_at]) },
   )
 
+  // A new number joins by the batch's own link (0344).
+  const code = (await api('/success/batches', { token: aToken })).json.batches?.find((x) => x.id === bid)?.join_code
   const phone = randPhone()
-  let sign = await api('/public/success/sign-in', { ip, method: 'POST', body: { phone } })
-  if (sign.json.status === 'pick') sign = await api('/public/success/sign-in', { ip, method: 'POST', body: { phone, batch_id: bid } })
-  sign = await api('/public/success/sign-in', { ip, method: 'POST', body: { phone, batch_id: bid, name: 'Pdf Student' } })
+  const sign = await api('/public/success/sign-in', { ip, method: 'POST', body: { phone, join: code, name: 'Pdf Student' } })
   const token = sign.json.token
   const me = (await api('/public/success/me', { token })).json
   const a8 = me.assignments?.find((a) => a.mission_number === 8)
