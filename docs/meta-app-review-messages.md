@@ -1,4 +1,4 @@
-# Meta review: WhatsApp now, Instagram messages after it is built
+# Meta review: WhatsApp and Instagram messages
 
 Owner, 22 Dec: "the Meta approval for WhatsApp and Instagram direct messages ... share the Claude prompt and extension
 prompt to execute that, and I'll make the video." Until it is granted, studios are offered **Facebook lead ads only**
@@ -6,8 +6,8 @@ prompt to execute that, and I'll make the video." Until it is granted, studios a
 
 | | WhatsApp | Instagram direct messages |
 | --- | --- | --- |
-| Does the app do it today? | Yes: connect a number, sync templates, send, receive | **No. Nothing is built** |
-| Can it be submitted now? | Yes, once sections 1 and 2 are done | No: the video must show it working |
+| Does the app do it today? | Yes: connect a number, sync templates, send, receive | Yes, switched off (0342); not yet tried on a real account |
+| Can it be submitted now? | Yes, once sections 1 and 2 are done | Yes, once section 4's set-up works on your own account |
 | Permissions | `whatsapp_business_messaging`, `whatsapp_business_management` | `instagram_basic`, `instagram_manage_messages` (they lean on `pages_manage_metadata`, `pages_show_list`, `business_management`, already approved) |
 
 **Where the rules come from.** Read on 22 Dec through search extracts of Meta's own pages (the pages themselves could not
@@ -100,21 +100,57 @@ Use it after both recordings are ready.
 >    and the reply." Leave the login fields for the owner.
 > 5. Stop before Submit. List each field as filled or left empty, and every question you did not answer.
 
-## 4. Claude prompt: build Instagram messages (needed before Instagram can be submitted)
+## 4. Instagram messages: built, switched off, ready to record
 
-Paste into a Claude Code session on this repository, or simply say "build Instagram messages" in the one you have open.
+Built on 22 Dec (0342, `docs/decisions/leads-and-enquiry.md`). Tested against a stand-in for Instagram, **not yet with a real
+account**: the first real test is step 5 below.
 
-> Read CLAUDE.md and docs/decisions/leads-and-enquiry.md first. Build Instagram direct messages as leads for a studio that
-> connects its own Instagram professional account through the Facebook connection it already has (`services/api/src/lib/meta.ts`,
-> `modules/webhooks/router.ts`), following how WhatsApp messages become leads (0203, 0334).
->
-> - Permissions: `instagram_basic` and `instagram_manage_messages`, asked for in a **separate** Connect Instagram step. The
->   approved lead-ads connection must keep asking for exactly its five permissions, so nothing a studio uses today can break.
-> - Off for every studio until Meta approves, behind a platform switch like `whatsapp_api`; on for our own test studio.
-> - A message from someone new makes one lead: source Instagram, their name or handle, the message, and the ad's title when
->   it came from an ad. The same person never makes two leads. No phone number is invented.
-> - Messages show on the lead's timeline and the studio can answer there. After Meta's 24-hour window the reply box says
->   why it is closed. Check the webhook signature, keep tokens sealed, and forget everything on disconnect.
-> - Tests for another studio's data, repeats, the signature and the 24-hour window. Run the full checks, open a draft PR,
->   and stop before merging. Then write the Instagram video script and review answers in
->   `docs/meta-app-review-messages.md`, from what was really built.
+**Set up once (you, or the extension with prompt 4A)**
+1. Meta app → Facebook Login for Business → Settings → Valid OAuth Redirect URIs: add `https://studioautopilot.in/settings/whatsapp`.
+2. Meta app → Webhooks → object **Instagram**: callback `https://api.studioautopilot.in/webhooks/meta`, the same verify token as
+   lead ads (it is in the server's `.env`; type it yourself, never in a chat), and subscribe to **messages**.
+3. Your Instagram must be a **professional account joined to a Facebook Page you manage**. In the Instagram app: Settings →
+   Messages and story replies → Message controls → **Connected tools → Allow access to messages** on.
+4. Studio AutoPilot → Platform → Studios → your studio → Higher plan features → **Instagram messages** on.
+5. Settings → WhatsApp → **Connect Instagram**. Then message that Instagram from another account that has a role on the Meta
+   app (until approval Meta delivers only those). A lead must appear. Tell Claude if it does not.
+
+### 4A. Extension prompt: the Meta side
+
+> You are setting up Instagram messages for app ID 4492691704338819. The owner is signed in to Facebook. Do only these steps.
+> Never show or copy a token, secret or password. When the verify token is asked for, stop and let the owner type it.
+> 1. Facebook Login for Business → Settings → Valid OAuth Redirect URIs. Report what is there. Add
+>    `https://studioautopilot.in/settings/whatsapp` without removing anything, and save.
+> 2. Webhooks → choose **Instagram**. Report the callback and fields shown. If it is empty, enter
+>    `https://api.studioautopilot.in/webhooks/meta`, let the owner type the verify token, verify and save. Subscribe to
+>    **messages** only. Do not touch the **Page** webhook: lead ads use it.
+> 3. App Review → Permissions and Features. Report the access level of `instagram_basic` and `instagram_manage_messages`,
+>    and copy word for word what Meta asks for each. Do not request anything yet.
+> 4. App roles → Roles. Report how many testers there are. Do not add anyone.
+> Finish with **Done**, **Already there** and **Could not do**.
+
+### 4B. The Instagram video (about 2 minutes, captions on screen, app in English)
+
+| Shot | Show | Caption |
+| --- | --- | --- |
+| 1 | Sign in to Studio AutoPilot, open Settings → WhatsApp | "The studio opens its settings" |
+| 2 | Press **Connect Instagram**. Show the whole Facebook dialog: the Page, the Instagram account, every permission, Continue. Back in the app it says **Connected** with the handle | "The studio connects its own Instagram and grants access" |
+| 3 | A second phone, as the customer: send "Hi, are you free on 12 February?" to that Instagram | "A customer sends a direct message" |
+| 4 | **Leads**: the new lead with their name. Open it, show the message | "Our app receives it and shows it to the studio" |
+| 5 | Type an answer, press **Send on Instagram** | "The studio answers from our app" |
+| 6 | The phone: the answer has arrived in Instagram | "The customer receives it in Instagram" |
+| 7 | Settings → WhatsApp → **Disconnect** | "The studio can disconnect at any time" |
+
+### 4C. The words to paste (request both, add nothing else)
+
+- `instagram_basic`: "Studio AutoPilot is software photography studios use to run their work. When a studio connects its own
+  Instagram professional account, we use instagram_basic to read that account's id and username, so the studio can choose the
+  right account and see which one is connected. We also need it as a dependency of instagram_manage_messages."
+- `instagram_manage_messages`: "We use instagram_manage_messages to receive the direct messages customers send to the studio's
+  own Instagram account, show them on that customer's record in the studio's lead list with the sender's name and username, and
+  send the answers the studio writes there within 24 hours. Messages are visible only to that studio's team, are never sent
+  automatically, and stop as soon as the studio disconnects. Without it a studio could not answer its Instagram enquiries in our app."
+- How to test: "Sign in with the reviewer login, open Settings → WhatsApp to see Connect Instagram. Send a direct message to the
+  connected account; it appears in Leads. Open the lead, write an answer and press Send on Instagram."
+
+Fill in the form with prompt 3's rules: the extension fills it, stops before Submit, and you submit.

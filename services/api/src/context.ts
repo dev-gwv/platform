@@ -85,6 +85,8 @@ export interface Env {
    */
   WA_BOT_URL?: string
   WA_BOT_SECRET?: string
+  /** The same for Instagram messages (0342). Optional: without it the dialog asks by scope. */
+  META_INSTAGRAM_CONFIG_ID?: string
   /** Facebook Login for Business configuration for lead ads (pages + leads_retrieval). Optional: without it the dialog asks by scope. */
   META_LOGIN_CONFIG_ID?: string
   /** Twilio Programmable Voice for click-to-call (lib/twilio.ts). All three or none. */

@@ -19,7 +19,7 @@ const CHANNELS: ReadonlyArray<{ key: Channel; label: string; icon: typeof Phone 
   { key: 'whatsapp', label: 'WhatsApp', icon: MessageCircle },
 ]
 
-const THREAD_TYPES = new Set(['note', 'call', 'whatsapp', 'sms', 'email', 'meeting'])
+const THREAD_TYPES = new Set(['note', 'call', 'whatsapp', 'sms', 'email', 'meeting', 'instagram'])
 const stamp = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
 /** Answered in green, missed in amber, a wrong number in rose. */

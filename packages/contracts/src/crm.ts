@@ -1751,11 +1751,11 @@ export const crmForecast = z.object({
 export type CrmForecast = z.infer<typeof crmForecast>
 
 // ── activities ────────────────────────────────────────────────
-export const activityType = z.enum(['call', 'email', 'meeting', 'note', 'task', 'whatsapp', 'sms'])
+export const activityType = z.enum(['call', 'email', 'meeting', 'note', 'task', 'whatsapp', 'sms', 'instagram'])
 export type ActivityType = z.infer<typeof activityType>
 export const activityDirection = z.enum(['in', 'out', 'none'])
 export type ActivityDirection = z.infer<typeof activityDirection>
-export const activityProvider = z.enum(['manual', 'twilio', 'gmail', 'o365', 'whatsapp'])
+export const activityProvider = z.enum(['manual', 'twilio', 'gmail', 'o365', 'whatsapp', 'instagram'])
 export type ActivityProvider = z.infer<typeof activityProvider>
 
 export const crmActivity = z.object({
