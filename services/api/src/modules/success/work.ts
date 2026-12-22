@@ -100,15 +100,19 @@ export async function loadWork(
   }
 }
 
-/** The deadline in force for an assignment. */
+/**
+ * The deadline in force for an assignment. `joinedAt`: for one student -- it
+ * is never earlier than the day they joined plus the batch's deadline days.
+ */
 export function dueOf(
   d: Pick<BatchData, 'missions' | 'settings'>,
   a: AssignmentRow,
+  joinedAt: string | null = null,
 ): string | null {
   const live = a.mission_id
     ? (d.missions.find((m) => m.id === a.mission_id)?.live_at ?? null)
     : null
-  return assignmentDueAt(a, live, d.settings.deadline_days)
+  return assignmentDueAt(a, live, d.settings.deadline_days, joinedAt)
 }
 
 /** Sent, passed and waiting-for-a-mentor counts for one assignment. */
@@ -188,6 +192,7 @@ export function studentAssignments(
   const mine = new Map(
     d.submissions.filter((x) => x.member_id === memberId).map((x) => [x.assignment_id, x]),
   )
+  const joinedAt = d.members.find((m) => m.id === memberId)?.created_at ?? null
   return d.assignments.map((a) => {
     const sub = mine.get(a.id)
     return {
@@ -202,7 +207,7 @@ export function studentAssignments(
       text_rule: a.text_rule,
       criteria: a.criteria,
       opens_at: a.opens_at,
-      due_at: dueOf(d, a),
+      due_at: dueOf(d, a, joinedAt),
       how_to_url: a.how_to_url,
       help_email: a.help_email ?? d.settings.help_email,
       open: isOpen(d, a, now),

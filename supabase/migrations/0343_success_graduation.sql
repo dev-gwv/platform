@@ -15,9 +15,9 @@
 --     and join link for every mission.
 --   * The student list: a join link per batch (join_code), a list-push
 --     address for TagMango / Pabbly (ingest_key), source 'webhook'.
---   * Sign-in: a graduate of a finished batch can still sign in; a new
---     number joins through a batch's join link, or (as before) at the bare
---     address while only one studio has open batches.
+--   * Sign-in: a graduate of a finished batch can still sign in; a join link
+--     always means its batch; the bare address keeps taking new numbers only
+--     for the batches that were running before this release (bare_join).
 --   * The server's Zoom keys serve only studios switched on for them
 --     (entitlement 'success_zoom'): every studio that has a batch today.
 --
@@ -51,6 +51,13 @@ alter table st_batches add column if not exists ingest_key text;
 alter table st_batches add column if not exists ingest_last_at timestamptz;
 alter table st_batches add column if not exists ingest_count int not null default 0;
 alter table st_batches add column if not exists certificate jsonb not null default '{}'::jsonb;
+-- Why the last push from TagMango / Pabbly could not be read, for the admin.
+alter table st_batches add column if not exists ingest_last_error text;
+alter table st_batches add column if not exists ingest_last_error_at timestamptz;
+-- New numbers may join at the bare /success address (the one already shared).
+-- True only for the batches of the studio that was using the tracker before
+-- this release; every new batch is joined by its own link.
+alter table st_batches add column if not exists bare_join boolean;
 
 do $$ begin
   if not exists (select 1 from pg_constraint where conname = 'st_batches_zoom_meeting_id_check') then
@@ -70,6 +77,17 @@ alter table st_batches alter column join_code set not null;
 alter table st_batches alter column ingest_key set default replace(gen_random_uuid()::text, '-', '');
 alter table st_batches alter column ingest_key set not null;
 create unique index if not exists st_batches_join_code_key on st_batches (join_code);
+
+-- The studio whose students are on the tracker today keeps the address it has
+-- shared; nobody else's batch was ever meant to be offered there.
+update st_batches b
+   set bare_join = (b.company_id = (
+         select m.company_id from st_members m where m.archived_at is null
+          group by m.company_id order by count(*) desc, m.company_id limit 1))
+ where b.bare_join is null;
+update st_batches set bare_join = false where bare_join is null;
+alter table st_batches alter column bare_join set default false;
+alter table st_batches alter column bare_join set not null;
 create unique index if not exists st_batches_ingest_key_key on st_batches (ingest_key);
 
 -- A batch whose missions all carry one meeting ID: that is the batch's.
@@ -98,6 +116,9 @@ alter table st_attendance add column if not exists by_hand boolean not null defa
 alter table st_members drop constraint if exists st_members_source_check;
 alter table st_members add constraint st_members_source_check
   check (source in ('sheet', 'zoom', 'manual', 'csv', 'self', 'webhook'));
+-- Paid switched off by hand stays off: the sheet, a paste and the push leave
+-- it alone until someone marks the student paid again.
+alter table st_members add column if not exists paid_off_at timestamptz;
 -- A student's requests read their batch with no studio in the query.
 create index if not exists st_members_batch_idx on st_members (batch_id);
 
@@ -107,9 +128,14 @@ alter table st_submissions add column if not exists decided_at timestamptz;
 alter table st_submissions add column if not exists files_meta jsonb not null default '[]'::jsonb;
 alter table st_submissions add column if not exists files_removed int not null default 0;
 alter table st_submissions add column if not exists files_removed_at timestamptz;
+-- The phone's own id for a press of Send: sent again after a lost reply, the
+-- same press is the same send (no second attempt, no second check).
+alter table st_submissions add column if not exists last_send_id uuid;
 
+-- Work decided before this release: its files' days start today, so nothing
+-- goes the hour this ships.
 update st_submissions
-   set decided_at = coalesce(reviewed_at, ai_checked_at, submitted_at)
+   set decided_at = now()
  where decided_at is null and status in ('passed', 'needs_redo');
 update st_submissions s
    set files_meta = coalesce((
@@ -182,10 +208,12 @@ as $$
               else 7 end
 $$;
 
--- From the hourly tick. A send's files go N days after it was passed or sent
--- back; one nobody has decided keeps them until someone does, and at most 30
--- days (or N, if longer). The send keeps its result, its points and the count
--- of what was sent. Returns what this call removed.
+-- From the hourly tick. A send's files go N days after it passed. One that is
+-- waiting -- for a check, or for the student to send it again -- keeps them
+-- until that happens, and at most 30 days (or N, if longer): a coach's "photo
+-- 3 is dark" must not point at photos that are gone. The send keeps its
+-- result, its points and the count of what was sent. Returns what this call
+-- removed.
 create or replace function st_purge_files(p_limit int default 200)
 returns table (sends int, files int, bytes bigint)
 language plpgsql
@@ -207,10 +235,10 @@ begin
       join st_batches b on b.id = a.batch_id
      where s.files <> '{}'
        and st_keep_files_days(b.settings) > 0
-       and ((s.decided_at is not null
+       and ((s.status = 'passed' and s.decided_at is not null
              and s.decided_at < now() - make_interval(days => st_keep_files_days(b.settings)))
-         or (s.decided_at is null
-             and s.submitted_at < now() - make_interval(days => greatest(st_keep_files_days(b.settings), 30))))
+         or (coalesce(s.decided_at, s.submitted_at)
+               < now() - make_interval(days => greatest(st_keep_files_days(b.settings), 30))))
      order by s.submitted_at
      limit greatest(1, least(coalesce(p_limit, 200), 2000))
        for update of s skip locked
@@ -248,8 +276,10 @@ create table if not exists st_certificates (
   issued_at     timestamptz not null default now(),
   -- Who gave it by hand; null = by the rule.
   issued_by     uuid,
-  -- How often the student has corrected the spelling themselves (once at most).
+  -- How often the student has corrected the spelling themselves (once at most),
+  -- and what it read before, so an admin can put it back.
   name_fixes    int not null default 0,
+  name_before   text,
   revoked_at    timestamptz,
   revoked_by    uuid,
   revoke_reason text check (revoke_reason is null or char_length(revoke_reason) <= 300),
@@ -326,7 +356,8 @@ begin
       on conflict (company_id) do update set last = st_certificate_counters.last + 1
       returning last into v_seq;
       insert into st_certificates (company_id, batch_id, member_id, number, code, name, program_name, batch_name, issued_by)
-      values (m.company_id, m.batch_id, m.id, v_prefix || '-' || lpad(v_seq::text, 4, '0'), st_code(10),
+      values (m.company_id, m.batch_id, m.id,
+              v_prefix || '-' || case when v_seq < 10000 then lpad(v_seq::text, 4, '0') else v_seq::text end, st_code(10),
               left(coalesce(v_name, m.name), 120), m.program_name, m.batch_name, p_by)
       on conflict (member_id) do nothing
       returning * into v;
@@ -359,9 +390,10 @@ on conflict (company_id, key) do nothing;
 
 -- ── Sign-in (0327's body, changed) ─────────────────────────────────────
 -- Running batches a new number may join. With a join code: that batch alone.
--- Without one: every open batch, but only while they all belong to one studio
--- -- a second studio's batches are never offered to a stranger (before this,
--- a new number was shown every studio's open batches).
+-- Without one: the batches that take new numbers at the bare address
+-- (bare_join: the ones running before 0343), and only while those all belong
+-- to one studio -- another studio's batch is never offered to a stranger
+-- (before this, a new number was shown every studio's open batches).
 drop function if exists st_open_batches(text);
 create or replace function st_open_batches(p_phone text default null, p_join text default null)
 returns jsonb
@@ -379,12 +411,30 @@ as $$
                         and m.phone_norm = right(regexp_replace(coalesce(p_phone, ''), '[^0-9]', '', 'g'), 10))
      and case when nullif(trim(coalesce(p_join, '')), '') is not null
               then b.join_code = upper(trim(p_join))
-              else (select count(distinct o.company_id) from st_batches o
-                     where o.status = 'active' and o.open_signin) <= 1
+              else b.bare_join
+                   and (select count(distinct o.company_id) from st_batches o
+                         where o.status = 'active' and o.open_signin and o.bare_join) <= 1
          end
 $$;
 revoke all on function st_open_batches(text, text) from public, anon, authenticated;
 grant execute on function st_open_batches(text, text) to service_role;
+
+-- What a join link's first screen shows: whose batch it is, and whether it
+-- still takes new students. Null for a code no batch has.
+create or replace function st_join_info(p_join text)
+returns jsonb
+language sql
+stable
+set search_path = public
+as $$
+  select jsonb_build_object('app_title', p.app_title, 'program_name', p.name, 'batch_name', b.name,
+                            'open', b.status = 'active' and b.open_signin)
+    from st_batches b
+    join st_programs p on p.id = b.program_id
+   where b.join_code = upper(trim(coalesce(p_join, ''))) and b.status in ('active', 'finished')
+$$;
+revoke all on function st_join_info(text) from public, anon, authenticated;
+grant execute on function st_join_info(text) to service_role;
 
 -- A student signs in with their number.
 -- p_phone: what they typed; the last ten digits count. p_batch: the batch they
@@ -394,15 +444,18 @@ grant execute on function st_open_batches(text, text) to service_role;
 --
 -- A member signs in to a running or finished batch (a graduate comes back for
 -- their certificate) where they are on the paid list, Zoom has seen them, the
--- batch is open, or they hold a certificate. A number no batch knows joins an
+-- batch is open, or they hold a certificate. A join link always means its
+-- batch: a member of it goes straight in; a number not in it joins it while
+-- it is open, even when the number is in other batches; a code no batch has
+-- (a new link was made) counts as no code. A number no batch knows joins an
 -- open batch (see st_open_batches). The answer names no one else:
 --   {status:'invalid'}                          not a ten-digit Indian mobile
 --   {status:'none'}                             no batch knows it, none is open
 --   {status:'pick', batches:[...]}              more than one: which?
 --   {status:'name', batch_id, batch_name, ...}  joining: what is your name?
 --   {status:'ok', member_id, batch_id, joined}  signed in; the session is stored
--- 'pick' and 'name' for a number nobody knows carry unknown:true, so the API
--- can count it against the address that asked.
+-- 'pick' and 'name' for a number that is joining carry unknown:true and
+-- by_link (it came with a good join code), so the API can count it fairly.
 drop function if exists st_sign_in(text, uuid, text, text);
 create or replace function st_sign_in(p_phone text, p_batch uuid, p_token_hash text, p_name text, p_join text default null)
 returns jsonb
@@ -430,13 +483,15 @@ begin
     raise exception 'A sign-in needs a token.' using errcode = '22023';
   end if;
 
-  -- A join link names its batch: a member of it goes straight in.
-  if v_batch_in is null and v_join is not null then
-    select b.id into v_batch_in
-      from st_batches b
-      join st_members m on m.batch_id = b.id
-     where b.join_code = v_join and m.phone_norm = v_phone and m.archived_at is null
-       and b.status in ('active', 'finished');
+  -- A join link names its batch, whoever opens it. An old code is no code.
+  if v_join is not null then
+    select b.id into v_batch from st_batches b where b.join_code = v_join and b.status in ('active', 'finished');
+    if v_batch is null then
+      v_join := null;
+    elsif v_batch_in is null then
+      v_batch_in := v_batch;
+    end if;
+    v_batch := null;
   end if;
 
   select count(*)::int,
@@ -451,7 +506,7 @@ begin
         join st_programs p on p.id = b.program_id
        where m.phone_norm = v_phone and m.archived_at is null and b.status in ('active', 'finished')
          and (b.open_signin or m.paid
-              or exists (select 1 from st_attendance a where a.member_id = m.id)
+              or exists (select 1 from st_attendance a where a.member_id = m.id and (a.minutes > 0 or a.stayed_to_end))
               or exists (select 1 from st_certificates ct where ct.member_id = m.id))
     ) c
    where v_batch_in is null or c.batch_id = v_batch_in;
@@ -466,12 +521,12 @@ begin
       join st_batches b on b.id = m.batch_id
      where m.phone_norm = v_phone and m.archived_at is null and b.status in ('active', 'finished')
        and (b.open_signin or m.paid
-            or exists (select 1 from st_attendance a where a.member_id = m.id)
+            or exists (select 1 from st_attendance a where a.member_id = m.id and (a.minutes > 0 or a.stayed_to_end))
             or exists (select 1 from st_certificates ct where ct.member_id = m.id))
        and (v_batch_in is null or m.batch_id = v_batch_in)
      limit 1;
   else
-    -- Nobody knows this number: an open batch takes it.
+    -- Not in the batch asked for (or in none at all): an open batch takes it.
     v_open := st_open_batches(v_phone, v_join);
     if p_batch is not null then
       select coalesce(jsonb_agg(e), '[]'::jsonb) into v_open
@@ -481,12 +536,12 @@ begin
       return jsonb_build_object('status', 'none');
     end if;
     if jsonb_array_length(v_open) > 1 then
-      return jsonb_build_object('status', 'pick', 'batches', v_open, 'unknown', true);
+      return jsonb_build_object('status', 'pick', 'batches', v_open, 'unknown', true, 'by_link', v_join is not null);
     end if;
     v_pick := v_open -> 0;
     v_batch := (v_pick ->> 'batch_id')::uuid;
     if v_name = '' then
-      return jsonb_build_object('status', 'name', 'batch_id', v_batch, 'unknown', true,
+      return jsonb_build_object('status', 'name', 'batch_id', v_batch, 'unknown', true, 'by_link', v_join is not null,
                                 'batch_name', v_pick ->> 'batch_name', 'program_name', v_pick ->> 'program_name');
     end if;
     -- A name is words: no digits, links or symbols. Any script.
@@ -512,7 +567,8 @@ begin
 
   insert into st_sessions (company_id, member_id, token_hash) values (v_company, v_member, p_token_hash);
   update st_members set linked_at = coalesce(linked_at, now()), last_seen_at = now() where id = v_member;
-  return jsonb_build_object('status', 'ok', 'member_id', v_member, 'batch_id', v_batch, 'joined', v_joined);
+  return jsonb_build_object('status', 'ok', 'member_id', v_member, 'batch_id', v_batch, 'joined', v_joined,
+                            'by_link', v_join is not null);
 end
 $$;
 revoke all on function st_sign_in(text, uuid, text, text, text) from public, anon, authenticated;

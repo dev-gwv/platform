@@ -26,21 +26,29 @@ export function defaultDueAt(liveAt: string | null, deadlineDays: number): strin
 
 /**
  * When an assignment is due: its own date, else the default from its
- * mission's live. An assignment made after that default had already passed
- * (a course that starts at mission 8, an assignment added to an old mission)
- * is never born overdue: it is due the same number of days after it was made.
+ * mission's live. Nothing is ever born overdue: an assignment made after
+ * that default had passed (a course that starts at mission 8, one added to
+ * an old mission) is due the same number of days after it was made, and for
+ * a student who joined later (`joinedAt`) the same number of days after they
+ * joined.
  */
 export function assignmentDueAt(
   a: { due_at: string | null; kind: 'weekly' | 'monthly'; created_at?: string | null },
   missionLiveAt: string | null,
   deadlineDays: number,
+  joinedAt: string | null = null,
 ): string | null {
   if (a.due_at) return a.due_at
   if (a.kind !== 'weekly') return null
   const byLive = defaultDueAt(missionLiveAt, deadlineDays)
-  if (!byLive || !a.created_at) return byLive
-  const made = new Date(a.created_at).getTime()
-  return Number.isFinite(made) && made > new Date(byLive).getTime() ? defaultDueAt(a.created_at, deadlineDays) : byLive
+  if (!byLive) return byLive
+  let due = byLive
+  for (const from of [a.created_at ?? null, joinedAt]) {
+    if (!from) continue
+    const t = new Date(from).getTime()
+    if (Number.isFinite(t) && t > new Date(due).getTime()) due = defaultDueAt(from, deadlineDays) ?? due
+  }
+  return due
 }
 
 /** Sent by the deadline (to the minute). No deadline yet = on time. */

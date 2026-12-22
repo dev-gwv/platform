@@ -22,7 +22,8 @@ export interface GraduationRule {
   auto_issue: boolean
 }
 
-export const DEFAULT_GRADUATION_RULE: GraduationRule = { work: 'sent', may_miss: 0, min_attendance_pct: 0, paid_only: true, auto_issue: true }
+// The owner's sentence has no condition: every student who sends everything graduates, paid list or not.
+export const DEFAULT_GRADUATION_RULE: GraduationRule = { work: 'sent', may_miss: 0, min_attendance_pct: 0, paid_only: false, auto_issue: true }
 
 const int = (v: unknown, lo: number, hi: number, dflt: number): number => {
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN
@@ -42,14 +43,20 @@ export function graduationRule(raw: unknown): GraduationRule {
   }
 }
 
-/** Where one assignment stands for one student. */
-export type WorkState = 'none' | 'sent' | 'redo' | 'passed'
+/**
+ * Where one assignment stands for one student. `checking`: sent, and the AI
+ * has not answered yet -- it counts in what the student sees, but no
+ * certificate is given while a check is still running (its answer may be
+ * "send it again").
+ */
+export type WorkState = 'none' | 'checking' | 'sent' | 'redo' | 'passed'
 
 /** A send's status as the database holds it, as a WorkState. */
 export function workStateOf(status: string | null | undefined): WorkState {
   if (!status) return 'none'
   if (status === 'passed') return 'passed'
   if (status === 'needs_redo') return 'redo'
+  if (status === 'submitted' || status === 'ai_checking') return 'checking'
   return 'sent'
 }
 
@@ -61,6 +68,14 @@ export interface GraduationInput {
   lives: number
   /** On the paid list. */
   paid?: boolean
+  /**
+   * The course has run: every mission the batch plans has been made and its
+   * live class is over (or the batch is marked finished). Left out = true.
+   * Nobody graduates from a course still going, however much they have sent.
+   */
+  course_done?: boolean
+  /** The studio has looked at and saved the certificate's design. Left out = true. */
+  design_saved?: boolean
 }
 
 export interface Graduation {
@@ -77,37 +92,50 @@ export interface Graduation {
   attendance_ok: boolean
   /** Everything the rule asks is met. A batch with no assignment at all graduates nobody. */
   ready: boolean
+  /** Sends the AI is still checking: no certificate is given while there are any. */
+  checking: number
   /**
-   * The work is done but the certificate waits: attendance is short, the
-   * student is not on the paid list, or the coach gives certificates by hand.
+   * The work is done but the certificate waits: the course is still running,
+   * a check is still running, attendance is short, the student is not on the
+   * paid list, the certificate has not been designed, or the coach gives them
+   * by hand.
    */
-  blocked: 'attendance' | 'unpaid' | 'coach' | null
+  blocked: 'course' | 'checking' | 'attendance' | 'unpaid' | 'design' | 'coach' | null
   /** 0-100: how far along the way to graduating. */
   pct: number
 }
 
 const counts = (state: WorkState, rule: GraduationRule): boolean =>
-  rule.work === 'passed' ? state === 'passed' : state === 'sent' || state === 'passed'
+  rule.work === 'passed' ? state === 'passed' : state === 'sent' || state === 'checking' || state === 'passed'
 
 export function graduationOf(rule: GraduationRule, input: GraduationInput): Graduation {
   const total = input.work.length
   const missing = input.work.filter((w) => !counts(w.state, rule)).map((w) => w.id)
   const done = total - missing.length
-  const needed = Math.max(0, total - rule.may_miss)
+  // At least one is always asked, so "may miss 5" on a five-mission course cannot shut everyone out.
+  const needed = total > 0 ? Math.max(1, total - rule.may_miss) : 0
   const left = Math.max(0, needed - done)
+  const checking = input.work.filter((w) => w.state === 'checking').length
   const attendance_pct = input.lives > 0 ? Math.min(100, Math.floor((input.attended / input.lives) * 100)) : 0
   const attendance_ok = rule.min_attendance_pct <= 0 || attendance_pct >= rule.min_attendance_pct
   const workDone = total > 0 && needed > 0 && left === 0
-  const ready = workDone && attendance_ok
-  const blocked = !workDone
+  const courseDone = input.course_done !== false
+  const ready = workDone && attendance_ok && courseDone && checking === 0
+  const blocked: Graduation['blocked'] = !workDone
     ? null
-    : !attendance_ok
-      ? ('attendance' as const)
-      : rule.paid_only && input.paid === false
-        ? ('unpaid' as const)
-        : !rule.auto_issue
-          ? ('coach' as const)
-          : null
+    : !courseDone
+      ? 'course'
+      : checking > 0
+        ? 'checking'
+        : !attendance_ok
+          ? 'attendance'
+          : rule.paid_only && input.paid === false
+            ? 'unpaid'
+            : input.design_saved === false
+              ? 'design'
+              : !rule.auto_issue
+                ? 'coach'
+                : null
   return {
     total,
     done,
@@ -117,6 +145,7 @@ export function graduationOf(rule: GraduationRule, input: GraduationInput): Grad
     attendance_pct,
     attendance_ok,
     ready,
+    checking,
     blocked,
     pct: needed > 0 ? Math.min(100, Math.floor((Math.min(done, needed) / needed) * 100)) : 0,
   }
@@ -153,16 +182,45 @@ export function normalCertCode(raw: string): string | null {
 }
 
 /** Where a student stands on the way, for the admin's list. */
-export type GraduationStage = 'graduated' | 'ready' | 'close' | 'on_way' | 'behind'
+export type GraduationStage = 'graduated' | 'taken_back' | 'ready' | 'close' | 'on_way' | 'behind'
 
 /**
- * `graduated` holds a certificate that was not taken back; `ready` meets the
- * rule and waits for it; `close` has one or two assignments left; `behind`
- * has an open assignment past its deadline (or was asked to redo one).
+ * `graduated` holds a certificate; `taken_back` held one an admin took back
+ * (only the admin can give it back, so it is never counted as ready); `ready`
+ * meets the rule and waits for the certificate; `close` has one or two
+ * assignments left; `behind` has an open assignment past its deadline.
  */
-export function graduationStage(g: Pick<Graduation, 'ready' | 'left'>, hasCertificate: boolean, overdue: number): GraduationStage {
-  if (hasCertificate) return 'graduated'
+export function graduationStage(
+  g: Pick<Graduation, 'ready' | 'left'>,
+  certificate: 'held' | 'taken_back' | null,
+  overdue: number,
+): GraduationStage {
+  if (certificate === 'held') return 'graduated'
+  if (certificate === 'taken_back') return 'taken_back'
   if (g.ready) return 'ready'
   if (overdue > 0) return 'behind'
   return g.left > 0 && g.left <= 2 ? 'close' : 'on_way'
+}
+
+/**
+ * A name as it is printed on a certificate: spaces tidied, and a name typed
+ * all in capitals or all in small letters given its capitals ("PRIYA NAIR",
+ * "priya nair" -> "Priya Nair"). A name that already mixes cases is left as
+ * the person wrote it ("McDonald", "D'Souza").
+ */
+export function printedName(raw: string): string {
+  const name = raw.replace(/\s+/g, ' ').trim()
+  if (!name) return name
+  const letters = name.replace(/[^\p{L}]/gu, '')
+  if (!letters || (letters !== letters.toUpperCase() && letters !== letters.toLowerCase())) return name
+  // Only where the script has cases at all.
+  if (letters.toUpperCase() === letters.toLowerCase()) return name
+  return name.toLowerCase().replace(/(^|[\s.'-])(\p{L})/gu, (_, sep: string, ch: string) => sep + ch.toUpperCase())
+}
+
+/** May a name go on a certificate as the student typed it? Words only: 2 to 60 letters, no digits, links or symbols. */
+export function validPrintedName(raw: string): boolean {
+  const name = raw.replace(/\s+/g, ' ').trim()
+  // eslint-disable-next-line no-control-regex
+  return name.length >= 2 && name.length <= 60 && !/[0-9\u0000-\u001f<>@/\\:;{}|_=+~^%$#*!?"]/.test(name) && /\p{L}/u.test(name)
 }

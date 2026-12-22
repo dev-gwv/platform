@@ -7,7 +7,7 @@ import {
   type Progress,
   type WorkState,
 } from '@ipc/domain'
-import type { StCertificateBrief, StGraduationStage, StStudentGraduation } from '@ipc/contracts'
+import type { StCertificateBrief, StGraduationStage, StMember, StOverview, StStudentGraduation } from '@ipc/contracts'
 import type { BatchData, CertificateRow, MemberRow, Scored } from './shared'
 import { dueOf, isOpen, type AssignmentRow } from './work'
 
@@ -38,12 +38,32 @@ export function workStates(d: BatchData, memberId: string): { id: string; state:
   return orderedAssignments(d).map((a) => ({ id: a.id, state: workStateOf(mine.get(a.id)) }))
 }
 
-export function graduationFor(d: BatchData, member: MemberRow, progress: Pick<Progress, 'attended' | 'past'>): Graduation {
+/**
+ * Has the course run? Every mission the batch plans has been made and its
+ * live class is over, or the batch is marked finished. Certificates are given
+ * only then: a coach who adds missions week by week must not graduate a
+ * student after mission 1.
+ */
+export function courseDone(d: BatchData, now: number): boolean {
+  if (d.batch.status === 'finished') return true
+  if (!d.missions.length || d.missions.length < d.batch.mission_count) return false
+  return d.missions.every((m) => !!m.live_at && new Date(m.live_at).getTime() + m.duration_min * 60_000 <= now)
+}
+
+/** The studio has saved the certificate's design at least once (it is stored empty until then). */
+export const designSaved = (d: Pick<BatchData, 'batch'>): boolean => {
+  const c = d.batch.certificate
+  return !!c && typeof c === 'object' && Object.keys(c).length > 0
+}
+
+export function graduationFor(d: BatchData, member: MemberRow, progress: Pick<Progress, 'attended' | 'past'>, now: number): Graduation {
   return graduationOf(d.settings.graduation, {
     work: workStates(d, member.id),
     attended: progress.attended,
     lives: progress.past,
     paid: member.paid,
+    course_done: courseDone(d, now),
+    design_saved: designSaved(d),
   })
 }
 
@@ -51,10 +71,11 @@ export function graduationFor(d: BatchData, member: MemberRow, progress: Pick<Pr
 export function overdueCount(d: BatchData, memberId: string, now: number): number {
   const rule = d.settings.graduation
   const mine = new Map(d.submissions.filter((x) => x.member_id === memberId).map((x) => [x.assignment_id, x.status]))
+  const joinedAt = d.members.find((m) => m.id === memberId)?.created_at ?? null
   return d.assignments.filter((a) => {
     const state = workStateOf(mine.get(a.id))
-    const done = rule.work === 'passed' ? state === 'passed' : state === 'sent' || state === 'passed'
-    const due = dueOf(d, a)
+    const done = rule.work === 'passed' ? state === 'passed' : state === 'sent' || state === 'checking' || state === 'passed'
+    const due = dueOf(d, a, joinedAt)
     return !done && isOpen(d, a, now) && !!due && new Date(due).getTime() < now
   }).length
 }
@@ -63,7 +84,13 @@ export function overdueCount(d: BatchData, memberId: string, now: number): numbe
 export const holds = (c: CertificateRow | null | undefined): c is CertificateRow => !!c && !c.revoked_at
 
 export function stageOf(s: Pick<Scored, 'graduation' | 'overdue' | 'certificate'>): StGraduationStage {
-  return graduationStage(s.graduation, holds(s.certificate), s.overdue)
+  return graduationStage(s.graduation, !s.certificate ? null : s.certificate.revoked_at ? 'taken_back' : 'held', s.overdue)
+}
+
+/** Why a student who has done everything has no certificate yet, for the admin. */
+export function waitsFor(s: Pick<Scored, 'graduation' | 'overdue' | 'certificate'>): StMember['waits_for'] {
+  const b = s.graduation.blocked
+  return stageOf(s) === 'ready' && (b === 'unpaid' || b === 'design' || b === 'coach') ? b : null
 }
 
 /** "9 of 12": never more done than needed, so a bar never overflows. */
@@ -95,8 +122,18 @@ export function studentGraduation(d: BatchData, s: Scored, now: number): StStude
         state: mine.get(a.id) === 'needs_redo' ? ('redo' as const) : ('none' as const),
         open: isOpen(d, a, now),
       })),
+    checking: g.checking,
     // A certificate in hand (even one taken back) is the whole story; before that, say what it waits for.
-    blocked: s.certificate ? null : g.blocked,
+    // The phone never learns about payment or the design: both read as "your coach".
+    blocked: s.certificate ? null : g.blocked === 'unpaid' || g.blocked === 'design' ? 'coach' : g.blocked,
+    attendance:
+      d.settings.graduation.min_attendance_pct > 0
+        ? {
+            came: s.progress.attended,
+            of: s.progress.past,
+            need: Math.ceil((d.settings.graduation.min_attendance_pct / 100) * s.progress.past),
+          }
+        : null,
     certificate: s.certificate ? certificateBrief(s.certificate) : null,
     name_fix_left: holds(s.certificate) && s.certificate.name_fixes < 1,
   }
@@ -105,4 +142,52 @@ export function studentGraduation(d: BatchData, s: Scored, now: number): StStude
 /** Who should hold a certificate by the rule and does not have a row yet. */
 export function dueCertificates(scored: ReadonlyArray<Scored>): Scored[] {
   return scored.filter((s) => !s.certificate && s.graduation.ready && s.graduation.blocked === null)
+}
+
+/**
+ * What needs the admin, most pressing first (the screen makes each a sentence
+ * and one button, and shows the first four).
+ */
+export function needsOf(d: BatchData, scored: ReadonlyArray<Scored>, atRiskCount: number, now: number): StOverview['needs'] {
+  const here = new Set(d.members.filter((m) => !m.archived_at).map((m) => m.id))
+  const numberOf = new Map(d.missions.map((m) => [m.id, m.number]))
+  const needs: StOverview['needs'] = []
+  const push = (n: Partial<StOverview['needs'][number]> & { kind: StOverview['needs'][number]['kind']; count: number }) =>
+    needs.push({ missions: [], reason: null, days: null, ...n })
+
+  if (d.batch.paid_sync_error) push({ kind: 'list_error', count: 1, reason: d.batch.paid_sync_error })
+
+  // Missions whose live class is over (plus an hour and a half for Zoom to bring it) and whose attendance is not in.
+  const noAttendance = d.missions
+    .filter((m) => !m.recorded && !!m.live_at && new Date(m.live_at).getTime() + (m.duration_min + 90) * 60_000 <= now)
+    .map((m) => m.number)
+  if (noAttendance.length) push({ kind: 'no_attendance', count: noAttendance.length, missions: noAttendance })
+
+  const toLink = d.attendance.filter((a) => !a.member_id && a.matched_by !== 'ignored')
+  if (toLink.length) {
+    push({
+      kind: 'to_link',
+      count: toLink.length,
+      missions: [...new Set(toLink.map((a) => numberOf.get(a.mission_id)).filter((n): n is number => n !== undefined))].sort((a, b) => a - b),
+    })
+  }
+
+  const waiting = d.submissions.filter((x) => x.status === 'needs_review' && here.has(x.member_id))
+  if (waiting.length) {
+    const oldest = Math.min(...waiting.map((x) => new Date(x.submitted_at).getTime()))
+    push({ kind: 'to_check', count: waiting.length, days: Math.max(0, Math.floor((now - oldest) / 86_400_000)) })
+  }
+
+  // Finished and waiting on the studio: one row a reason, the reason an admin can act on first.
+  for (const reason of ['design', 'unpaid', 'coach'] as const) {
+    const n = scored.filter((s) => waitsFor(s) === reason).length
+    if (n) push({ kind: 'finished', count: n, reason })
+  }
+
+  if (atRiskCount) push({ kind: 'at_risk', count: atRiskCount })
+
+  const week = now - 7 * 86_400_000
+  const joined = d.members.filter((m) => !m.archived_at && m.source === 'self' && !m.paid && new Date(m.created_at).getTime() >= week).length
+  if (joined) push({ kind: 'self_joined', count: joined })
+  return needs
 }

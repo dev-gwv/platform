@@ -171,6 +171,9 @@ describe('an assignment made late is never born overdue', () => {
     expect(assignmentDueAt({ ...weekly, created_at: '2026-12-15T10:00:00.000Z' }, '2026-12-12T05:30:00.000Z', 4)).toBe('2026-12-16T18:29:00.000Z')
     // Made on 20 Dec, after it: due 24 Dec 11:59 pm IST.
     expect(assignmentDueAt({ ...weekly, created_at: '2026-12-20T10:00:00.000Z' }, '2026-12-12T05:30:00.000Z', 4)).toBe('2026-12-24T18:29:00.000Z')
+    // A student who joined on 22 Dec owes it 4 days from then, whichever came later.
+    expect(assignmentDueAt(weekly, '2026-12-12T05:30:00.000Z', 4, '2026-12-22T10:00:00.000Z')).toBe('2026-12-26T18:29:00.000Z')
+    expect(assignmentDueAt(weekly, '2026-12-12T05:30:00.000Z', 4, '2026-12-01T10:00:00.000Z')).toBe('2026-12-16T18:29:00.000Z')
     // Its own date always wins.
     expect(assignmentDueAt({ ...weekly, due_at: '2026-12-13T00:00:00.000Z', created_at: '2026-12-20T10:00:00.000Z' }, '2026-12-12T05:30:00.000Z', 4)).toBe('2026-12-13T00:00:00.000Z')
   })

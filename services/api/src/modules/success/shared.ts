@@ -19,16 +19,22 @@ import {
   type StBatch,
   type StMember,
   type StMission,
-  type StOverview,
   type StStudentState,
 } from '@ipc/contracts'
-import { certificateBrief, graduationFor, graduationNumbers, overdueCount, stageOf, studentGraduation } from './graduation'
-import { graduationWords } from '@ipc/domain'
+import {
+  certificateBrief,
+  designSaved,
+  graduationFor,
+  graduationNumbers,
+  overdueCount,
+  stageOf,
+  studentGraduation,
+  waitsFor,
+} from './graduation'
 import {
   dueOf,
   loadWork,
   studentAssignments,
-  workCounts,
   type AssignmentRow,
   type SubmissionRow,
 } from './work'
@@ -65,6 +71,9 @@ export interface BatchRow {
   ingest_key: string
   ingest_last_at: string | null
   ingest_count: number
+  ingest_last_error: string | null
+  ingest_last_error_at: string | null
+  bare_join: boolean
   certificate: unknown
 }
 
@@ -98,6 +107,7 @@ export interface CertificateRow {
   issued_at: string
   issued_by: string | null
   name_fixes: number
+  name_before: string | null
   revoked_at: string | null
 }
 
@@ -135,13 +145,15 @@ export const BATCH_COLUMNS = (sql: TransactionSql) => sql`
   b.id, b.company_id, b.program_id, p.name as program_name, p.app_title, b.name,
   to_char(b.starts_on, 'YYYY-MM-DD') as starts_on, b.mission_count, b.status, b.settings,
   b.paid_sheet_url, b.paid_sheet_map, b.paid_synced_at, b.paid_sync_error, b.open_signin, b.zoom_ignore,
-  b.zoom_meeting_id, b.join_url, b.join_code, b.ingest_key, b.ingest_last_at, b.ingest_count, b.certificate,
+  b.zoom_meeting_id, b.join_url, b.join_code, b.ingest_key, b.ingest_last_at, b.ingest_count,
+  b.ingest_last_error, b.ingest_last_error_at, b.bare_join, b.certificate,
   (select count(*)::int from st_members m where m.batch_id = b.id and m.archived_at is null) as members`
 
 export const MISSION_COLUMNS = (sql: TransactionSql) => sql`
   id, batch_id, number, title, live_at, duration_min, zoom_meeting_id, join_url, recording_url,
   how_to_url, attendance_source, zoom_synced_at, zoom_sync_error,
-  (attendance_source is not null or exists (select 1 from st_attendance a where a.mission_id = st_missions.id)) as recorded`
+  -- Recorded = the class's attendance is in (Zoom, a file, or "everyone else did not come"). One mark by hand is not.
+  (attendance_source is not null) as recorded`
 
 /**
  * Everything about one batch, or null. RLS decides whose under withUser; the caller does under withService.
@@ -164,7 +176,7 @@ export async function loadBatch(sql: TransactionSql, batchId: string, opts: { re
      where m.batch_id = ${batchId}`
   const work = await loadWork(sql, batchId)
   const certificates = await sql<CertificateRow[]>`
-    select id, member_id, number, code, name, program_name, batch_name, issued_at, issued_by, name_fixes, revoked_at
+    select id, member_id, number, code, name, program_name, batch_name, issued_at, issued_by, name_fixes, name_before, revoked_at
       from st_certificates where batch_id = ${batchId}`
   return {
     batch,
@@ -206,7 +218,11 @@ export function batchOut(b: BatchRow): StBatch {
     ingest_key: b.ingest_key,
     ingest_last_at: b.ingest_last_at,
     ingest_count: b.ingest_count,
+    ingest_last_error: b.ingest_last_error,
+    ingest_last_error_at: b.ingest_last_error_at,
+    bare_join: b.bare_join,
     certificate: certificateDesign(b.certificate),
+    certificate_saved: designSaved({ batch: b }),
   }
 }
 
@@ -215,14 +231,28 @@ export function missionOut(m: MissionRow): StMission {
   return rest
 }
 
-const missionInputs = (d: BatchData): MissionInput[] =>
-  d.missions.map((m) => ({
-    id: m.id,
-    number: m.number,
-    live_at: m.live_at,
-    duration_min: m.duration_min,
-    recorded: m.recorded,
-  }))
+/** How long a recorded mission that still has Zoom names to link holds off "missed" for those with no row. */
+const LINK_GRACE_MS = 48 * 3_600_000
+
+/**
+ * The missions as the engine reads them. A mission whose attendance is in but
+ * still has Zoom names nobody has linked (a phone that joined as "Redmi Note
+ * 9") is not final yet: for two days after the live, a student with no row
+ * stays "being counted" instead of "missed".
+ */
+const missionInputs = (d: BatchData, now: number): MissionInput[] => {
+  const toLink = new Set(d.attendance.filter((a) => !a.member_id && a.matched_by !== 'ignored').map((a) => a.mission_id))
+  return d.missions.map((m) => {
+    const end = m.live_at ? new Date(m.live_at).getTime() + m.duration_min * 60_000 : NaN
+    return {
+      id: m.id,
+      number: m.number,
+      live_at: m.live_at,
+      duration_min: m.duration_min,
+      recorded: m.recorded && !(toLink.has(m.id) && now < end + LINK_GRACE_MS),
+    }
+  })
+}
 
 /** One student's assignments as the points engine reads them: due dates, and their passed sends. */
 export function workInputs(d: BatchData, memberId: string): WorkInput[] {
@@ -255,7 +285,7 @@ export interface Scored {
 
 /** Every student's progress and rank in a batch. Removed students (loaded only on request) are left out. */
 export function scoreBatch(d: BatchData, now: number): Scored[] {
-  const missions = missionInputs(d)
+  const missions = missionInputs(d, now)
   const byMember = new Map<string, AttendanceDbRow[]>()
   for (const a of d.attendance)
     if (a.member_id) byMember.set(a.member_id, [...(byMember.get(a.member_id) ?? []), a])
@@ -274,7 +304,7 @@ export function scoreBatch(d: BatchData, now: number): Scored[] {
       return {
         member,
         progress,
-        graduation: graduationFor(d, member, progress),
+        graduation: graduationFor(d, member, progress, now),
         overdue: overdueCount(d, member.id, now),
         certificate: certs.get(member.id) ?? null,
       }
@@ -338,110 +368,14 @@ export function memberOut(s: Scored): StMember {
     past: s.progress.past,
     ...graduationNumbers(s.graduation),
     stage: stageOf(s),
+    waits_for: waitsFor(s),
     certificate: s.certificate ? certificateBrief(s.certificate) : null,
     removed_at: s.member.archived_at,
   }
 }
 
-const isPastAt = (m: { live_at: string | null }, now: number) =>
+export const isPastAt = (m: { live_at: string | null }, now: number) =>
   !!m.live_at && new Date(m.live_at).getTime() <= now
-
-/** The admin's overview of a batch. `sheetReader`: the address a private sheet is shared with, when the server has one. */
-export function overviewOf(d: BatchData, now: number, zoomConfigured: boolean, sheetReader: string | null = null): StOverview {
-  const scored = scoreBatch(d, now)
-  const past = d.missions.filter((m) => isPastAt(m, now))
-  const students = d.members.length
-  const lastPast = past[past.length - 1]
-  const rowsOf = (id: string) => d.attendance.filter((a) => a.mission_id === id)
-  const last = lastPast
-    ? (() => {
-        // Came = as the engine counts it: a row marked absent by hand is not "came".
-        const rows = rowsOf(lastPast.id).filter((a) => a.member_id && (a.minutes > 0 || a.stayed_to_end))
-        const came = rows.length
-        return {
-          number: lastPast.number,
-          came,
-          stayed: rows.filter((a) => a.stayed_to_end).length,
-          pct: students ? Math.round((came / students) * 100) : 0,
-        }
-      })()
-    : null
-  // At risk: missed the last two lives, or two or more assignments past their deadline. Graduates are not.
-  const risk = scored
-    .filter((s) => !s.certificate && (atRisk(s.progress) || s.overdue >= 2))
-    .map((s) => {
-      const missed = s.progress.missions
-        .filter((m) => m.state === 'missed')
-        .slice(-2)
-        .map((m) => m.number)
-      return {
-        id: s.member.id,
-        name: s.member.name,
-        phone: s.member.phone_norm,
-        reason: atRisk(s.progress) ? `Missed missions ${missed.join(' and ')}` : `${s.overdue} assignments overdue`,
-      }
-    })
-  const stages = scored.map((s) => stageOf(s))
-  const here = new Set(d.members.filter((m) => !m.archived_at).map((m) => m.id))
-  const started = d.missions.filter((m) => isPastAt(m, now))
-  const synced = d.missions
-    .map((m) => m.zoom_synced_at)
-    .filter((x): x is string => !!x)
-    .sort()
-  return {
-    batch: batchOut({ ...d.batch, members: students }),
-    week:
-      Math.min(d.batch.mission_count, past.length + (past.length < d.missions.length ? 1 : 0)) || 1,
-    students,
-    linked: d.members.filter((m) => m.linked_at).length,
-    last_live: last,
-    average_success: scored.length
-      ? Math.round(scored.reduce((n, s) => n + s.progress.success_pct, 0) / scored.length)
-      : 0,
-    unmatched: d.attendance.filter((a) => !a.member_id && a.matched_by !== 'ignored').length,
-    at_risk: risk,
-    missions: d.missions.map((m) => {
-      const rows = rowsOf(m.id)
-      const had = rows.length > 0
-      return {
-        ...missionOut(m),
-        registered: students,
-        came: had ? rows.filter((a) => a.member_id && (a.minutes > 0 || a.stayed_to_end)).length : null,
-        till_end: had ? rows.filter((a) => a.member_id && a.stayed_to_end).length : null,
-        unmatched: rows.filter((a) => !a.member_id && a.matched_by !== 'ignored').length,
-        past: isPastAt(m, now),
-        work: (() => {
-          const a = d.assignments.find((x) => x.mission_id === m.id)
-          return a ? { id: a.id, due_at: dueOf(d, a), ...workCounts(d, a.id) } : null
-        })(),
-      }
-    }),
-    monthly: d.assignments
-      .filter((a) => a.kind === 'monthly')
-      .map((a) => ({ id: a.id, title: a.title, due_at: dueOf(d, a), ...workCounts(d, a.id) })),
-    to_check: d.submissions.filter((x) => x.status === 'needs_review' && here.has(x.member_id)).length,
-    mission_now: started[started.length - 1]?.number ?? d.missions[0]?.number ?? null,
-    mission_last: d.missions[d.missions.length - 1]?.number ?? null,
-    graduation: {
-      graduated: stages.filter((x) => x === 'graduated').length,
-      waiting: stages.filter((x) => x === 'ready').length,
-      close: stages.filter((x) => x === 'close').length,
-      behind: stages.filter((x) => x === 'behind').length,
-      rule: graduationWords(d.settings.graduation),
-    },
-    files_bytes: d.submissions
-      .filter((x) => x.files.length > 0)
-      .reduce((n, x) => n + (x.files_meta ?? []).reduce((m, f) => m + (Number(f.size) || 0), 0), 0),
-    sheet_reader: sheetReader,
-    zoom: { configured: zoomConfigured, last_synced_at: synced[synced.length - 1] ?? null },
-    paid: {
-      configured: !!d.batch.paid_sheet_url,
-      matched: d.members.filter((m) => m.paid).length,
-      synced_at: d.batch.paid_synced_at,
-      error: d.batch.paid_sync_error,
-    },
-  }
-}
 
 // ── The student's own view ─────────────────────────────────────────────
 
@@ -481,6 +415,7 @@ export function studentStateOf(d: BatchData, memberId: string, now: number): StS
     },
     graduation: studentGraduation(d, me, now),
     keep_files_days: d.settings.keep_files_days,
+    help: { whatsapp: d.settings.help_whatsapp, email: d.settings.help_email },
     assignments: studentAssignments(d, memberId, now),
     missions: d.missions.map((m) => {
       const r = byId.get(m.id)!

@@ -45,13 +45,14 @@ export const stCertificateDesign = z.object({
   title: z.string().trim().max(60).default('Certificate of Completion'),
   intro: z.string().trim().max(80).default('This is to certify that'),
   /** May hold {name} {program} {batch} {date} {studio}. */
-  body: z.string().trim().max(300).default('has successfully completed {program} ({batch}), attending the live sessions and sending every assignment.'),
+  // Says only what the system checked; the studio adds any further claim in its own words.
+  body: z.string().trim().max(300).default('has successfully completed {program} ({batch}).'),
   name_font: z.enum(['script', 'serif']).default('script'),
   signer_name: z.string().trim().max(60).default(''),
   signer_title: z.string().trim().max(80).default(''),
-  /** About 150 KB and 250 KB of picture at most: made small in the browser before it is saved. */
-  signature: picture(220_000),
-  logo: picture(360_000),
+  /** About 40 KB and 80 KB of picture at most (600 px and 800 px wide): made small in the browser before it is saved. */
+  signature: picture(60_000),
+  logo: picture(115_000),
   show_seal: z.boolean().default(true),
   seal_word: z.string().trim().max(12).default('Graduate'),
   show_qr: z.boolean().default(true),
@@ -71,13 +72,13 @@ export const stGraduationRule = z.object({
   may_miss: z.number().int().min(0).max(60).default(0),
   /** The least share of the lives they came to, 0-100. 0 = attendance is not asked. */
   min_attendance_pct: z.number().int().min(0).max(100).default(0),
-  /** Only students marked paid get the certificate; the others wait for the admin. */
-  paid_only: z.boolean().default(true),
+  /** Only students marked paid get the certificate; the others wait for the admin. Off by default: the owner's sentence has no condition. */
+  paid_only: z.boolean().default(false),
   /** Certificates are given by themselves the moment the rule is met; off = the admin presses Issue. */
   auto_issue: z.boolean().default(true),
 })
 export type StGraduationRule = z.infer<typeof stGraduationRule>
-export const DEFAULT_ST_GRADUATION: StGraduationRule = { work: 'sent', may_miss: 0, min_attendance_pct: 0, paid_only: true, auto_issue: true }
+export const DEFAULT_ST_GRADUATION: StGraduationRule = { work: 'sent', may_miss: 0, min_attendance_pct: 0, paid_only: false, auto_issue: true }
 
 const pts = z.number().int().min(0).max(10_000)
 export const stSettings = z.object({
@@ -98,8 +99,13 @@ export const stSettings = z.object({
   deadline_days: z.number().int().min(0).max(60).default(4),
   /** Who graduates (0343). The owner's rule by default: every assignment sent. */
   graduation: stGraduationRule.default(DEFAULT_ST_GRADUATION),
-  /** A send's photos and files are removed this many days after it is checked (0343). 0 = kept. */
+  /** A send's photos and files are removed this many days after it passes (0343). 0 = kept. */
   keep_files_days: z.number().int().min(0).max(365).default(7),
+  /** The WhatsApp number a stuck student messages ("Message your coach"), ten digits (0343). */
+  help_whatsapp: z
+    .union([z.string().trim().regex(/^[6-9][0-9]{9}$/, 'A WhatsApp number is ten digits.'), z.literal('')])
+    .nullish()
+    .transform((v) => (v ? v : null)),
   help_email: z
     .union([z.string().trim().toLowerCase().email().max(200), z.literal('')])
     .nullish()
@@ -146,7 +152,14 @@ export const stBatch = z.object({
   ingest_key: z.string(),
   ingest_last_at: isoDateTime.nullable(),
   ingest_count: z.number().int(),
+  /** Why the last push could not be read, and when (0343). */
+  ingest_last_error: z.string().nullable().default(null),
+  ingest_last_error_at: isoDateTime.nullable().default(null),
+  /** New numbers can also join at the plain /success address (only the batches running before 0343). */
+  bare_join: z.boolean().default(false),
   certificate: stCertificateDesign,
+  /** The studio has saved the certificate at least once (0343): until then none is given by itself. */
+  certificate_saved: z.boolean().default(false),
 })
 export type StBatch = z.infer<typeof stBatch>
 
@@ -164,6 +177,8 @@ export const stBatchRequest = z.object({
   first_number: z.number().int().min(1).max(100).default(1),
   zoom_meeting_id: zoomId,
   join_url: optUrl,
+  /** "Same settings and certificate as Batch 7" (0343): the batch to copy settings, certificate and Zoom link from. */
+  copy_from: uuid.nullish(),
 })
 /**
  * Plan a batch's missions again (0332): mission `first_number` is live at
@@ -194,6 +209,13 @@ export const stBatchPatch = z.object({
   zoom_meeting_id: zoomId,
   join_url: optUrl,
   certificate: stCertificateDesign.optional(),
+  /** Save nothing: answer what saving would do (certificates given, files removed), for the confirm (0343). */
+  dry: z.boolean().optional(),
+})
+/** What a save would set off at once. */
+export const stBatchDryRun = z.object({
+  would_issue: z.number().int(),
+  would_remove: z.object({ sends: z.number().int(), bytes: z.number().int() }),
 })
 /** Make a new join link or a new list-push address; the old one stops working at once. */
 export const stNewKeyRequest = z.object({ which: z.enum(['join', 'ingest']) })
@@ -230,11 +252,13 @@ export const stMissionRequest = z.object({
 
 // ── Graduation and certificates (0343) ─────────────────────────────────
 /**
- * Where a student stands: `graduated` holds a certificate; `ready` meets the
- * rule and waits for it (unpaid, or the admin issues by hand); `close` has one
- * or two assignments left; `behind` has an open one past its deadline.
+ * Where a student stands: `graduated` holds a certificate; `taken_back` held
+ * one an admin took back; `ready` meets the rule and waits for it (not on the
+ * paid list, the certificate is not designed, or the admin gives them by
+ * hand); `close` has one or two assignments left; `behind` has an open one
+ * past its deadline.
  */
-export const stGraduationStage = z.enum(['graduated', 'ready', 'close', 'on_way', 'behind'])
+export const stGraduationStage = z.enum(['graduated', 'taken_back', 'ready', 'close', 'on_way', 'behind'])
 export type StGraduationStage = z.infer<typeof stGraduationStage>
 export const stCertificateBrief = z.object({
   id: uuid,
@@ -246,6 +270,17 @@ export const stCertificateBrief = z.object({
   revoked_at: isoDateTime.nullable(),
 })
 export type StCertificateBrief = z.infer<typeof stCertificateBrief>
+/** A certificate in the admin's list: whose it is, and whether the student changed the name themselves. */
+export const stCertificateRow = stCertificateBrief.extend({
+  member_id: uuid,
+  member_name: z.string(),
+  /** What it read before the student's own correction; null when they made none. */
+  name_before: z.string().nullable(),
+})
+export type StCertificateRow = z.infer<typeof stCertificateRow>
+/** "Give their certificates": to everyone ready, or only those marked paid. */
+export const stIssueReadyRequest = z.object({ include_unpaid: z.boolean().default(false) })
+export const stIssueReadyResult = z.object({ given: z.number().int() })
 /** Give a student their certificate by hand, whatever the rule says; `name` = as it should be printed. */
 export const stCertificateIssueRequest = z.object({ name: z.string().trim().min(2).max(80).optional() })
 /** Correct the printed name, take a certificate back (with why), or give it back. */
@@ -273,6 +308,8 @@ export const stVerify = z.object({
   doc: stCertificateDoc.nullable(),
 })
 export type StVerify = z.infer<typeof stVerify>
+/** A join link's first screen: whose batch it is and whether it still takes new students. */
+export const stJoinInfo = z.object({ app_title: z.string(), program_name: z.string(), batch_name: z.string(), open: z.boolean() })
 /** The student corrects the spelling of their own name on the certificate, once. */
 export const stCertificateNameRequest = z.object({ name: z.string().trim().min(2).max(80) })
 
@@ -299,6 +336,8 @@ export const stMember = z.object({
   work_done: z.number().int().default(0),
   work_needed: z.number().int().default(0),
   stage: stGraduationStage.default('on_way'),
+  /** Why a ready student has no certificate yet: not marked paid, the certificate not designed, or waiting for the admin. */
+  waits_for: z.enum(['unpaid', 'design', 'coach']).nullable().default(null),
   certificate: stCertificateBrief.nullable().default(null),
   removed_at: isoDateTime.nullable().default(null),
 })
@@ -343,8 +382,9 @@ export const stAttendanceRow = z.object({
   member_name: z.string().nullable(),
   zoom_name: z.string(),
   zoom_email: z.string().nullable(),
-  joined_at: isoDateTime,
-  left_at: isoDateTime,
+  /** Null on a row made by hand for someone Zoom never saw. */
+  joined_at: isoDateTime.nullable(),
+  left_at: isoDateTime.nullable(),
   minutes: z.number().int(),
   stayed_to_end: z.boolean(),
   matched_by: stMatchedBy.nullable(),
@@ -359,6 +399,8 @@ export const stAttendanceView = z.object({
   /** Students with no row: they did not come. */
   absent: z.array(z.object({ id: uuid, name: z.string() })),
   session_minutes: z.number().int().nullable(),
+  /** Zoom names this batch was told are not students (0343), so a wrong one can be undone. */
+  ignored: z.array(z.string()).default([]),
 })
 /**
  * Mark one student by hand (0343): came and stayed, came and left early, did
@@ -367,6 +409,8 @@ export const stAttendanceView = z.object({
  */
 export const stManualMark = z.enum(['present', 'left', 'absent', 'clear'])
 export const stManualAttendanceRequest = z.object({ member_id: uuid, mark: stManualMark })
+/** Take a Zoom name back off the batch's "not a student" list. */
+export const stIgnoreUndoRequest = z.object({ name: z.string().trim().min(1).max(200) })
 
 export const stCsvRequest = z.object({
   csv: z.string().min(1).max(3_000_000),
@@ -388,9 +432,29 @@ export const stCsvPreview = z.object({
 export const stLinkRequest = z.object({
   member_id: uuid.nullable(),
   ignore: z.boolean().default(false),
+  /** False = for this mission only: the name is not remembered for next week ("Don't know", a shared device). */
+  remember: z.boolean().default(true),
 })
 
 // ── Admin: overview ────────────────────────────────────────────────────
+/**
+ * One thing that needs the admin. `list_error`: the student list could not be
+ * read (`reason`). `no_attendance`: missions that ran and have none
+ * (`missions`). `to_link`: Zoom names to link. `to_check`: sends waiting,
+ * `days` = how long the oldest has waited. `finished`: students who have done
+ * everything and wait for their certificate (`reason`: unpaid, design, coach).
+ * `at_risk`: missed the last two lives. `self_joined`: joined by themselves
+ * in the last 7 days and not marked paid.
+ */
+export const stNeed = z.object({
+  kind: z.enum(['list_error', 'no_attendance', 'to_link', 'to_check', 'finished', 'at_risk', 'self_joined']),
+  count: z.number().int(),
+  missions: z.array(z.number().int()).default([]),
+  reason: z.string().nullable().default(null),
+  days: z.number().int().nullable().default(null),
+})
+export type StNeed = z.infer<typeof stNeed>
+
 export const stOverview = z.object({
   batch: stBatch,
   week: z.number().int(),
@@ -448,8 +512,15 @@ export const stOverview = z.object({
   graduation: z
     .object({ graduated: z.number().int(), waiting: z.number().int(), close: z.number().int(), behind: z.number().int(), rule: z.string() })
     .default({ graduated: 0, waiting: 0, close: 0, behind: 0, rule: '' }),
-  /** Photos and files students have sent that are still stored, in bytes (0343). */
+  /** Photos and files students have sent that are still stored, in bytes (0343), and the part waiting for a check. */
   files_bytes: z.number().int().default(0),
+  files_waiting_bytes: z.number().int().default(0),
+  /** Whether the course has run (0343): certificates are given only once it has. */
+  course: z
+    .object({ done: z.boolean(), last_live_at: isoDateTime.nullable(), planned: z.number().int(), made: z.number().int() })
+    .default({ done: false, last_live_at: null, planned: 0, made: 0 }),
+  /** What needs the admin, most pressing first (0343). The screen turns each into a sentence and one button. */
+  needs: z.array(stNeed).default([]),
   zoom: z.object({ configured: z.boolean(), last_synced_at: isoDateTime.nullable() }),
   /** The address a private sheet is shared with, when the server can read one (0343). */
   sheet_reader: z.string().nullable().default(null),
@@ -536,8 +607,17 @@ export const stStudentGraduation = z.object({
   rule: z.string(),
   /** What is still to do, in order: not sent, or asked to redo. */
   missing: z.array(z.object({ assignment_id: uuid, title: z.string(), mission_number: z.number().int().nullable(), state: z.enum(['none', 'redo']), open: z.boolean() })),
-  /** The rule is met but the certificate waits: not on the paid list, attendance short, or for the coach to give it. */
-  blocked: z.enum(['unpaid', 'attendance', 'coach']).nullable(),
+  /** Sends still being checked: they count, and the certificate comes with the answer. */
+  checking: z.number().int().default(0),
+  /**
+   * Everything is sent but the certificate waits: the course is still running,
+   * a check is still running, attendance is short, or the coach has to give
+   * it (which also stands for "not on the paid list" -- a student's payment
+   * is never sent to the phone).
+   */
+  blocked: z.enum(['course', 'checking', 'attendance', 'coach']).nullable(),
+  /** When attendance is asked: lives they came to, of those that count, and how many the rule needs. */
+  attendance: z.object({ came: z.number().int(), of: z.number().int(), need: z.number().int() }).nullable().default(null),
   certificate: stCertificateBrief.nullable(),
   /** They may still correct the spelling of their name on it, once. */
   name_fix_left: z.boolean(),
@@ -570,9 +650,11 @@ export const stStudentState = z.object({
     work_passed: z.number().int(),
   }),
   /** The way to graduating (0343). */
-  graduation: stStudentGraduation.default({ total: 0, done: 0, needed: 0, left: 0, pct: 0, rule: '', missing: [], blocked: null, certificate: null, name_fix_left: false }),
-  /** Photos and files are removed this many days after a send is checked; 0 = kept (0343). */
+  graduation: stStudentGraduation.default({ total: 0, done: 0, needed: 0, left: 0, pct: 0, rule: '', missing: [], checking: 0, blocked: null, attendance: null, certificate: null, name_fix_left: false }),
+  /** Photos and files are removed this many days after a send passes; 0 = kept (0343). */
   keep_files_days: z.number().int().default(0),
+  /** Where "Message your coach" goes (0343): the batch's WhatsApp number, else its help email. */
+  help: z.object({ whatsapp: z.string().nullable(), email: z.string().nullable() }).default({ whatsapp: null, email: null }),
   missions: z.array(stStudentMission),
   assignments: z.array(z.lazy(() => stStudentAssignment)),
   how_points: z.array(z.string()),
@@ -747,6 +829,8 @@ export const stQueueItem = z.object({
   member_name: z.string(),
 })
 export type StQueueItem = z.infer<typeof stQueueItem>
+/** The queue a page at a time (0343): `more` = there are older ones. */
+export const stQueuePage = z.object({ items: z.array(stQueueItem), more: z.boolean() })
 
 export const stReviewRequest = z
   .object({
@@ -759,6 +843,8 @@ export const stReviewRequest = z
       .transform((v) => (v ? v : null)),
     /** 0-10; on a pass, the quality bonus. Left out: the AI's score stays. */
     score: z.number().int().min(0).max(10).nullish(),
+    /** When the version on the mentor's screen was sent (0343): a newer one is not decided by mistake. */
+    submitted_at: isoDateTime.optional(),
   })
   .refine((v) => v.decision === 'pass' || !!v.note, {
     message: 'Say what to change, so the student can redo it.',

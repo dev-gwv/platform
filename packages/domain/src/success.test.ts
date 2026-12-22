@@ -251,6 +251,12 @@ describe('nothing is held against anyone before the data is in (0343)', () => {
     expect(atRisk(memberProgress(S, three, [came('m1')], live3 + 20 * 60_000))).toBe(false)
   })
 
+  it('still reads "live" while the class is on even if something was already saved for it', () => {
+    const marked = three.map((m) => ({ ...m, recorded: true }))
+    expect(memberProgress(S, marked, [came('m1'), came('m2')], live3 + 20 * 60_000).missions[2]!.state).toBe('live')
+    expect(memberProgress(S, marked, [came('m1'), came('m2')], live3 + (120 + 31) * 60_000).missions[2]!.state).toBe('missed')
+  })
+
   it('reads "pending" once the class is over and the attendance is still out, for as long as it takes', () => {
     const later = memberProgress(S, three, [came('m1'), came('m2')], live3 + (120 + 31) * 60_000)
     expect(later.missions[2]!.state).toBe('pending')
@@ -303,6 +309,16 @@ describe('when the class really ended (0343)', () => {
     expect(new Date(w.start).toISOString()).toBe(new Date(at('16:00')).toISOString())
     expect(stayedTillEnd([visit('16:00', '18:00')], w, S.stayed)).toBe(true)
     expect(sessionWindow(at('11:00'), 120, room)!.moved).toBeUndefined()
+  })
+
+  it('starts when the room filled, for a class the host opened late', () => {
+    // Set for 11:00, everyone let in at 11:30, ended 13:30.
+    const late = Array.from({ length: 8 }, () => visit('11:30', '13:30'))
+    const w = sessionWindow(at('11:00'), 120, late)!
+    expect(w.moved).toBeUndefined()
+    expect((w.end - w.start) / 60_000).toBe(120)
+    // In from the first minute to the last: stayed. (Measured from 11:00 this would be 80% of 150 minutes.)
+    expect(stayedTillEnd([visit('11:35', '13:30')], w, S.stayed)).toBe(true)
   })
 
   it('lets someone who left as the host said goodbye count, even with "last 0 minutes"', () => {

@@ -129,6 +129,14 @@ function spaced(ctx: Ctx, text: string, x: number, y: number, gap: number, align
   return total
 }
 
+/**
+ * The script face holds Latin letters only: a name in another script (or with
+ * a letter it lacks) is drawn in the serif style, where the phone's own
+ * letters sit well, whatever the design asks.
+ */
+// eslint-disable-next-line no-control-regex
+export const scriptFits = (name: string): boolean => /^[\u0000-\u00ff\u2018\u2019]*$/.test(name)
+
 /** The largest size (px) at which the text fits the width, between the two. */
 function fit(ctx: Ctx, text: string, font: (px: number) => string, width: number, from: number, least: number, gap = 0): number {
   let px = from
@@ -408,7 +416,7 @@ function classicOrRoyal(ctx: Ctx, d: CertificateData, s: StCertificateDesign, p:
 
   // The graduate.
   ctx.fillStyle = p.ink
-  const script = s.name_font === 'script'
+  const script = s.name_font === 'script' && scriptFits(d.name)
   fit(ctx, d.name, (px) => (script ? `400 ${px}px ${SCRIPT}` : `700 ${px}px ${SERIF}`), 1400, script ? 168 : 112, 60)
   ctx.fillText(d.name, cx, script ? 690 : 672)
   ctx.strokeStyle = alpha(p.accent, 0.75)
@@ -476,7 +484,7 @@ function modern(ctx: Ctx, d: CertificateData, s: StCertificateDesign, p: Palette
   ctx.fillText(s.intro.trim() || 'This is to certify that', left, 520)
 
   ctx.fillStyle = p.ink
-  const script = s.name_font === 'script'
+  const script = s.name_font === 'script' && scriptFits(d.name)
   fit(ctx, d.name, (px) => (script ? `400 ${px}px ${SCRIPT}` : `700 ${px}px ${SERIF}`), 1380, script ? 170 : 124, 60)
   ctx.fillText(d.name, left - (script ? 6 : 0), script ? 690 : 672)
 

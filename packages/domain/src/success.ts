@@ -49,8 +49,10 @@ export interface SuccessSettings {
   help_email: string | null
   /** Who graduates (0343). */
   graduation: GraduationRule
-  /** A send's files are removed this many days after it is checked; 0 = kept (0343). */
+  /** A send's files are removed this many days after it passes; 0 = kept (0343). */
   keep_files_days: number
+  /** The WhatsApp number a stuck student messages, ten digits (0343). */
+  help_whatsapp: string | null
 }
 
 export const DEFAULT_SUCCESS_SETTINGS: SuccessSettings = {
@@ -68,6 +70,7 @@ export const DEFAULT_SUCCESS_SETTINGS: SuccessSettings = {
   help_email: null,
   graduation: graduationRule(null),
   keep_files_days: 7,
+  help_whatsapp: null,
 }
 
 const clampInt = (v: unknown, lo: number, hi: number, dflt: number): number => {
@@ -109,6 +112,7 @@ export function successSettings(raw: unknown): SuccessSettings {
         : null,
     graduation: graduationRule(r['graduation']),
     keep_files_days: clampInt(r['keep_files_days'], 0, 365, d.keep_files_days),
+    help_whatsapp: typeof r['help_whatsapp'] === 'string' && /^[6-9][0-9]{9}$/.test(r['help_whatsapp'].trim()) ? r['help_whatsapp'].trim() : null,
   }
 }
 
@@ -209,10 +213,11 @@ export function roomSpan(visits: ReadonlyArray<Interval>): { start: number; end:
 }
 
 /**
- * When the session really ran. It starts at its live time and ends when the
- * room emptied (see roomSpan) -- the host ending the meeting -- never before
- * the start and at most two hours past the planned end; with nobody's times
- * known, at the planned end. A class that ran at another time than the
+ * When the session really ran. It starts at its live time, or when the room
+ * filled if the host opened it late (never later than the planned end), and
+ * ends when the room emptied (see roomSpan) -- the host ending the meeting --
+ * at most two hours past the planned end; with nobody's times known, at the
+ * planned end. A class that ran at another time than the
  * mission says (set for 11 am, held at 4 pm) is measured on its own real
  * time and marked `moved`, so nobody scores zero for a wrong clock.
  */
@@ -230,7 +235,9 @@ export function sessionWindow(
   if (overlap < 15 * MIN && real.end - real.start >= 15 * MIN) {
     return { start: real.start, end: Math.min(real.end, real.start + (durationMin + 120) * MIN), moved: true }
   }
-  return { start, end: real.end > start ? Math.min(real.end, planned + 120 * MIN) : planned }
+  // A host who opens the room late: the class began when the room filled, not when the clock said.
+  const began = Math.min(Math.max(start, real.start), planned)
+  return { start: began, end: real.end > began ? Math.min(real.end, planned + 120 * MIN) : planned }
 }
 
 /**
@@ -391,7 +398,9 @@ export function memberProgress(
     // live that ran before they joined. Their own row always counts.
     let waiting: WeekState | null = null
     if (started && !a) {
-      if (m.recorded === false) waiting = now < endAt + LIVE_GRACE_MIN * MIN ? 'live' : 'pending'
+      // By the clock first: while the class is on (and half an hour after), nobody has missed it, whatever is saved.
+      if (now < endAt + LIVE_GRACE_MIN * MIN) waiting = 'live'
+      else if (m.recorded === false) waiting = 'pending'
       else if (Number.isFinite(joined) && joined > endAt) waiting = 'before'
     }
     const done = started && !waiting
