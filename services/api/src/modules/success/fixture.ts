@@ -22,6 +22,8 @@ export function batch(): BatchData {
     attendance_source: null,
     zoom_synced_at: null,
     zoom_sync_error: null,
+    // Missions 1-8 have run and their attendance is in.
+    recorded: i < 8,
   }))
   const member = (id: string, name: string, phone: string, email: string) => ({
     id,
@@ -33,6 +35,9 @@ export function batch(): BatchData {
     zoom_aliases: [],
     linked_at: null,
     last_seen_at: null,
+    // On the list before the first live.
+    created_at: '2026-10-01T00:00:00.000Z',
+    archived_at: null,
   })
   const members = [
     member('priya', 'Priya Shah', '9876543210', 'priya@mail.test'),
@@ -50,6 +55,7 @@ export function batch(): BatchData {
     minutes,
     stayed_to_end: stayed,
     matched_by: who ? ('phone' as const) : null,
+    by_hand: false,
   })
   const attendance = [
     ...[1, 2, 3, 4, 5, 6, 7, 8].map((m) => row(m, 'sneha', 120, true)),
@@ -76,6 +82,13 @@ export function batch(): BatchData {
       open_signin: true,
       zoom_ignore: ['ipc host'],
       members: 3,
+      zoom_meeting_id: null,
+      join_url: null,
+      join_code: 'JOINCODE',
+      ingest_key: 'k'.repeat(32),
+      ingest_last_at: null,
+      ingest_count: 0,
+      certificate: {},
     },
     settings: DEFAULT_SUCCESS_SETTINGS,
     missions,
@@ -84,5 +97,6 @@ export function batch(): BatchData {
     assignments: [],
     submissions: [],
     files: new Map(),
+    certificates: [],
   }
 }

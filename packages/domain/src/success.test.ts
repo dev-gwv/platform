@@ -9,6 +9,7 @@ import {
   phoneNorm,
   publicName,
   rankMembers,
+  roomSpan,
   sessionWindow,
   stayedTillEnd,
   successSettings,
@@ -226,5 +227,86 @@ describe('ranking and what others see', () => {
     expect(phoneNorm('09876543210')).toBe('9876543210')
     expect(phoneNorm('12345')).toBeNull()
     expect(phoneNorm('5876543210')).toBeNull()
+  })
+})
+
+describe('nothing is held against anyone before the data is in (0343)', () => {
+  const came = (id: string) => ({ mission_id: id, minutes: 118, stayed_to_end: true })
+  // Missions 1 and 2 are recorded; mission 3 has just started and is not.
+  const three: MissionInput[] = [1, 2, 3].map((n) => ({
+    id: `m${n}`,
+    number: n,
+    live_at: new Date(Date.UTC(2026, 11, 1 + (n - 1) * 7, 5, 30)).toISOString(),
+    duration_min: 120,
+    recorded: n < 3,
+  }))
+  const live3 = new Date(three[2]!.live_at!).getTime()
+
+  it('reads "live" while the class is on, and counts nothing for it', () => {
+    const before = memberProgress(S, three, [came('m1'), came('m2')], live3 - 10 * 60_000)
+    const during = memberProgress(S, three, [came('m1'), came('m2')], live3 + 20 * 60_000)
+    expect(during.missions[2]!.state).toBe('live')
+    expect(during).toMatchObject({ success_pct: before.success_pct, streak: before.streak, past: 2, possible: before.possible })
+    expect(atRisk(memberProgress(S, three, [], live3 + 20 * 60_000))).toBe(true)
+    expect(atRisk(memberProgress(S, three, [came('m1')], live3 + 20 * 60_000))).toBe(false)
+  })
+
+  it('reads "pending" once the class is over and the attendance is still out, for as long as it takes', () => {
+    const later = memberProgress(S, three, [came('m1'), came('m2')], live3 + (120 + 31) * 60_000)
+    expect(later.missions[2]!.state).toBe('pending')
+    expect(later.past).toBe(2)
+    expect(memberProgress(S, three, [came('m1'), came('m2')], live3 + 30 * 86_400_000).missions[2]!.state).toBe('pending')
+  })
+
+  it('counts a student\'s own row even while the rest of the mission is not in', () => {
+    const p = memberProgress(S, three, [came('m1'), came('m2'), came('m3')], live3 + 20 * 60_000)
+    expect(p.missions[2]!.state).toBe('done')
+    expect(p.past).toBe(3)
+  })
+
+  it('does not hold a live that ran before they joined against a late joiner', () => {
+    const all = three.map((m) => ({ ...m, recorded: true }))
+    const joined = new Date(live3 - 86_400_000).toISOString()
+    const p = memberProgress(S, all, [came('m3')], live3 + 3 * 86_400_000, [], joined)
+    expect(p.missions.map((m) => m.state)).toEqual(['before', 'before', 'done'])
+    expect(p).toMatchObject({ past: 1, attended: 1, success_pct: 100 })
+    expect(atRisk(p)).toBe(false)
+    // Zoom saw them at mission 2 after all (linked later): that row counts.
+    expect(memberProgress(S, all, [came('m2'), came('m3')], live3 + 3 * 86_400_000, [], joined).missions[1]!.state).toBe('done')
+    // Marked absent by hand for mission 2: a row with no minutes is a miss, not "before".
+    expect(memberProgress(S, all, [{ mission_id: 'm2', minutes: 0, stayed_to_end: false }, came('m3')], live3 + 3 * 86_400_000, [], joined).missions[1]!.state).toBe('missed')
+  })
+})
+
+describe('when the class really ended (0343)', () => {
+  const visit = (from: string, to: string) => ({ joined_at: at(from), left_at: at(to) })
+  const room = [...Array.from({ length: 10 }, () => visit('11:00', '13:00')), visit('10:55', '14:30')]
+
+  it('is when the room emptied, not when one device was switched off', () => {
+    const span = roomSpan(room)!
+    expect(new Date(span.end).toISOString()).toBe(new Date(at('13:00')).toISOString())
+    const w = sessionWindow(at('11:00'), 120, room)!
+    expect((w.end - w.start) / 60_000).toBe(120)
+    expect(stayedTillEnd([visit('11:00', '13:00')], w, S.stayed)).toBe(true)
+    expect(stayedTillEnd([visit('11:00', '12:40')], w, S.stayed)).toBe(false)
+  })
+
+  it('still ends at the last leave for a class of one or two', () => {
+    const w = sessionWindow(at('11:00'), 120, [visit('11:00', '12:30'), visit('11:05', '13:10')])!
+    expect(new Date(w.end).toISOString()).toBe(new Date(at('13:10')).toISOString())
+  })
+
+  it('measures a class held at another time on its own clock', () => {
+    const evening = Array.from({ length: 6 }, () => visit('16:00', '18:00'))
+    const w = sessionWindow(at('11:00'), 120, evening)!
+    expect(w.moved).toBe(true)
+    expect(new Date(w.start).toISOString()).toBe(new Date(at('16:00')).toISOString())
+    expect(stayedTillEnd([visit('16:00', '18:00')], w, S.stayed)).toBe(true)
+    expect(sessionWindow(at('11:00'), 120, room)!.moved).toBeUndefined()
+  })
+
+  it('lets someone who left as the host said goodbye count, even with "last 0 minutes"', () => {
+    const w = sessionWindow(at('11:00'), 120, room)!
+    expect(stayedTillEnd([visit('11:00', '12:59')], w, { min_pct: 80, last_min: 0 })).toBe(true)
   })
 })

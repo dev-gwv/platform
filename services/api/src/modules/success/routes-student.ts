@@ -8,7 +8,8 @@ import { resolveClientIp } from '../../lib/client-ip'
 import { withService } from '../../lib/db'
 import { attempt } from '../../lib/attempt'
 import { newRawToken, sha256Hex } from '../../lib/auth-token'
-import { leaderInputs, leadersOf, loadBatch, studentStateOf, type LeaderInput } from './shared'
+import { loadBatch, studentStateOf } from './shared'
+import { leaderInputs, leadersOf, type LeaderInput } from './leaders'
 import { studentWorkRoutes } from './routes-student-work'
 
 /**

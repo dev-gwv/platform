@@ -1,3 +1,5 @@
+import { graduationRule, type GraduationRule } from './success-graduation'
+
 /**
  * The Success Tracker's points engine (0324, docs/decisions/success-tracker.md).
  *
@@ -45,6 +47,10 @@ export interface SuccessSettings {
   deadline_days: number
   /** Where a stuck student writes; shown on every assignment unless it names its own. */
   help_email: string | null
+  /** Who graduates (0343). */
+  graduation: GraduationRule
+  /** A send's files are removed this many days after it is checked; 0 = kept (0343). */
+  keep_files_days: number
 }
 
 export const DEFAULT_SUCCESS_SETTINGS: SuccessSettings = {
@@ -60,6 +66,8 @@ export const DEFAULT_SUCCESS_SETTINGS: SuccessSettings = {
   certificate_pct: 80,
   deadline_days: 4,
   help_email: null,
+  graduation: graduationRule(null),
+  keep_files_days: 7,
 }
 
 const clampInt = (v: unknown, lo: number, hi: number, dflt: number): number => {
@@ -99,6 +107,8 @@ export function successSettings(raw: unknown): SuccessSettings {
       /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r['help_email'].trim())
         ? r['help_email'].trim().slice(0, 200)
         : null,
+    graduation: graduationRule(r['graduation']),
+    keep_files_days: clampInt(r['keep_files_days'], 0, 365, d.keep_files_days),
   }
 }
 
@@ -147,35 +157,86 @@ export function minutesWithin(visits: ReadonlyArray<Interval>, from: number, to:
 export interface SessionWindow {
   start: number
   end: number
+  /** The class ran at another time than the mission says: the window is the real one. */
+  moved?: boolean
+}
+
+const MIN = 60_000
+
+/**
+ * When the room really filled and emptied. One device left on after class, or
+ * a notetaker that never leaves, must not decide when the class ended: the
+ * room counts as open while at least a fifth of its fullest (and never fewer
+ * than two people) is still there. Fewer than three people: first join to
+ * last leave.
+ */
+export function roomSpan(visits: ReadonlyArray<Interval>): { start: number; end: number } | null {
+  const spans = visits
+    .map((v) => ({ from: ms(v.joined_at), to: ms(v.left_at) }))
+    .filter((v) => Number.isFinite(v.from) && Number.isFinite(v.to) && v.to > v.from)
+  if (!spans.length) return null
+  const first = Math.min(...spans.map((v) => v.from))
+  const last = Math.max(...spans.map((v) => v.to))
+  if (spans.length < 3) return { start: first, end: last }
+  // Leaves before joins at the same instant, so a rejoin is not counted twice.
+  const events = spans
+    .flatMap((v) => [
+      { at: v.from, d: 1 },
+      { at: v.to, d: -1 },
+    ])
+    .sort((x, y) => x.at - y.at || x.d - y.d)
+  let n = 0
+  let peak = 0
+  for (const e of events) {
+    n += e.d
+    peak = Math.max(peak, n)
+  }
+  const need = Math.max(2, Math.ceil(peak * 0.2))
+  let start = first
+  let end = last
+  let seen = false
+  n = 0
+  for (const e of events) {
+    const before = n
+    n += e.d
+    if (!seen && n >= need) {
+      start = e.at
+      seen = true
+    }
+    if (before >= need && n < need) end = e.at
+  }
+  return seen ? { start, end } : { start: first, end: last }
 }
 
 /**
- * When the session really ran. It starts at its live time (else the first
- * join). It ends when the last person left -- the host ending the meeting --
- * but never before the start and at most two hours past the planned end;
- * with nobody's leave time known, at the planned end.
+ * When the session really ran. It starts at its live time and ends when the
+ * room emptied (see roomSpan) -- the host ending the meeting -- never before
+ * the start and at most two hours past the planned end; with nobody's times
+ * known, at the planned end. A class that ran at another time than the
+ * mission says (set for 11 am, held at 4 pm) is measured on its own real
+ * time and marked `moved`, so nobody scores zero for a wrong clock.
  */
 export function sessionWindow(
   liveAt: string | null,
   durationMin: number,
   everyone: ReadonlyArray<Interval>,
 ): SessionWindow | null {
-  const joins = everyone.map((v) => ms(v.joined_at)).filter(Number.isFinite)
-  const leaves = everyone.map((v) => ms(v.left_at)).filter(Number.isFinite)
-  const start = liveAt ? ms(liveAt) : joins.length ? Math.min(...joins) : NaN
-  if (!Number.isFinite(start)) return null
-  const planned = start + durationMin * 60_000
-  const lastLeave = leaves.length ? Math.max(...leaves) : NaN
-  const end =
-    Number.isFinite(lastLeave) && lastLeave > start
-      ? Math.min(lastLeave, planned + 120 * 60_000)
-      : planned
-  return { start, end }
+  const real = roomSpan(everyone)
+  const start = liveAt ? ms(liveAt) : NaN
+  if (!Number.isFinite(start)) return real ? { start: real.start, end: real.end } : null
+  const planned = start + durationMin * MIN
+  if (!real) return { start, end: planned }
+  const overlap = Math.min(real.end, planned + 120 * MIN) - Math.max(real.start, start)
+  if (overlap < 15 * MIN && real.end - real.start >= 15 * MIN) {
+    return { start: real.start, end: Math.min(real.end, real.start + (durationMin + 120) * MIN), moved: true }
+  }
+  return { start, end: real.end > start ? Math.min(real.end, planned + 120 * MIN) : planned }
 }
 
 /**
  * Stayed till the end: present for at least min_pct% of the session AND still
- * there when its last `last_min` minutes began.
+ * there when its last `last_min` minutes began (two minutes at the least, so
+ * leaving as the host says goodbye still counts).
  */
 export function stayedTillEnd(
   visits: ReadonlyArray<Interval>,
@@ -183,10 +244,10 @@ export function stayedTillEnd(
   rule: StayedRule,
 ): boolean {
   if (!visits.length || w.end <= w.start) return false
-  const length = (w.end - w.start) / 60_000
+  const length = (w.end - w.start) / MIN
   const present = minutesWithin(visits, w.start, w.end)
   const lastLeave = Math.max(...visits.map((v) => ms(v.left_at)))
-  return present >= (rule.min_pct / 100) * length && lastLeave >= w.end - rule.last_min * 60_000
+  return present >= (rule.min_pct / 100) * length && lastLeave >= w.end - Math.max(2, rule.last_min) * MIN
 }
 
 // ── A member's progress ─────────────────────────────────────────────────
@@ -196,6 +257,11 @@ export interface MissionInput {
   number: number
   live_at: string | null
   duration_min: number
+  /**
+   * Its attendance is in (0343). Until it is, nobody has "missed" it: the
+   * mission is `live`, then `pending`. Left out = in, as before.
+   */
+  recorded?: boolean
 }
 
 export interface AttendanceInput {
@@ -219,7 +285,14 @@ export interface WorkInput {
   passed?: { on_time: boolean; quality: number | null } | null
 }
 
-export type WeekState = 'done' | 'left' | 'missed' | 'next' | 'later'
+/**
+ * `live`: on now. `pending`: over, attendance not in yet. `before`: it ran
+ * before this student joined. None of the three counts for or against anyone.
+ */
+export type WeekState = 'done' | 'left' | 'missed' | 'next' | 'later' | 'live' | 'pending' | 'before'
+
+/** How long after the planned end a live still reads "on now" while its attendance is not in. */
+export const LIVE_GRACE_MIN = 30
 
 export interface MissionResult {
   mission_id: string
@@ -236,7 +309,7 @@ export interface Progress {
   possible: number
   /** 0-100, rounded down. 0 before any mission has run. */
   success_pct: number
-  /** Missions whose live time has passed. */
+  /** Missions that count for this student: their attendance is in, and they had joined by then. */
   past: number
   attended: number
   stayed: number
@@ -269,6 +342,8 @@ export function memberProgress(
   attendance: ReadonlyArray<AttendanceInput>,
   now: number,
   work: ReadonlyArray<WorkInput> = [],
+  /** When this student joined the batch (ISO): lives that ended before it are not held against them. */
+  joinedAt: string | null = null,
 ): Progress {
   const p = settings.points
   const seen = new Map(attendance.map((a) => [a.mission_id, a]))
@@ -302,14 +377,24 @@ export function memberProgress(
   let run = 0
   let nextGiven = false
   const out: MissionResult[] = []
+  const joined = joinedAt ? ms(joinedAt) : NaN
   for (const m of ordered) {
     const a = seen.get(m.id)
-    const done = isPast(m, now)
+    const started = isPast(m, now)
     const came = !!a && (a.minutes > 0 || a.stayed_to_end)
     const till = came && !!a?.stayed_to_end
     const w = byMission.get(m.id)
     let earned = w?.earned ?? 0
     let max = w?.max ?? 0
+    const endAt = m.live_at ? ms(m.live_at) + m.duration_min * MIN : NaN
+    // Nothing is held against anyone before the attendance is in, or for a
+    // live that ran before they joined. Their own row always counts.
+    let waiting: WeekState | null = null
+    if (started && !a) {
+      if (m.recorded === false) waiting = now < endAt + LIVE_GRACE_MIN * MIN ? 'live' : 'pending'
+      else if (Number.isFinite(joined) && joined > endAt) waiting = 'before'
+    }
+    const done = started && !waiting
     if (done) {
       past++
       max += missionMax(settings, false)
@@ -328,6 +413,7 @@ export function memberProgress(
     possible += max
     let state: WeekState
     if (done) state = came ? (till ? 'done' : 'left') : 'missed'
+    else if (waiting) state = waiting
     else if (!nextGiven) {
       state = 'next'
       nextGiven = true

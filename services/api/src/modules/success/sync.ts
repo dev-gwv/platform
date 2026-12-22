@@ -75,6 +75,7 @@ export function previewRows(d: BatchData, p: Prepared): StAttendanceRow[] {
         minutes: r.minutes,
         stayed_to_end: r.stayed_to_end,
         matched_by: r.matched_by,
+        by_hand: false,
       }))
     .sort((a, b) => Number(!!a.member_id) - Number(!!b.member_id) || a.zoom_name.localeCompare(b.zoom_name))
 }

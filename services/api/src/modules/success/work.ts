@@ -31,6 +31,8 @@ export interface AssignmentRow {
   due_at: string | null
   how_to_url: string | null
   help_email: string | null
+  /** When it was made: an assignment made after its live's own deadline is due from here (0343). */
+  created_at: string
 }
 
 export interface SubmissionRow {
@@ -55,16 +57,23 @@ export interface SubmissionRow {
   reviewed_by_name: string | null
   reviewed_at: string | null
   review_note: string | null
+  /** When it was passed or sent back (0343, kept by a trigger): the files' clock starts here. */
+  decided_at: string | null
+  /** What was sent, as sent: still known once the files are removed. */
+  files_meta: { name: string; mime: string; size: number }[]
+  files_removed: number
+  files_removed_at: string | null
 }
 
 export const ASSIGNMENT_COLUMNS = (sql: TransactionSql) => sql`
   id, batch_id, mission_id, kind, title, instructions, photos_min, photos_max, link_rule, text_rule, criteria,
-  opens_at, due_at, how_to_url, help_email`
+  opens_at, due_at, how_to_url, help_email, created_at`
 
 export const SUBMISSION_COLUMNS = (sql: TransactionSql) => sql`
   s.id, s.assignment_id, s.member_id, s.files::text[] as files, s.links, s.note, s.submitted_at, s.first_submitted_at,
   s.on_time, s.attempts, s.status, s.link_checks, s.ai_score, s.ai_checks, s.ai_summary, s.ai_checked_at, s.ai_error,
-  s.reviewed_by, split_part(trim(u.name), ' ', 1) as reviewed_by_name, s.reviewed_at, s.review_note`
+  s.reviewed_by, split_part(trim(u.name), ' ', 1) as reviewed_by_name, s.reviewed_at, s.review_note,
+  s.decided_at, s.files_meta, s.files_removed, s.files_removed_at`
 
 export async function loadWork(
   sql: TransactionSql,
@@ -107,7 +116,8 @@ export function workCounts(
   d: BatchData,
   assignmentId: string,
 ): { submitted: number; passed: number; to_check: number } {
-  const subs = d.submissions.filter((x) => x.assignment_id === assignmentId)
+  const here = new Set(d.members.filter((m) => !m.archived_at).map((m) => m.id))
+  const subs = d.submissions.filter((x) => x.assignment_id === assignmentId && here.has(x.member_id))
   return {
     submitted: subs.length,
     passed: subs.filter((x) => x.status === 'passed').length,
@@ -119,8 +129,9 @@ const missionNumber = (d: BatchData, a: AssignmentRow) =>
   a.mission_id ? (d.missions.find((m) => m.id === a.mission_id)?.number ?? null) : null
 
 export function assignmentOut(d: BatchData, a: AssignmentRow): StAssignment {
+  const { created_at: _made, ...rest } = a
   return {
-    ...a,
+    ...rest,
     mission_number: missionNumber(d, a),
     due_at: dueOf(d, a),
     due_custom: !!a.due_at && a.kind === 'weekly',
@@ -130,11 +141,10 @@ export function assignmentOut(d: BatchData, a: AssignmentRow): StAssignment {
 }
 
 function filesOf(d: BatchData, s: SubmissionRow) {
-  return s.files.map((id) => ({
-    id,
-    name: d.files.get(id)?.name ?? 'photo',
-    mime: d.files.get(id)?.mime ?? 'image/jpeg',
-  }))
+  // Only files that are really there: a removed one is told by `files_removed`, never drawn as a broken tile.
+  return s.files
+    .filter((id) => d.files.has(id))
+    .map((id) => ({ id, name: d.files.get(id)!.name, mime: d.files.get(id)!.mime }))
 }
 
 export function submissionOut(d: BatchData, s: SubmissionRow): StStudentSubmission {
@@ -156,6 +166,8 @@ export function submissionOut(d: BatchData, s: SubmissionRow): StStudentSubmissi
     reviewed_by_name: s.reviewed_at ? s.reviewed_by_name || 'your mentor' : null,
     reviewed_at: s.reviewed_at,
     review_note: s.review_note,
+    decided_at: s.decided_at,
+    files_removed: s.files_removed_at ? { count: s.files_removed, at: s.files_removed_at } : null,
   }
 }
 

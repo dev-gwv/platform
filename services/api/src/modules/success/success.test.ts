@@ -2,7 +2,8 @@ import { describe, expect, it, beforeEach } from 'vitest'
 import { resolveAccess } from '@ipc/permissions'
 import { stLeaders, stSignInResponse, stStudentState } from '@ipc/contracts'
 import app from '../../index'
-import { leaderInputs, leadersOf, overviewOf, studentStateOf } from './shared'
+import { overviewOf, studentStateOf } from './shared'
+import { leaderInputs, leadersOf } from './leaders'
 import { batch, live, NOW } from './fixture'
 import { prepareAttendance, fetchSheetRows, sheetCsvUrl, SheetError } from './sync'
 import { sessionPath, zoomClient, zoomConfigured } from './zoom'
@@ -45,7 +46,8 @@ describe('what a student sees', () => {
     expect(s.missions[0]!.attendance).toMatchObject({
       minutes: 118,
       stayed: true,
-      session_minutes: 120,
+      // The room emptied when the second-last person left (0343), not when the last device did.
+      session_minutes: 118,
     })
     const text = JSON.stringify(s)
     for (const leak of [

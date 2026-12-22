@@ -24,14 +24,23 @@ export function defaultDueAt(liveAt: string | null, deadlineDays: number): strin
   ).toISOString()
 }
 
-/** When an assignment is due: its own date, else the default from its mission's live. */
+/**
+ * When an assignment is due: its own date, else the default from its
+ * mission's live. An assignment made after that default had already passed
+ * (a course that starts at mission 8, an assignment added to an old mission)
+ * is never born overdue: it is due the same number of days after it was made.
+ */
 export function assignmentDueAt(
-  a: { due_at: string | null; kind: 'weekly' | 'monthly' },
+  a: { due_at: string | null; kind: 'weekly' | 'monthly'; created_at?: string | null },
   missionLiveAt: string | null,
   deadlineDays: number,
 ): string | null {
   if (a.due_at) return a.due_at
-  return a.kind === 'weekly' ? defaultDueAt(missionLiveAt, deadlineDays) : null
+  if (a.kind !== 'weekly') return null
+  const byLive = defaultDueAt(missionLiveAt, deadlineDays)
+  if (!byLive || !a.created_at) return byLive
+  const made = new Date(a.created_at).getTime()
+  return Number.isFinite(made) && made > new Date(byLive).getTime() ? defaultDueAt(a.created_at, deadlineDays) : byLive
 }
 
 /** Sent by the deadline (to the minute). No deadline yet = on time. */

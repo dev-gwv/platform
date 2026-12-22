@@ -161,3 +161,17 @@ describe('the AI check’s answer', () => {
     expect(qualityOf(null)).toBeNull()
   })
 })
+
+describe('an assignment made late is never born overdue', () => {
+  it('is due the same days after it was made, when the live\'s own deadline had passed', () => {
+    const weekly = { due_at: null, kind: 'weekly' as const }
+    // Live Sat 12 Dec, 4 days -> Wed 16 Dec 11:59 pm IST.
+    expect(assignmentDueAt(weekly, '2026-12-12T05:30:00.000Z', 4)).toBe('2026-12-16T18:29:00.000Z')
+    // Made on 15 Dec, before that deadline: unchanged.
+    expect(assignmentDueAt({ ...weekly, created_at: '2026-12-15T10:00:00.000Z' }, '2026-12-12T05:30:00.000Z', 4)).toBe('2026-12-16T18:29:00.000Z')
+    // Made on 20 Dec, after it: due 24 Dec 11:59 pm IST.
+    expect(assignmentDueAt({ ...weekly, created_at: '2026-12-20T10:00:00.000Z' }, '2026-12-12T05:30:00.000Z', 4)).toBe('2026-12-24T18:29:00.000Z')
+    // Its own date always wins.
+    expect(assignmentDueAt({ ...weekly, due_at: '2026-12-13T00:00:00.000Z', created_at: '2026-12-20T10:00:00.000Z' }, '2026-12-12T05:30:00.000Z', 4)).toBe('2026-12-13T00:00:00.000Z')
+  })
+})

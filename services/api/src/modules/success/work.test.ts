@@ -41,6 +41,7 @@ function withWork(): BatchData {
     due_at: null,
     how_to_url: null,
     help_email: null,
+    created_at: '2026-10-01T00:00:00.000Z',
     ...extra,
   })
   d.assignments = [
@@ -77,6 +78,10 @@ function withWork(): BatchData {
     reviewed_by_name: null,
     reviewed_at: null,
     review_note: null,
+    decided_at: null,
+    files_meta: [{ name: 'photo-1.jpg', mime: 'image/jpeg', size: 1000 }],
+    files_removed: 0,
+    files_removed_at: null,
     ...extra,
   })
   d.submissions = [
