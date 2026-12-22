@@ -84,7 +84,7 @@ export function MoneyInsightCards({ insights: d, overview }: { insights: MoneyIn
   const top = d.event_types.find((e) => e.name)
   const crewShare = overview.invoiced.amount > 0 && !overview.filtered ? Math.round((overview.spent.crew / overview.invoiced.amount) * 100) : null
   const project = (p: MoneyInsights['best_projects'][number]) => (
-    <Line key={p.project_id} name={p.name} sub={p.margin != null ? `${Math.round(p.margin)}% of its value` : undefined} value={signed(p.profit)} to={seesProjects ? p.project_id : undefined} />
+    <Line key={p.project_id} name={p.name} sub={p.profit > 0 && p.margin != null ? `${Math.round(p.margin)}% of its value` : undefined} value={signed(p.profit)} to={seesProjects ? p.project_id : undefined} />
   )
   return (
     <>
@@ -131,11 +131,11 @@ export function MoneyInsightCards({ insights: d, overview }: { insights: MoneyIn
           </Insight>
           <Insight icon={Clock} tone="teal" title="Payments and crew">
             <p className="text-sm">{payDaysLine(d.days_to_pay)}</p>
-            {crewShare !== null && <p className="text-sm">Crew payments are {crewShare}% of what you invoiced.</p>}
-            <p className="flex items-start gap-1.5 text-sm">
+            {crewShare !== null && crewShare > 0 && <p className="text-sm">Crew payments are {crewShare}% of what you invoiced.</p>}
+            {d.editors > 0 && <p className="flex items-start gap-1.5 text-sm">
               <Users className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
               {d.free_editors.length === 0 ? 'Every editor has work right now.' : `No work right now: ${d.free_editors.map((e) => e.name ?? 'Someone').join(', ')}.`}
-            </p>
+            </p>}
           </Insight>
         </div>
       </section>

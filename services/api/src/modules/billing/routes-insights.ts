@@ -95,14 +95,15 @@ export const billingInsightRoutes = new Hono<AppEnv>()
             from received_payments rp join invoices i on i.id = rp.invoice_id
            where rp.status = 'paid' and i.status not in ('draft', 'cancelled') and ${inProjects(sql, f, sql.unsafe('i.project_id'))}
              and coalesce(rp.date_received, rp.paid_on) between ${from}::date and ${to}::date`
-        const free = await sql<{ user_id: string; name: string | null }[]>`
-          select u.user_id, u.name from users u
+        const editors = await sql<{ user_id: string; name: string | null; busy: boolean }[]>`
+          select u.user_id, u.name,
+                 exists (select 1 from deliverables d join projects p on p.id = d.project_id
+                          where d.assignee_id = u.user_id and d.status not in ('completed', 'cancelled') and p.status <> 'cancelled') as busy
+            from users u
            where u.status = 'active' and u.deleted_at is null
              and exists (select 1 from deliverables d where d.assignee_id = u.user_id and d.updated_at > now() - interval '6 months')
-             and not exists (select 1 from deliverables d join projects p on p.id = d.project_id
-                              where d.assignee_id = u.user_id and d.status not in ('completed', 'cancelled') and p.status <> 'cancelled')
-           order by u.name limit 20`
-        return { before, spent: rpcJson(spentRow[0]?.r, null), clients, events, sources, work: rpcJson(work[0]?.r, null), allowed, pay, free }
+           order by u.name limit 200`
+        return { before, spent: rpcJson(spentRow[0]?.r, null), clients, events, sources, work: rpcJson(work[0]?.r, null), allowed, pay, editors }
       }),
     )
     if (!data) fail(400, 'We could not load the insights.')
@@ -132,7 +133,8 @@ export const billingInsightRoutes = new Hono<AppEnv>()
         best_projects: projects.filter((p) => p.profit > 0).slice(0, PROJECTS),
         losing_projects: projects.filter((p) => p.profit < 0).reverse().slice(0, PROJECTS),
         days_to_pay: data.pay?.days != null ? { days: Math.round(data.pay.days), payments: data.pay.payments } : null,
-        free_editors: data.free,
+        editors: data.editors.length,
+        free_editors: data.editors.filter((e) => !e.busy).slice(0, 10).map((e) => ({ user_id: e.user_id, name: e.name })),
       }),
     )
   })

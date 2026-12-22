@@ -658,7 +658,9 @@ export const moneyInsights = z.object({
   losing_projects: z.array(z.object({ project_id: uuid, name: z.string(), client_name: z.string().nullable(), profit: z.number(), margin: z.number().nullable() })),
   /** Invoice date to money in, weighted by amount, for what was received in the period. */
   days_to_pay: z.object({ days: z.number(), payments: z.number().int() }).nullable(),
-  /** Editors who had work in the last six months and have none open now. */
+  /** People given editing in the last six months: 0 says nothing about editors at all. */
+  editors: z.number().int(),
+  /** Of those, the ones with none open now. */
   free_editors: z.array(z.object({ user_id: uuid, name: z.string().nullable() })),
 })
 export type MoneyInsights = z.infer<typeof moneyInsights>
