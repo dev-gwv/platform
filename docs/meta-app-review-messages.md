@@ -42,6 +42,21 @@ successful call. The old Access Verification step is no longer asked for.
 
 Send that report to Claude before recording: it says which of the steps below still need setting up.
 
+### 1A. The WhatsApp sign-up configuration (once, before recording A)
+
+**Connect with Facebook** on Settings → WhatsApp shows only when the server has `WHATSAPP_CONFIG_ID` (beside `META_APP_ID` and
+`META_APP_SECRET`). Without it the page shows only the number's details form, and shot 2 cannot be recorded.
+
+1. If prompt 1 found no configuration for WhatsApp Embedded Signup, make one: Meta app → Facebook Login for Business →
+   Configurations → Create, from the **WhatsApp Embedded Signup** template, with `whatsapp_business_management` and
+   `whatsapp_business_messaging`. Copy its **configuration ID**. The ID is not a secret; an access token or the app secret is.
+2. On the server: back up `/root/ipc/platform/.env`, add `WHATSAPP_CONFIG_ID=<the ID>`, then run `sh deploy/deploy.sh` there.
+3. The studio must be on a plan with its own WhatsApp number (or have it switched on under Platform → Studios).
+4. Open Settings → WhatsApp: **Connect with Facebook** is there.
+5. A number picked in the dialog is registered for sending by our server (`registerNumber`, since 22 Dec). If the app says the
+   number has its own PIN, turn off Two-step verification for it in WhatsApp Manager and connect again. This has been tested
+   against stand-in answers only, not yet with a real number.
+
 ## 2. The WhatsApp video (two recordings, no sound needed)
 
 Before recording: English app, 1440 × 900, notifications off, the demo studio with sample data only, and your **own second

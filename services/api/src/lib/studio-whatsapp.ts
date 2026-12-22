@@ -6,7 +6,14 @@ import { GRAPH } from './whatsapp'
  * platform's number. Errors come back as Meta's own words, which are the
  * useful ones ("Invalid OAuth access token", "Unsupported get request").
  */
-export class GraphError extends Error {}
+export class GraphError extends Error {
+  constructor(
+    message: string,
+    readonly code?: number,
+  ) {
+    super(message)
+  }
+}
 
 async function graph<T>(token: string | null, path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${GRAPH}/${path}`, {
@@ -21,8 +28,8 @@ async function graph<T>(token: string | null, path: string, init: RequestInit = 
     json = {}
   }
   if (!res.ok) {
-    const e = (json as { error?: { message?: string; error_user_msg?: string } }).error
-    throw new GraphError(e?.error_user_msg || e?.message || `WhatsApp said no (${res.status})`)
+    const e = (json as { error?: { message?: string; error_user_msg?: string; code?: number } }).error
+    throw new GraphError(e?.error_user_msg || e?.message || `WhatsApp said no (${res.status})`, e?.code)
   }
   return json as T
 }
@@ -81,4 +88,32 @@ export async function exchangeCode(appId: string, appSecret: string, code: strin
 /** Ask Meta to send this business account's messages to our webhook. */
 export async function subscribeApp(token: string, wabaId: string): Promise<void> {
   await graph(token, `${encodeURIComponent(wabaId)}/subscribed_apps`, { method: 'POST' })
+}
+
+/** "Two step verification PIN Mismatch": the number was used with a PIN of its own before. */
+const PIN_MISMATCH = 133005
+
+/**
+ * The last step of Embedded Signup: a number picked there is verified but
+ * cannot send until it is registered for the Cloud API. One that is already
+ * on it is left alone, because registering again asks for its PIN. `pin`
+ * becomes the number's two-step PIN when it has none.
+ */
+export async function registerNumber(token: string, phoneNumberId: string, pin: string): Promise<'already' | 'registered'> {
+  const id = encodeURIComponent(phoneNumberId)
+  // Only a shortcut: if Meta will not say, registering answers it.
+  const at = await graph<{ platform_type?: string }>(token, `${id}?fields=platform_type`).catch(() => null)
+  if (at?.platform_type === 'CLOUD_API') return 'already'
+  try {
+    await graph(token, `${id}/register`, { method: 'POST', body: JSON.stringify({ messaging_product: 'whatsapp', pin }) })
+  } catch (e) {
+    if (e instanceof GraphError && e.code === PIN_MISMATCH) {
+      throw new GraphError(
+        'This number already has its own 6-digit PIN. In WhatsApp Manager, open Phone numbers, choose the number, turn off Two-step verification, then connect again.',
+        e.code,
+      )
+    }
+    throw e
+  }
+  return 'registered'
 }

@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto'
 import type { Env } from '../context'
 import { isDevLike } from './env'
 
@@ -14,10 +15,24 @@ type KeyEnv = Pick<Env, 'ENVIRONMENT' | 'JWT_SECRET'> & { WHATSAPP_TOKEN_KEY?: s
 
 export const secretBoxReady = (env: KeyEnv): boolean => !!env.WHATSAPP_TOKEN_KEY || isDevLike(env)
 
+function material(env: KeyEnv): string {
+  const m = env.WHATSAPP_TOKEN_KEY || (isDevLike(env) ? `dev-only:${env.JWT_SECRET}` : '')
+  if (!m) throw new Error('WHATSAPP_TOKEN_KEY is not set')
+  return m
+}
+
+/**
+ * The two-step PIN we give a WhatsApp number when we register it: worked out
+ * from the server's key, so the same number always gets the same one and
+ * connecting it again works without keeping the PIN anywhere.
+ */
+export function whatsappPin(env: KeyEnv, phoneNumberId: string): string {
+  const n = createHmac('sha256', material(env)).update(`whatsapp-pin:${phoneNumberId}`).digest().readUInt32BE(0)
+  return String(n % 1_000_000).padStart(6, '0')
+}
+
 async function key(env: KeyEnv): Promise<CryptoKey> {
-  const material = env.WHATSAPP_TOKEN_KEY || (isDevLike(env) ? `dev-only:${env.JWT_SECRET}` : '')
-  if (!material) throw new Error('WHATSAPP_TOKEN_KEY is not set')
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(material))
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(material(env)))
   return crypto.subtle.importKey('raw', digest, 'AES-GCM', false, ['encrypt', 'decrypt'])
 }
 
