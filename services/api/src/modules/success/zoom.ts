@@ -37,6 +37,15 @@ function zoomMessage(status: number, body: unknown): string {
   return msg ? `Zoom: ${msg}` : `Zoom answered ${status}.`
 }
 
+const HOUR = 3_600_000
+const inIndia = (t: number) => new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })
+
+/** A session belongs to a live when it began within 12 hours of it (a weekly class reuses one meeting ID). */
+export const isThatLive = (startedAt: number, liveAt: number): boolean => Math.abs(startedAt - liveAt) <= 12 * HOUR
+
+/** A session's own id goes into the path encoded twice when it holds a slash (Zoom's rule). */
+export const sessionPath = (uuid: string): string => (/^\/|\/\//.test(uuid) ? encodeURIComponent(encodeURIComponent(uuid)) : encodeURIComponent(uuid))
+
 export function zoomClient(env: ZoomKeys, fetchImpl: Fetch = fetch) {
   let token: { value: string; until: number } | null = null
 
@@ -72,9 +81,40 @@ export function zoomClient(env: ZoomKeys, fetchImpl: Fetch = fetch) {
     return out
   }
 
+  const participants = (meetingId: string) =>
+    pages<ZoomApiParticipant>(`/report/meetings/${encodeURIComponent(meetingId)}/participants`, 'participants')
+
   return {
-    participants: (meetingId: string) =>
-      pages<ZoomApiParticipant>(`/report/meetings/${encodeURIComponent(meetingId)}/participants`, 'participants'),
+    participants,
+    /**
+     * Who came to the session that ran on this live's own day. A weekly class
+     * keeps one meeting ID and Zoom answers that ID with its latest session
+     * only, so an older mission would get another day's people: the first join
+     * is checked, and when it is another day the right session is asked for by
+     * its own id. Never another day's attendance -- it says so instead.
+     */
+    async participantsOn(meetingId: string, liveAt: number): Promise<ZoomApiParticipant[]> {
+      const latest = await participants(meetingId)
+      const joins = latest.map((p) => Date.parse(p.join_time ?? '')).filter(Number.isFinite)
+      const first = joins.length ? Math.min(...joins) : null
+      if (first !== null && isThatLive(first, liveAt)) return latest
+      const sessions = await pages<{ uuid?: string; start_time?: string }>(`/past_meetings/${encodeURIComponent(meetingId)}/instances`, 'meetings').catch((e: unknown) => {
+        // The app may not hold the scope for this list; the message below still says what happened.
+        if (e instanceof ZoomError && e.status !== 401 && e.status !== 429) return []
+        throw e
+      })
+      const right = sessions
+        .map((s) => ({ uuid: s.uuid, at: Date.parse(s.start_time ?? '') }))
+        .filter((s): s is { uuid: string; at: number } => !!s.uuid && Number.isFinite(s.at) && isThatLive(s.at, liveAt))
+        .sort((a, b) => Math.abs(a.at - liveAt) - Math.abs(b.at - liveAt))[0]
+      if (right) return pages<ZoomApiParticipant>(`/report/meetings/${sessionPath(right.uuid)}/participants`, 'participants')
+      throw new ZoomError(
+        first === null
+          ? 'Zoom has nobody listed for this meeting yet (the report appears about 30 minutes after the live ends).'
+          : `Zoom's last session with this meeting ID was on ${inIndia(first)}, not ${inIndia(liveAt)}. Check the mission's date and meeting ID, or upload that day's CSV.`,
+        404,
+      )
+    },
     async registrants(meetingId: string): Promise<Registrant[]> {
       const rows = await pages<{ email?: string; phone?: string; first_name?: string; last_name?: string }>(
         `/meetings/${encodeURIComponent(meetingId)}/registrants?status=approved`,
