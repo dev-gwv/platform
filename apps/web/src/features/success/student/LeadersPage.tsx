@@ -1,10 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { StLeaders, StStudentState } from '@ipc/contracts'
 import { ApiError } from '@/shared/api/client'
 import { cn } from '@/shared/ui/cn'
 import { Skeleton } from '@/shared/ui/skeleton'
 import { useStudentLeaders } from '../student-api'
-import { knownOther, leadersLine, rememberOther, sameBoard } from './leaders-line'
+import { leadersLine } from './leaders-line'
 import { PointsRow } from './PointsSheet'
 import { Initials, toneFor } from './StudentShell'
 import { OUTLINE, PRIMARY } from './ui'
@@ -16,14 +16,9 @@ type Row = StLeaders['rows'][number]
 export function StudentLeaders({ s }: { s: StStudentState }) {
   const [scope, setScope] = useState<'batch' | 'all'>('batch')
   const batch = useStudentLeaders('batch')
-  // The switch shows only when there is another batch. That is learnt from the All-time board, once a day.
-  const [known] = useState(() => knownOther(s.batch_name, Date.now()))
-  const all = useStudentLeaders('all', batch.isSuccess && (known === null || scope === 'all'))
-  const compared = batch.data && all.data ? !sameBoard(batch.data.rows, all.data.rows) : null
-  const other = compared ?? known === true
-  useEffect(() => {
-    if (compared !== null) rememberOther(s.batch_name, compared, Date.now())
-  }, [compared, s.batch_name])
+  // The switch shows only when the program has run another batch; the server says so with the batch's own board.
+  const other = !!batch.data?.has_other
+  const all = useStudentLeaders('all', other && scope === 'all')
   const q = scope === 'all' && other ? all : batch
   const rows = q.data?.rows ?? []
   const [showAll, setShowAll] = useState(false)

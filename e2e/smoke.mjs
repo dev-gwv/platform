@@ -98,6 +98,24 @@ try {
     }
   }
 
+  // The Success Tracker's public pages (no studio sign-in): the student's sign-in, and the page that checks
+  // a certificate, with a code nobody has. They have no menu and no <main> of the app's shell: any h1 will do.
+  for (const [path, name] of [
+    ['/success', 'the student sign-in'],
+    ['/c/ZZZZZZZZZZ', 'the certificate check, unknown code'],
+  ]) {
+    const before = errors.length
+    await page.goto(`${WEB}${path}`)
+    try {
+      await page.locator('h1').first().waitFor({ timeout: 20_000 })
+      await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined)
+      if (errors.length > before) bad(`${name} (${path})`, errors.slice(before).join(' | '))
+      else ok(`${name} opens (${path})`)
+    } catch (e) {
+      bad(`${name} (${path})`, `no heading: ${e.message.split('\n')[0]}`)
+    }
+  }
+
   // A new client through the form, the way a studio adds its first one.
   await page.goto(`${WEB}/clients`)
   await page.getByRole('button', { name: /new client|add client/i }).first().click()

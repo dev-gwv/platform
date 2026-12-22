@@ -25,6 +25,14 @@ describe('a sign-in with a join code', () => {
     await expect(signInWithCode(() => (n++, Promise.reject(new ApiError(404, 'none'))), 'AB12CD34', forget)).rejects.toMatchObject({ status: 404 })
     expect(n).toBe(2)
   })
+
+  it('does not fall back to another batch when the person opened a link to a real batch', async () => {
+    const forget = vi.fn()
+    let n = 0
+    await expect(signInWithCode(() => (n++, Promise.reject(new ApiError(404, 'none'))), 'AB12CD34', forget, true)).rejects.toMatchObject({ status: 404 })
+    expect(n).toBe(1)
+    expect(forget).not.toHaveBeenCalled()
+  })
 })
 
 describe('looking again by itself', () => {

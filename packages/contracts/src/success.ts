@@ -304,6 +304,14 @@ export const stCertificateDoc = z.object({
   design: stCertificateDesign,
 })
 export type StCertificateDoc = z.infer<typeof stCertificateDoc>
+/** Every standing certificate of a batch, for "Download all": the design (logo and signature) once, not once a certificate. */
+export const stCertificateDocs = z.object({ design: stCertificateDesign, docs: z.array(stCertificateDoc.omit({ design: true })) })
+/** What saving a batch answers: the student list's sentence when the save read the sheet, and certificates the save gave. */
+export const stBatchSaved = z.object({
+  ok: z.boolean(),
+  sync: z.object({ ok: z.boolean(), message: z.string() }).nullable().default(null),
+  issued: z.number().int().default(0),
+})
 /** The public "is this certificate real?" page. `doc` only while it is valid. */
 export const stVerify = z.object({
   status: z.enum(['valid', 'revoked', 'unknown']),

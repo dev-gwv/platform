@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   stBatchDryRun,
   stCertificateDoc,
+  stCertificateDocs,
   stCertificateRow,
   stImportResult,
   stIssueReadyResult,
@@ -10,7 +11,7 @@ import {
   stSyncResult,
   z,
 } from '@ipc/contracts'
-import type { StCertificateDesign, StSettings } from '@ipc/contracts'
+import type { StCertificateDesign, StCertificateDoc, StSettings } from '@ipc/contracts'
 import { callApi } from '@/shared/api/client'
 import { adminKeys } from './api'
 
@@ -112,8 +113,11 @@ export const useCertificateDoc = (certificateId: string | null) =>
   })
 
 /** Every certificate of the batch that stands, for "Download all certificates". Asked on the press, not kept. */
-export const fetchCertificateDocs = (batchId: string) =>
-  callApi(`/success/batches/${batchId}/certificates/docs`, { responseSchema: stCertificateDoc.array() })
+export const fetchCertificateDocs = async (batchId: string): Promise<StCertificateDoc[]> => {
+  // The design comes once for the batch; each certificate gets it back here.
+  const r = await callApi(`/success/batches/${batchId}/certificates/docs`, { responseSchema: stCertificateDocs })
+  return r.docs.map((d) => ({ ...d, design: r.design }))
+}
 
 /** Give one student their certificate by hand, whatever the rule says; `name` = as it is printed. */
 export const useIssueCertificate = () =>

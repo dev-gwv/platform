@@ -150,13 +150,15 @@ export const studentSignIn = (v: SignInInput) =>
 /**
  * A sign-in with the remembered join code. A code the server answers "nobody"
  * to (404) is forgotten and the sign-in tried once without it: a number that
- * is in another batch still gets in.
+ * is in another batch still gets in. `keep`: the person opened a link to a
+ * real batch just now -- that is about that batch, so there is no second try
+ * (it would sign them in, or join them, somewhere they did not ask for).
  */
-export async function signInWithCode<R>(send: (join: string | null) => Promise<R>, join: string | null, forget: () => void): Promise<R> {
+export async function signInWithCode<R>(send: (join: string | null) => Promise<R>, join: string | null, forget: () => void, keep = false): Promise<R> {
   try {
     return await send(join)
   } catch (e) {
-    if (!join || !(e instanceof ApiError) || e.status !== 404) throw e
+    if (!join || keep || !(e instanceof ApiError) || e.status !== 404) throw e
     forget()
     return send(null)
   }

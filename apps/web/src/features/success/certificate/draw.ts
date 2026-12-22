@@ -287,12 +287,58 @@ function verifyQr(ctx: Ctx, url: string, x: number, y: number, size: number, sof
   spaced(ctx, 'SCAN TO VERIFY', x + size / 2, y + size + 30, 3)
 }
 
-/** A picture drawn to fit a box, keeping its shape, anchored by `align`. */
-function drawFit(ctx: Ctx, img: HTMLImageElement, x: number, y: number, w: number, h: number, align: 'center' | 'left' = 'center') {
-  const ratio = img.naturalWidth / img.naturalHeight
+/** A picture (or a canvas made from one) drawn to fit a box, keeping its shape, anchored by `align`. */
+function drawFit(ctx: Ctx, img: HTMLImageElement | HTMLCanvasElement, x: number, y: number, w: number, h: number, align: 'center' | 'left' = 'center') {
+  const [iw, ih] = img instanceof HTMLImageElement ? [img.naturalWidth, img.naturalHeight] : [img.width, img.height]
+  const ratio = iw / ih
   const dw = Math.min(w, h * ratio)
   const dh = dw / ratio
   ctx.drawImage(img, align === 'center' ? x + (w - dw) / 2 : x, y + (h - dh) / 2, dw, dh)
+}
+
+const inked = new WeakMap<HTMLImageElement, Map<string, HTMLCanvasElement>>()
+
+/**
+ * A signature as ink alone, in the look's own ink. A photographed signature
+ * comes with its sheet of paper, and a dark pen cannot be read on the Royal
+ * look's navy: here the paper goes and every stroke takes the ink's colour.
+ * A picture that is already see-through (a scanned PNG) keeps its own shape
+ * and is only recoloured. Made once for a picture and a colour.
+ */
+export function signatureInk(img: HTMLImageElement, colour: string): HTMLImageElement | HTMLCanvasElement {
+  const made = inked.get(img)?.get(colour)
+  if (made) return made
+  try {
+    const c = document.createElement('canvas')
+    c.width = img.naturalWidth
+    c.height = img.naturalHeight
+    const x = c.getContext('2d', { willReadFrequently: true })
+    if (!x) return img
+    x.drawImage(img, 0, 0)
+    const d = x.getImageData(0, 0, c.width, c.height)
+    const px = d.data
+    const n = parseInt(colour.slice(1), 16)
+    let clear = 0
+    for (let i = 3; i < px.length; i += 4) if (px[i]! < 128) clear++
+    // More than a twentieth see-through: the picture already says where the ink is.
+    const cutOut = clear > px.length / 4 / 20
+    for (let i = 0; i < px.length; i += 4) {
+      if (!cutOut) {
+        const light = (0.299 * px[i]! + 0.587 * px[i + 1]! + 0.114 * px[i + 2]!) / 255
+        // Paper (light) goes, the pen (dark) stays, and a soft pencil keeps its weight in between.
+        px[i + 3] = Math.round(px[i + 3]! * Math.min(1, Math.max(0, (0.8 - light) / 0.45)))
+      }
+      px[i] = (n >> 16) & 255
+      px[i + 1] = (n >> 8) & 255
+      px[i + 2] = n & 255
+    }
+    x.putImageData(d, 0, 0)
+    inked.set(img, (inked.get(img) ?? new Map<string, HTMLCanvasElement>()).set(colour, c))
+    return c
+  } catch {
+    // A browser that will not read the pixels back: the picture as it is.
+    return img
+  }
 }
 
 const ready = (img?: HTMLImageElement | null): img is HTMLImageElement => !!img && img.naturalWidth > 0
@@ -325,7 +371,7 @@ function footRow(ctx: Ctx, d: CertificateData, s: StCertificateDesign, p: Palett
 
   // Who signs: their signature picture, else their name in the script.
   const sx = right - lineW
-  if (ready(images.signature)) drawFit(ctx, images.signature, sx + 40, y - 150, lineW - 80, 140)
+  if (ready(images.signature)) drawFit(ctx, signatureInk(images.signature, p.ink), sx + 40, y - 150, lineW - 80, 140)
   else if (s.signer_name.trim()) {
     ctx.fillStyle = p.ink
     fit(ctx, s.signer_name, (px) => `400 ${px}px ${SCRIPT}`, lineW - 30, 78, 40)

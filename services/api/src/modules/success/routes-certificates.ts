@@ -1,5 +1,7 @@
 import { Hono } from 'hono'
 import {
+  DEFAULT_ST_CERTIFICATE,
+  stCertificateDocs,
   stCertificateDoc,
   stCertificateIssueRequest,
   stCertificatePatch,
@@ -67,7 +69,14 @@ export const certificatesRoutes = new Hono<AppEnv>()
       }),
     )
     if (!rows) fail(404, 'We could not find that batch.')
-    return c.json(stCertificateDoc.array().parse(rows.map((r) => certificateDoc(c.env, r))))
+    // The design is the batch's, the same on every one: sent once (100 graduates would repeat a logo 100 times).
+    const docs = rows.map((r) => certificateDoc(c.env, r))
+    return c.json(
+      stCertificateDocs.parse({
+        design: docs[0]?.design ?? DEFAULT_ST_CERTIFICATE,
+        docs: docs.map(({ design: _design, ...rest }) => rest),
+      }),
+    )
   })
 
   /** "Give their certificates": everyone who has finished and is waiting -- all of them, or only those marked paid. */

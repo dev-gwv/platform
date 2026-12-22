@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { coachLink, coachMessage, lastFour } from './coach'
-import { leadersLine, sameBoard } from './leaders-line'
+import { leadersLine } from './leaders-line'
 import { joinCodeOf, mobileDigits, mobileShown, mobileState, safeNext, tidyName } from './sign-in'
 import { firstLine, missionName, progressWords, W, workName } from './words'
 import { ist, istMs, state } from './test-state'
@@ -82,12 +82,6 @@ describe('the line on top of Leaders', () => {
     expect(leadersLine([row(1, 'Dev M.', 0), row(1, 'Priya N.', 0, true)])).toBe('The board starts after the first live class.')
     expect(leadersLine([])).toBe('The board starts after the first live class.')
     expect(leadersLine([row(1, 'Dev M.', 10)])).toBeNull()
-  })
-  it('knows when All time is the same board', () => {
-    const rows = [row(1, 'Dev M.', 900), row(2, 'Priya N.', 800, true)]
-    expect(sameBoard(rows, [...rows])).toBe(true)
-    expect(sameBoard(rows, [...rows, row(3, 'Old S.', 100)])).toBe(false)
-    expect(sameBoard(rows, [row(1, 'Dev M.', 1900), row(2, 'Priya N.', 800, true)])).toBe(false)
   })
 })
 

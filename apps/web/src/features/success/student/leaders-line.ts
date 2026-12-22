@@ -20,34 +20,3 @@ export function leadersLine(rows: ReadonlyArray<Row>): string | null {
   const below = rows.slice(at + 1).find((r) => r.points < me.points)
   return below ? W.leaders.ahead(me.rank, me.points - below.points, below.name) : W.leaders.alone(me.rank)
 }
-
-/** Two boards that list the same people with the same points: there is no other batch to show. */
-export function sameBoard(a: ReadonlyArray<Row>, b: ReadonlyArray<Row>): boolean {
-  return a.length === b.length && a.every((r, i) => r.name === b[i]!.name && r.points === b[i]!.points && r.you === b[i]!.you)
-}
-
-/**
- * Whether this batch has another one beside it on the "All time" board, as
- * this phone last learnt it. Asking costs the server every batch of the
- * program, so it is asked once a day, not on every visit.
- */
-const OTHER_KEY = (batch: string) => `success-other-batch:${batch}`
-const DAY_MS = 86_400_000
-
-export function knownOther(batch: string, now: number): boolean | null {
-  try {
-    const [flag, at] = (localStorage.getItem(OTHER_KEY(batch)) ?? '').split('|')
-    if (!flag || !at || now - Number(at) > DAY_MS) return null
-    return flag === '1'
-  } catch {
-    return null
-  }
-}
-
-export function rememberOther(batch: string, other: boolean, now: number): void {
-  try {
-    localStorage.setItem(OTHER_KEY(batch), `${other ? '1' : '0'}|${now}`)
-  } catch {
-    /* asked again next time */
-  }
-}

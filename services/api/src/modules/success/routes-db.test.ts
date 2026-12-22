@@ -6,7 +6,7 @@ import { Hono, type Context, type Next } from 'hono'
 import type { TransactionSql } from 'postgres'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resolveAccess, type AccessInput } from '@ipc/permissions'
-import { stCertificateDoc, stCertificateRow, stQueuePage, stStudentState, stVerify, type StStudentState } from '@ipc/contracts'
+import { stCertificateDoc, stCertificateRow, stQueuePage, stStudentState, stVerify, type StStudentState, stCertificateDocs } from '@ipc/contracts'
 import type { AppEnv, AuthContext } from '../../context'
 import type * as DbModule from '../../lib/db'
 import type { MessagesClient } from '../../lib/quotation-reader'
@@ -860,7 +860,7 @@ describe('certificates', () => {
     expect(mine.status).toBe(410)
     expect(mine.body.error).toBe('Your coach has taken back your certificate.')
     expect((await student(priya, '/certificate/name', 'POST', { name: 'Priya Shah' })).status).toBe(410)
-    expect(stCertificateDoc.array().parse((await admin(`/batches/${B7}/certificates/docs`)).body).map((d) => d.certificate.number)).toEqual(['WPM-0001'])
+    expect(stCertificateDocs.parse((await admin(`/batches/${B7}/certificates/docs`)).body).docs.map((d) => d.certificate.number)).toEqual(['WPM-0001'])
     // No sweep and no later send gives back what an admin took.
     expect(await afterChange(env, B7)).toBe(0)
     expect(await sweepGraduations(env)).toBe(0)
@@ -872,7 +872,7 @@ describe('certificates', () => {
     const given = stCertificateRow.parse((await admin(`/certificates/${id}`, 'PATCH', { revoked: false })).body)
     expect(given.revoked_at).toBeNull()
     expect((await certOf(PRIYA))!).toMatchObject({ revoked_at: null, revoke_reason: null })
-    expect(stCertificateDoc.array().parse((await admin(`/batches/${B7}/certificates/docs`)).body).map((d) => d.certificate.number)).toEqual(['WPM-0001', 'WPM-0002'])
+    expect(stCertificateDocs.parse((await admin(`/batches/${B7}/certificates/docs`)).body).docs.map((d) => d.certificate.number)).toEqual(['WPM-0001', 'WPM-0002'])
   })
 
   it('can be given by hand to any student of the studio, whatever the rule says', async () => {

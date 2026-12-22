@@ -117,6 +117,8 @@ export function SuccessSignInPage() {
           rememberJoinCode(null)
           setRemembered(null)
         },
+        // A link to a real batch, opened just now, is about that batch alone.
+        !!linkCode && !!info.data,
       )
       if (r.status === 'pick') {
         setJoining(null)
@@ -134,6 +136,8 @@ export function SuccessSignInPage() {
       enter()
     } catch (e) {
       const unknown = e instanceof ApiError && e.status === 404
+      // Not in this link's batch: the plain address is theirs again (it no longer "means" this batch).
+      if (unknown && linkCode) rememberJoinCode(null)
       setError(unknown ? (info.data ? W.signIn.notInBatch(info.data.batch_name) : W.signIn.unknown) : e instanceof ApiError ? e.message : W.common.wrong)
     } finally {
       setBusy(null)
