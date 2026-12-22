@@ -84,6 +84,44 @@ export function inProjects(sql: Sql, f: OverviewFilter, col: ReturnType<Sql['uns
        and ${f.sources.length ? sql`exists (select 1 from crm_leads l where l.converted_project_id = p2.id and lower(l.source) = any(${f.sources}::text[]))` : sql`true`})`
 }
 
+/** Open invoices, oldest due first, with the client's phone and how late each is. */
+export async function openInvoices(sql: Sql, f: OverviewFilter, today: string, limit: number) {
+  const open = await sql<{ invoice_id: string; invoice_number: string; project_id: string | null; project_name: string | null; client_name: string | null; client_phone: string | null; amount: number; due_date: string | null; due_on: string | null }[]>`
+    select i.id as invoice_id, i.invoice_number, i.project_id, pj.name as project_name, cl.name as client_name, cl.phone as client_phone,
+           i.balance_due::float8 as amount, i.due_date::text as due_date, coalesce(i.due_date, i.invoice_date)::text as due_on
+      from invoices i
+      left join projects pj on pj.id = i.project_id
+      left join clients cl on cl.id = coalesce(i.client_id, pj.client_id)
+     where i.balance_due > 0 and i.status not in ('draft', 'cancelled')
+       and ${inProjects(sql, f, sql.unsafe('i.project_id'))}
+     order by coalesce(i.due_date, i.invoice_date) nulls last
+     limit ${limit}`
+  return open.map((r) => ({
+    kind: 'invoice' as const,
+    ...r,
+    days_late: r.due_on && r.due_on < today ? Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${r.due_on}T00:00:00Z`)) / 86_400_000) : 0,
+  }))
+}
+
+/** Projects with work no live invoice covers yet, most first. */
+export async function uninvoicedWork(sql: Sql, f: OverviewFilter, limit: number) {
+  const rows = await sql<{ project_id: string; project_name: string; client_name: string | null; client_phone: string | null; amount: number }[]>`
+    select x.project_id, x.project_name, x.client_name, x.client_phone,
+           (x.owed - x.open)::float8 as amount
+      from (
+        select p.id as project_id, p.name as project_name, cl.name as client_name, cl.phone as client_phone,
+               project_outstanding(p.id) as owed,
+               coalesce((select sum(greatest(i.balance_due, 0)) from invoices i
+                          where i.project_id = p.id and i.status not in ('draft', 'cancelled')), 0) as open
+          from projects p left join clients cl on cl.id = p.client_id
+         where p.status <> 'cancelled' and ${inProjects(sql, f, sql.unsafe('p.id'))}
+      ) x
+     where x.owed - x.open > 0.5
+     order by x.owed - x.open desc
+     limit ${limit}`
+  return rows.map((x) => ({ kind: 'project' as const, invoice_id: null, invoice_number: null, ...x, due_date: null, days_late: 0 }))
+}
+
 export const billingOverviewRoutes = new Hono<AppEnv>()
   /**
    * Money → Overview: booked and invoiced side by side for the period, what
@@ -216,40 +254,8 @@ export const billingOverviewRoutes = new Hono<AppEnv>()
     const today = todayInIndia()
     const rows = await attempt(c, 'billing.money_overview_owed', () =>
       withUser(c.env, c.get('auth').userId, async (sql) => {
-        if (g.data === 'no_invoice') {
-          return sql<{ project_id: string; project_name: string; client_name: string | null; client_phone: string | null; amount: number }[]>`
-            select x.project_id, x.project_name, x.client_name, x.client_phone,
-                   (x.owed - x.open)::float8 as amount
-              from (
-                select p.id as project_id, p.name as project_name, cl.name as client_name, cl.phone as client_phone,
-                       project_outstanding(p.id) as owed,
-                       coalesce((select sum(greatest(i.balance_due, 0)) from invoices i
-                                  where i.project_id = p.id and i.status not in ('draft', 'cancelled')), 0) as open
-                  from projects p left join clients cl on cl.id = p.client_id
-                 where p.status <> 'cancelled' and ${inProjects(sql, f, sql.unsafe('p.id'))}
-              ) x
-             where x.owed - x.open > 0.5
-             order by x.owed - x.open desc
-             limit 200`.then((r) => r.map((x) => ({ kind: 'project' as const, invoice_id: null, invoice_number: null, ...x, due_date: null, days_late: 0 })))
-        }
-        const open = await sql<{ invoice_id: string; invoice_number: string; project_id: string | null; project_name: string | null; client_name: string | null; client_phone: string | null; amount: number; due_date: string | null; due_on: string | null }[]>`
-          select i.id as invoice_id, i.invoice_number, i.project_id, pj.name as project_name, cl.name as client_name, cl.phone as client_phone,
-                 i.balance_due::float8 as amount, i.due_date::text as due_date, coalesce(i.due_date, i.invoice_date)::text as due_on
-            from invoices i
-            left join projects pj on pj.id = i.project_id
-            left join clients cl on cl.id = coalesce(i.client_id, pj.client_id)
-           where i.balance_due > 0 and i.status not in ('draft', 'cancelled')
-             and ${inProjects(sql, f, sql.unsafe('i.project_id'))}
-           order by coalesce(i.due_date, i.invoice_date) nulls last
-           limit 1000`
-        return open
-          .filter((r) => ageOf(r.due_on, today) === g.data)
-          .slice(0, 200)
-          .map((r) => ({
-            kind: 'invoice' as const,
-            ...r,
-            days_late: r.due_on && r.due_on < today ? Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${r.due_on}T00:00:00Z`)) / 86_400_000) : 0,
-          }))
+        if (g.data === 'no_invoice') return uninvoicedWork(sql, f, 200)
+        return (await openInvoices(sql, f, today, 1000)).filter((r) => ageOf(r.due_on, today) === g.data).slice(0, 200)
       }),
     )
     if (!rows) fail(400, 'We could not load who owes this.')

@@ -6,6 +6,7 @@ import { invoiceRoutes } from './routes-invoices'
 import { billingDueRoutes } from './routes-due'
 import { billingOverviewRoutes } from './routes-overview'
 import { billingInsightRoutes } from './routes-insights'
+import { billingMoneyExportRoutes } from './routes-money-export'
 import { invoiceActionRoutes } from './routes-invoice-actions'
 import { invoiceItemRoutes } from './routes-items'
 import { receivedPaymentRoutes } from './routes-payments'
@@ -19,6 +20,7 @@ export const billingRouter = new Hono<AppEnv>()
   // Money → Overview: the whole picture for a period.
   .route('/', billingOverviewRoutes)
   .route('/', billingInsightRoutes)
+  .route('/', billingMoneyExportRoutes)
 
   // GST states, and invoices: list, create, read, change, delete.
   .route('/', invoiceRoutes)

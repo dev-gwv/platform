@@ -664,3 +664,53 @@ export const moneyInsights = z.object({
   free_editors: z.array(z.object({ user_id: uuid, name: z.string().nullable() })),
 })
 export type MoneyInsights = z.infer<typeof moneyInsights>
+
+/** Home's money card (phase 4): this month so far, by the overview's own rules. */
+export const moneySummary = z.object({
+  from: isoDate,
+  to: isoDate,
+  booked: money,
+  /** With GST, as the overview's "Invoiced (sales)". */
+  invoiced: money,
+  received: money,
+  spent: money,
+  /** Received minus spent. */
+  profit: z.number().finite(),
+})
+export type MoneySummary = z.infer<typeof moneySummary>
+
+/** The rows behind the overview's figures, for the Excel download (phase 4). Same period and Filter. */
+export const moneyExport = z.object({
+  projects: z.array(z.object({ booked_on: isoDate, name: z.string(), client_name: z.string().nullable(), value: money, to_collect: money })),
+  invoices: z.array(
+    z.object({
+      invoice_number: z.string().nullable(),
+      invoice_date: isoDate,
+      due_date: isoDate.nullable(),
+      client_name: z.string().nullable(),
+      project_name: z.string().nullable(),
+      gst_number: z.string().nullable(),
+      turnover: money,
+      gst: money,
+      total: money,
+      balance: money,
+    }),
+  ),
+  payments: z.array(
+    z.object({
+      received_on: isoDate,
+      receipt_number: z.string().nullable(),
+      client_name: z.string().nullable(),
+      project_name: z.string().nullable(),
+      invoice_number: z.string().nullable(),
+      mode: z.string().nullable(),
+      reference: z.string().nullable(),
+      amount: money,
+    }),
+  ),
+  /** Today, whatever the period: every open invoice, then work with no invoice. */
+  owed: z.array(moneyOwedRow),
+  /** True when a list was cut at the limit, so the file can say so. */
+  cut: z.boolean(),
+})
+export type MoneyExport = z.infer<typeof moneyExport>
