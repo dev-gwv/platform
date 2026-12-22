@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { firstContactWords } from './first-contact'
-import { CalendarPlus, Check, ClipboardList, Download, Mail, MapPin, MessageCircle, Pencil, Phone, StickyNote, Trash2, X } from 'lucide-react'
+import { CalendarPlus, Check, ClipboardList, Download, Instagram, Mail, MapPin, MessageCircle, Pencil, Phone, StickyNote, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import type { ActivityType, CrmActivity, CrmLead, TimelineItem, UpdateActivityRequest } from '@ipc/contracts'
 import { ACTIVITY_LABEL, CALL_OUTCOMES, describeActivity } from '@ipc/domain'
@@ -41,6 +41,7 @@ const ICON: Record<ActivityType, typeof Phone> = {
   task: ClipboardList,
   whatsapp: MessageCircle,
   sms: MessageCircle,
+  instagram: Instagram,
 }
 
 /** A datetime-local value from an ISO timestamp, in the viewer's timezone. */

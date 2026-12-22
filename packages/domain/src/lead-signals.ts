@@ -63,6 +63,7 @@ export interface CameFromParts {
 /** The studio's source words as a person says them; anything else is shown as the studio typed it. */
 const SOURCE_WORDS: Record<string, string> = {
   instagram: 'Instagram ad',
+  instagram_message: 'Instagram message',
   facebook: 'Facebook lead ad',
   meta: 'Facebook lead ad',
   website: 'Website form',

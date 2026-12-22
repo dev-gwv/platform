@@ -68,6 +68,7 @@ import { Timeline } from './Timeline'
 import { dateVerdict } from './availability'
 import { LookupChip, StagePicker, prettyWord } from './fields'
 import { LeadEvents, toFunctions, type EventRow } from './LeadEvents'
+import { InstagramReply } from '@/features/instagram/InstagramReply'
 import { NoteComposer, NotesThread } from './drawer/NotesThread'
 import { FollowUpCard } from './drawer/FollowUpCard'
 import { InlineField } from './drawer/InlineField'
@@ -580,6 +581,7 @@ export function LeadDrawer({ lead, onClose }: { lead: CrmLead; onClose: () => vo
 
           {tab === 'overview' && (
             <div className="flex flex-col gap-4">
+              <InstagramReply leadId={lead.id} canEdit={canEdit} />
               <NotesThread leadId={lead.id} canEdit={canEdit} />
               <FollowUpCard leadId={lead.id} canEdit={canEdit} />
 

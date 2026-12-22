@@ -128,7 +128,7 @@ export const enrollRequest = z.object({ lead_ids: z.array(uuid).min(1).max(200) 
 export type EnrollRequest = z.infer<typeof enrollRequest>
 
 // ── Higher-tier switches and the studio's branding ──────────
-export const entitlementKey = z.enum(['sequences_auto', 'whatsapp_api', 'white_label'])
+export const entitlementKey = z.enum(['sequences_auto', 'whatsapp_api', 'white_label', 'instagram_dm'])
 export type EntitlementKey = z.infer<typeof entitlementKey>
 
 export const entitlementsResponse = z.object({ keys: z.array(entitlementKey) })

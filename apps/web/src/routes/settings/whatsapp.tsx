@@ -8,6 +8,7 @@ import { PageHeader } from '@/shared/layout/page-header'
 import { useAuth } from '@/shared/auth/AuthProvider'
 import { Button } from '@/shared/ui/button'
 import { Card, CardContent } from '@/shared/ui/card'
+import { InstagramCard } from '@/features/instagram/InstagramCard'
 import { Input, Label } from '@/shared/ui/input'
 import { SkeletonCards } from '@/shared/ui/skeleton'
 import { ErrorState } from '@/shared/ui/states'
@@ -85,6 +86,7 @@ function Whatsapp() {
           <CardContent className="p-4 text-sm text-muted-foreground">Ask the studio owner or an admin to connect WhatsApp.</CardContent>
         </Card>
       )}
+      <InstagramCard canManage={canManage} />
     </div>
   )
 }

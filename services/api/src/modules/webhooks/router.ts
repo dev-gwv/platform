@@ -1,3 +1,4 @@
+import { isInstagramPayload, routeInstagram } from '../../lib/instagram'
 import { Hono } from 'hono'
 import { captureLeadRequest, fbCheckResponse, fbConnectUrlResponse, fbDisconnectResponse, fbResetResponse, fbExchangeRequest, fbPage, fbPageConnectRequest, fbStatusResponse, fbTokenRequest } from '@ipc/contracts'
 import type { Context } from 'hono'
@@ -21,6 +22,7 @@ import {
   metaLeadgenIds,
   readPages,
   subscribePage,
+  installOnPage,
   unsubscribePage,
   pruneIdlePageTokens,
   verifyMetaSignature,
@@ -275,6 +277,13 @@ export const webhooksRouter = new Hono<AppEnv>()
       body = raw ? JSON.parse(raw) : {}
     } catch {
       fail(422, 'Invalid payload.')
+    }
+    // A studio's Instagram messages (0342) come to the same signed address.
+    if (isInstagramPayload(body)) {
+      const ig = await attempt(c, 'webhooks.instagram', () => routeInstagram(c.env, body))
+      // Not written: say so, and Meta sends it again (a message is written once).
+      if (!ig) fail(503, 'Try again.')
+      return c.json({ ok: true, ...ig })
     }
     if (!isMetaLeadgenPayload(body)) return c.json({ ok: true, captured: 0 })
     const r = await captureMetaPost(c, body, async (pageId) => {
@@ -571,6 +580,12 @@ async function savePages(
   return n
 }
 
+/** Stop a page's leads. A page whose Instagram messages come here (0342) keeps the app, without its lead forms. */
+async function stopLeads(env: AppEnv['Bindings'], token: string, pageId: string): Promise<void> {
+  const [ig] = await withService(env, (sql) => sql`select 1 from company_instagram where page_id = ${pageId} and is_connected`)
+  return ig ? installOnPage(token, pageId) : unsubscribePage(token, pageId)
+}
+
 const META_EXPIRED = 'Your Facebook connection expired. Please reconnect.'
 
 /**
@@ -592,7 +607,7 @@ async function forgetStudio(c: Context<AppEnv>, why: 'reset' | 'expired'): Promi
   if (why === 'reset') {
     for (const t of held ?? []) {
       const token = await open(c.env, t.token_enc).catch(() => null)
-      if (token && (await unsubscribePage(token, t.page_id).then(() => true, () => false))) unsubscribed += 1
+      if (token && (await stopLeads(c.env, token, t.page_id).then(() => true, () => false))) unsubscribed += 1
     }
   }
   const forgotten = await attempt(c, 'meta.forget', () =>
@@ -761,7 +776,7 @@ export const metaRouter = new Hono<AppEnv>()
     let unsubscribed = false
     if (rows.token_enc) {
       const token = await open(c.env, rows.token_enc).catch(() => null)
-      if (token) unsubscribed = await unsubscribePage(token, rows.page_id).then(() => true, () => false)
+      if (token) unsubscribed = await stopLeads(c.env, token, rows.page_id).then(() => true, () => false)
     }
     await audit(c, { action: 'meta.page_disconnect', entityType: 'fb_page', entityId: id, after: { unsubscribed } })
     return c.json(fbDisconnectResponse.parse({ ok: true, unsubscribed }))

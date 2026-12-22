@@ -129,7 +129,7 @@ export const crmReportRoutes = new Hono<AppEnv>()
           left join (
             select actor_id,
                    count(*) filter (where type = 'whatsapp')::int as whatsapp,
-                   count(*) filter (where type in ('whatsapp', 'sms', 'email'))::int as messages,
+                   count(*) filter (where type in ('whatsapp', 'sms', 'email', 'instagram'))::int as messages,
                    count(*) filter (where type = 'note')::int as notes
               from crm_activities
              where company_id = get_current_company_id()

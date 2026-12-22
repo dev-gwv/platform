@@ -39,7 +39,7 @@ export function isMetaAuthError(e: unknown): boolean {
   return /not authori[sz]ed|has not authori[sz]ed|session has been invalidated|session has expired|access token has expired|error validating access token/i.test(e.message)
 }
 
-async function graph<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function graph<T>(path: string, init: RequestInit = {}): Promise<T> {
   const res = await fetch(`${GRAPH}/${path}`, init)
   const text = await res.text()
   let json: unknown = {}
@@ -219,6 +219,16 @@ export async function checkPageToken(pageToken: string, pageId: string): Promise
 /** Ask Meta to post this page's new leads to the app's webhook. */
 export async function subscribePage(pageToken: string, pageId: string): Promise<void> {
   await graph(`${encodeURIComponent(pageId)}/subscribed_apps?subscribed_fields=leadgen&access_token=${encodeURIComponent(pageToken)}`, { method: 'POST' })
+}
+
+/**
+ * Put the app on a Page for its Instagram messages (0342). They come through
+ * the app's own Instagram webhook; the Page only has to hold the app, so the
+ * plainest field is asked for. This call replaces the Page's whole list, so
+ * it is never made for a Page that sends leads (its list holds the app already).
+ */
+export async function installOnPage(pageToken: string, pageId: string): Promise<void> {
+  await graph(`${encodeURIComponent(pageId)}/subscribed_apps?subscribed_fields=feed&access_token=${encodeURIComponent(pageToken)}`, { method: 'POST' })
 }
 
 export async function unsubscribePage(pageToken: string, pageId: string): Promise<void> {

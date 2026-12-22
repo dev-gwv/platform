@@ -1,7 +1,7 @@
 /**
  * Activities: the words the timeline uses for what a person did.
  */
-export type ActivityType = 'call' | 'email' | 'meeting' | 'note' | 'task' | 'whatsapp' | 'sms'
+export type ActivityType = 'call' | 'email' | 'meeting' | 'note' | 'task' | 'whatsapp' | 'sms' | 'instagram'
 export type ActivityDirection = 'in' | 'out' | 'none'
 
 export const ACTIVITY_LABEL: Record<ActivityType, string> = {
@@ -12,6 +12,7 @@ export const ACTIVITY_LABEL: Record<ActivityType, string> = {
   task: 'Task',
   whatsapp: 'WhatsApp',
   sms: 'SMS',
+  instagram: 'Instagram',
 }
 
 /**
