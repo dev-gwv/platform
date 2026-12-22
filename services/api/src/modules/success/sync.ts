@@ -130,6 +130,11 @@ export async function syncMissionFromZoom(env: Env, missionId: string, fetchImpl
     const [m] = await sql<(MissionRow & { company_id: string })[]>`
       select id, batch_id, company_id, live_at, duration_min, zoom_meeting_id from st_missions where id = ${missionId}`
     if (!m?.zoom_meeting_id) return { ok: false, message: 'Add the Zoom meeting ID to this mission first.' }
+    // The server's Zoom keys are the platform's own account (audit, 22 Dec):
+    // they read meetings only for the platform's studios. Any other studio
+    // typing a meeting id would have been handed that meeting's names and emails.
+    const [own] = await sql<{ ok: boolean }[]>`select is_platform_studio(${m.company_id}) as ok`
+    if (!own?.ok) return { ok: false, message: 'Zoom sync is not available for your studio yet. Upload the Zoom CSV instead.' }
     if (!m.live_at) return { ok: false, message: 'Add the live date and time to this mission first.' }
     const liveAt = new Date(m.live_at).getTime()
     const d = await loadBatch(sql, m.batch_id)
@@ -240,6 +245,7 @@ export async function runSuccessSync(env: Env, fetchImpl?: Fetch): Promise<{ she
              and m.attendance_source is distinct from 'csv'
              and m.live_at + make_interval(mins => m.duration_min + 30) < now()
              and m.live_at > now() - interval '14 days'
+             and is_platform_studio(m.company_id)
            order by m.live_at limit 20`
       : []
     const pruned = (await sql<{ n: number }[]>`select st_prune_sessions() as n`)[0]?.n ?? 0

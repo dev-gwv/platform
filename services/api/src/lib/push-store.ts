@@ -134,8 +134,15 @@ export async function drainPush(env: Env): Promise<{ sent: number; skipped: numb
   let failed = 0
   for (const r of rows) {
     const { tokens, unread } = await withService(env, async (sql) => ({
+      // Only while the login can still sign in here and holds a live session
+      // (audit, 22 Dec): a phone signed out everywhere, or of someone removed
+      // or switched off, gets nothing more on its lock screen.
       tokens: await sql<{ token: string }[]>`
-        select token from device_tokens where user_uid = ${r.user_uid} and company_id = ${r.company_id} and disabled_at is null`,
+        select d.token from device_tokens d
+         where d.user_uid = ${r.user_uid} and d.company_id = ${r.company_id} and d.disabled_at is null
+           and exists (select 1 from users u where u.user_id = d.user_uid and u.company_id = d.company_id
+                          and u.deleted_at is null and u.status = 'active')
+           and exists (select 1 from refresh_tokens rt where rt.user_id = d.user_uid and rt.revoked_at is null and rt.expires_at > now())`,
       unread: (await sql<{ n: number }[]>`
         select count(*)::int as n from notifications
          where recipient_uid = ${r.user_uid} and company_id = ${r.company_id} and read_at is null and dismissed_at is null`)[0]?.n ?? null,

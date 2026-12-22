@@ -1,4 +1,5 @@
 import type { Env } from '../context'
+import { createHash } from 'node:crypto'
 import { timingSafeEqual, toHex } from './crypto'
 
 /**
@@ -112,3 +113,26 @@ export function payOnline(
   }
 }
 
+/**
+ * The id a webhook event is recorded under: Razorpay's `x-razorpay-event-id`
+ * header, else an id in the body, else a hash of the body itself.
+ */
+export function razorpayEventId(header: string | undefined, bodyId: string | undefined, raw: string): string {
+  const h = (header ?? '').trim()
+  if (h) return h.slice(0, 200)
+  const b = (bodyId ?? '').trim()
+  if (b) return b.slice(0, 200)
+  return `body:${createHash('sha256').update(raw).digest('hex')}`
+}
+
+/**
+ * Whether Razorpay holds this payment for this order as captured money.
+ * 'captured' gives the plan; 'pending' (authorized, not yet captured) leaves
+ * it to the webhook; 'no' is a payment that is not this order's or failed.
+ */
+export function paymentState(payments: ReadonlyArray<{ id: string; status: string }>, paymentId: string): 'captured' | 'pending' | 'no' {
+  const p = payments.find((x) => x.id === paymentId)
+  if (!p) return 'no'
+  if (p.status === 'captured') return 'captured'
+  return p.status === 'authorized' || p.status === 'created' ? 'pending' : 'no'
+}

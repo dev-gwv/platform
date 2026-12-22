@@ -82,7 +82,10 @@ export const joinRoutes = new Hono<AppEnv>()
     const auth = c.get('auth')
     const n = await attempt(c, 'team.join_added', () =>
       withUser(c.env, auth.userId, async (sql) => (await sql`
-        update team_join_requests set status = 'added', member_user_id = ${body.success ? body.data.member_user_id ?? null : null},
+        update team_join_requests set status = 'added',
+               -- Only a person of this studio is kept as who they became (audit, 22 Dec).
+               member_user_id = (select u.user_id from users u
+                                  where u.user_id = ${body.success ? body.data.member_user_id ?? null : null}::uuid and u.company_id = ${auth.companyId}),
                decided_at = now(), updated_at = now()
          where id = ${id} and company_id = ${auth.companyId} and status = 'waiting' returning id`).length),
     )

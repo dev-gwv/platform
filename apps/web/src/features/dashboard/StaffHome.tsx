@@ -201,7 +201,8 @@ function RowAction({ item }: { item: TodayItem }) {
   if (item.kind === 'shoot' && item.slot) {
     return (
       <>
-        {item.slot.map_link && (
+        {/* Only a web link is ever a link (audit, 22 Dec), as on the project page. */}
+        {item.slot.map_link && /^https?:\/\//i.test(item.slot.map_link) && (
           <Button asChild size="sm" variant="outline">
             <a href={item.slot.map_link} target="_blank" rel="noreferrer">
               <MapPin /> Venue

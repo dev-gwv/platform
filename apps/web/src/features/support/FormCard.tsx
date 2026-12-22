@@ -56,6 +56,11 @@ function Screenshot({ id }: { id: string }) {
     let made: string | null = null
     fetchFileBlob(`/platform/support-calls/tickets/${id}/screenshot`, ctl.signal)
       .then((b) => {
+        // A picture only: anything else is not shown or opened (audit, 22 Dec).
+        if (!/^image\/(png|jpe?g|webp)$/.test(b.type)) {
+          setFailed(true)
+          return
+        }
         made = URL.createObjectURL(b)
         setUrl(made)
       })

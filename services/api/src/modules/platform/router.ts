@@ -529,8 +529,9 @@ export const platformRouter = new Hono<AppEnv>()
     }
     const result = await attempt(c, 'platform.payment_credit', () =>
       withService(c.env, async (sql) => {
+        // The platform's own hand: a held order (0343) is started as it was paid.
         const r = await sql<{ duplicate: boolean; expires_at: string | null }[]>`
-          select duplicate, expires_at::text from activate_subscription(p_order_id => ${id}, p_payment_id => ${paymentId})`
+          select duplicate, expires_at::text from activate_subscription(p_order_id => ${id}, p_payment_id => ${paymentId}, p_force => true)`
         return r[0] ?? null
       }),
     )

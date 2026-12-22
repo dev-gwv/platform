@@ -39,6 +39,12 @@ What is waiting, and on whom. Update this file when an item is done.
     for iPhone push, the iOS app too;
     (d) `APPLE_CLIENT_IDS=com.studioautopilot.app` in the VPS `.env` for Sign in with Apple, then
     `sh deploy/deploy.sh`.
+15. **After the December audit (0343)**: (a) in the Razorpay dashboard → Webhooks, open the webhook's
+    log after the next payment and check it shows **200** (every event before 22 Dec was refused);
+    (b) Platform → Payments lists any order **held** because it was paid on an old price: press
+    Credit to start its plan, or refund it in Razorpay; (c) before a second studio uses the Success
+    Tracker, tell Claude to tie student sign-in to the studio; (d) Android push also needs Firebase's
+    `google-services.json` as the EAS file secret `GOOGLE_SERVICES_JSON`.
 14. **Phone app build settings (Phase 4 built)**, set as EAS environment variables in the Expo project:
     `EXPO_PUBLIC_SENTRY_DSN` (crash reports; a new Sentry project for the app),
     `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` (the website's Google client id), and for iPhone

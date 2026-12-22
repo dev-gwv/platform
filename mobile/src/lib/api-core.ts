@@ -55,10 +55,15 @@ const messageOf = (body: unknown, status: number): string =>
       ? 'Could not reach Studio AutoPilot. Check your internet and try again.'
       : 'Something went wrong. Please try again.'
 
+export type RefreshResult = 'ok' | 'signedOut' | 'unknown'
+
 export function createApi(deps: ApiDeps) {
   const doFetch = deps.fetch ?? fetch
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
-  let refreshing: Promise<boolean> | null = null
+  let refreshing: Promise<RefreshResult> | null = null
+  // Bumped on sign-out: a refresh still in flight must not write tokens back
+  // after the person has signed out (audit, 22 Dec).
+  let generation = 0
 
   async function raw(path: string, opts: RequestOptions, token: string | null): Promise<{ status: number; body: unknown }> {
     const headers: Record<string, string> = {
@@ -92,35 +97,41 @@ export function createApi(deps: ApiDeps) {
     return { status: res.status, body }
   }
 
-  /** One refresh at a time; true when there are fresh tokens to use. */
-  function refresh(): Promise<boolean> {
-    refreshing ??= (async () => {
+  /**
+   * One refresh at a time. 'ok': fresh tokens to use. 'signedOut': the server
+   * refused the session. 'unknown': no network or a server error -- the session
+   * may well be fine, so nothing is dropped.
+   */
+  function refresh(): Promise<RefreshResult> {
+    refreshing ??= (async (): Promise<RefreshResult> => {
+      const mine = generation
       try {
         for (let attempt = 0; attempt < 3; attempt++) {
           const t = await deps.getTokens()
-          if (!t?.refresh_token) return false
+          if (!t?.refresh_token) return 'signedOut'
           const r = await raw('/auth/refresh', { method: 'POST', body: { refresh_token: t.refresh_token } }, null)
           if (r.status === 200) {
             const b = r.body as Partial<Tokens>
-            if (!b.access_token || !b.refresh_token) return false
+            if (!b.access_token || !b.refresh_token) return 'unknown'
+            if (mine !== generation) return 'signedOut'
             await deps.setTokens({ access_token: b.access_token, refresh_token: b.refresh_token })
-            return true
+            return 'ok'
           }
           if (r.status === 401 || r.status === 403) {
             deps.onSignedOut()
-            return false
+            return 'signedOut'
           }
           // 409: another refresh won the race. Its tokens arrive in a moment.
           if (r.status === 409) {
             await sleep(400)
             const now = await deps.getTokens()
-            if (now && now.refresh_token !== t.refresh_token) return true
+            if (now && now.refresh_token !== t.refresh_token) return 'ok'
             continue
           }
           // No network or a server error: keep the session, try later.
-          return false
+          return 'unknown'
         }
-        return false
+        return 'unknown'
       } finally {
         refreshing = null
       }
@@ -131,14 +142,22 @@ export function createApi(deps: ApiDeps) {
   async function request<T = unknown>(path: string, opts: RequestOptions = {}): Promise<T> {
     const token = opts.anonymous ? null : ((await deps.getTokens())?.access_token ?? null)
     let r = await raw(path, opts, token)
-    if (r.status === 401 && !opts.anonymous && (await refresh())) {
-      r = await raw(path, opts, (await deps.getTokens())?.access_token ?? null)
+    if (r.status === 401 && !opts.anonymous) {
+      const got = await refresh()
+      if (got === 'ok') r = await raw(path, opts, (await deps.getTokens())?.access_token ?? null)
+      // The refresh could not be tried properly: this is "cannot reach", not "signed out".
+      else if (got === 'unknown') r = { status: 0, body: null }
     }
     if (r.status >= 200 && r.status < 300) return r.body as T
     throw new ApiError(r.status, messageOf(r.body, r.status), r.body)
   }
 
-  return { request, refresh }
+  /** Signing out: whatever refresh is in flight no longer writes tokens. */
+  function forget() {
+    generation++
+  }
+
+  return { request, refresh, forget }
 }
 
 export type Api = ReturnType<typeof createApi>

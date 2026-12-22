@@ -50,7 +50,8 @@
         "expo-image-picker",
         {
           "cameraPermission": "Studio AutoPilot uses the camera for the attendance selfie your studio asks for.",
-          "photosPermission": false
+          "photosPermission": false,
+          "microphonePermission": false
         }
       ],
       "@react-native-community/datetimepicker",

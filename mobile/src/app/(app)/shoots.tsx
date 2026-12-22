@@ -31,7 +31,14 @@ export default function Shoots() {
           .join(' · '),
         late: false,
         at: Date.parse(x.start_at!),
-        action: n < 0 ? null : !answered ? 'confirm' : n === 0 && !x.arrived_at && x.response === 'confirmed' ? 'reached' : null,
+        action:
+          n < 0 || x.response === 'declined'
+            ? null
+            : !answered
+              ? 'confirm'
+              : n === 0 && !x.arrived_at && !(x.end_at && Date.parse(x.end_at) < Date.now())
+                ? 'reached'
+                : null,
       }
     }
     const all = rows.map((x) => ({ x, i: item(x) }))

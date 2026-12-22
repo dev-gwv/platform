@@ -17,6 +17,7 @@ import { withUser } from '../../lib/db'
 import { attempt } from '../../lib/attempt'
 import { audit } from '../../lib/audit'
 import { edit, remove } from './shared'
+import { seesMoney } from '../../lib/scope'
 
 /** What /crm/settings reads back, shared by the GET and the PATCH. */
 type CrmSettingsRow = {
@@ -130,7 +131,9 @@ export const crmSettingsRoutes = new Hono<AppEnv>()
       withUser(c.env, c.get('auth').userId, (sql) => sql.unsafe<CrmSettingsRow[]>(SETTINGS_SQL)),
     )
     if (!rows) fail(400, 'We could not load CRM settings.')
-    return c.json(crmSettings.parse(rows[0] ?? { sla_hours: 24, hot_score: 60, assign_strategy: 'least_loaded' }))
+    const row = rows[0] ?? { sla_hours: 24, hot_score: 60, assign_strategy: 'least_loaded' }
+    // The month's booking goal is money: only for people with money access, as on the leads strip (audit, 22 Dec).
+    return c.json(crmSettings.parse(seesMoney(c) ? row : { ...row, monthly_booking_goal: null }))
   })
 
   .patch('/settings', edit, async (c) => {

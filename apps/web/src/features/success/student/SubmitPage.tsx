@@ -218,7 +218,7 @@ function SubmitForm({ a }: { a: StStudentAssignment }) {
           />
           <button
             type="button"
-            disabled={room <= 0 || send.isPending}
+            disabled={room <= 0 || send.isPending || shrinking > 0}
             onClick={() => input.current?.click()}
             className={cn(
               'flex min-h-[88px] w-full flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed px-4 text-[17px] font-semibold disabled:opacity-60',

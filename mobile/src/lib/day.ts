@@ -37,12 +37,14 @@ export interface DayEdit {
 export interface DayTask {
   id: string
   title: string
+  /** A daily task (0305): its own copy for today. */
+  routine_id?: string | null
   status: string
   due_date?: string | null
   project_name?: string | null
 }
 
-export type DayAction = 'confirm' | 'reached' | 'started' | 'hand_in' | 'start_task' | 'done_task' | null
+export type DayAction = 'confirm' | 'reached' | 'started' | 'hand_in' | 'start_task' | 'review_task' | 'daily_done' | null
 
 export interface DayItem {
   key: string
@@ -90,7 +92,7 @@ export function dueWords(today: string, date: string | null | undefined): string
 const DONE_EDIT = new Set(['delivered', 'approved', 'client_approved', 'completed', 'done', 'with_client'])
 const DONE_TASK = new Set(['completed', 'cancelled'])
 
-function slotItem(s: DaySlot, today: string): DayItem | null {
+function slotItem(s: DaySlot, today: string, now: number): DayItem | null {
   if (s.status !== 'booked') return null
   const day = indiaDate(s.start_at)
   const n = daysFrom(today, day)
@@ -98,13 +100,17 @@ function slotItem(s: DaySlot, today: string): DayItem | null {
   const what = s.shoot_name ?? 'Shoot'
   const where = [s.project_name, s.location].filter(Boolean).join(' · ')
   const hours = `${indiaTime(s.start_at)}${s.end_at ? `–${indiaTime(s.end_at)}` : ''}`
-  const action: DayAction = s.response !== 'confirmed' && s.response !== 'declined' ? 'confirm' : n === 0 && !s.arrived_at ? 'reached' : null
+  // "I've reached" only for a shoot they said yes to, today, that has not
+  // ended (the server refuses the rest); a shoot they declined has no button.
+  const ended = !!s.end_at && Date.parse(s.end_at) < now
+  const action: DayAction =
+    s.response === 'declined' ? null : s.response !== 'confirmed' ? 'confirm' : n === 0 && !s.arrived_at && !ended ? 'reached' : null
   return {
     key: `shoot:${s.id}`,
     kind: 'shoot',
     id: s.id,
     title: `${what}${s.service_name ? ` · ${s.service_name}` : ''}`,
-    line: [n === 0 ? hours : `${n === 1 ? 'Tomorrow' : new Intl.DateTimeFormat('en-IN', { timeZone: IST, weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(s.start_at))}, ${hours}`, where, s.arrived_at ? 'Reached' : null]
+    line: [s.response === 'declined' ? "You said you can't make it" : null, n === 0 ? hours : `${n === 1 ? 'Tomorrow' : new Intl.DateTimeFormat('en-IN', { timeZone: IST, weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(s.start_at))}, ${hours}`, where, s.arrived_at ? 'Reached' : null]
       .filter(Boolean)
       .join(' · '),
     late: false,
@@ -119,7 +125,9 @@ function editItem(e: DayEdit, today: string): DayItem | null {
   const startBy = e.start_by?.slice(0, 10) ?? null
   const started = !!e.started_at || e.status === 'in_progress' || e.status === 'review'
   const base = { key: `edit:${e.id}`, kind: 'edit' as const, id: e.id, title: e.title }
-  const action: DayAction = started ? 'hand_in' : 'started'
+  // Handed in and waiting for the manager: nothing to press until it comes back.
+  const waiting = e.status === 'review' && !e.changes_requested
+  const action: DayAction = waiting ? null : started ? 'hand_in' : 'started'
   const at = (d: string) => Date.parse(`${d}T12:00:00+05:30`)
   const late = (d: string) => daysFrom(today, d) < 0
   // The website's order (features/dashboard/today.ts): sent back, late to start, due; then the week's.
@@ -131,6 +139,18 @@ function editItem(e: DayEdit, today: string): DayItem | null {
   if (due && daysFrom(today, due) <= 7) return { ...base, line: [e.project_name, dueWords(today, due)].filter(Boolean).join(' · '), late: late(due), at: at(due), action }
   if (!started && startBy && daysFrom(today, startBy) <= 7) return { ...base, line: [e.project_name, (daysFrom(today, startBy) === 1 ? 'Start tomorrow' : `Start in ${daysFrom(today, startBy)} days`)].filter(Boolean).join(' · '), late: false, at: at(startBy), action }
   return null
+}
+
+/**
+ * A task's one button, as the website has it (StaffHome TaskAction): a daily
+ * task is Done in one tap; a task to do is started; one in progress is sent
+ * for review -- whoever gave it marks it done, so "completed" is never sent
+ * (the server refuses it). In review or blocked there is nothing to press.
+ */
+export function taskAction(t: Pick<DayTask, 'status' | 'routine_id'>): DayAction {
+  if (t.routine_id) return 'daily_done'
+  if (t.status === 'to_do') return 'start_task'
+  return t.status === 'in_progress' ? 'review_task' : null
 }
 
 function taskItem(t: DayTask, today: string): DayItem | null {
@@ -146,7 +166,7 @@ function taskItem(t: DayTask, today: string): DayItem | null {
     line: [t.project_name, dueWords(today, due)].filter(Boolean).join(' · '),
     late: daysFrom(today, due) < 0,
     at: Date.parse(`${due}T12:00:00+05:30`),
-    action: t.status === 'in_progress' ? 'done_task' : 'start_task',
+    action: taskAction(t),
   }
 }
 
@@ -157,7 +177,7 @@ function taskItem(t: DayTask, today: string): DayItem | null {
 export function myDay(input: { slots: DaySlot[]; edits: DayEdit[]; tasks: DayTask[] }, now = Date.now()): { today: DayItem[]; coming: DayItem[] } {
   const today = indiaDate(now)
   const all = [
-    ...input.slots.map((s) => slotItem(s, today)),
+    ...input.slots.map((s) => slotItem(s, today, now)),
     ...input.edits.map((e) => editItem(e, today)),
     ...input.tasks.map((t) => taskItem(t, today)),
   ].filter((x): x is DayItem => !!x)

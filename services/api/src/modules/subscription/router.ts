@@ -16,7 +16,7 @@ import { withService, withUser } from '../../lib/db'
 import { attempt } from '../../lib/attempt'
 import { audit } from '../../lib/audit'
 import { isDevLike, razorpayConfigured } from '../../lib/env'
-import { createRazorpayOrder, verifyRazorpaySignature } from '../../lib/razorpay'
+import { createRazorpayOrder, fetchOrderPayments, paymentState, verifyRazorpaySignature } from '../../lib/razorpay'
 import { pushCover } from '../../lib/gallery-cover'
 import { subscriptionOfferRouter } from './offer'
 
@@ -376,11 +376,21 @@ export const subscriptionRouter = new Hono<AppEnv>()
         c.env.RAZORPAY_KEY_SECRET ?? '',
       )
       if (!ok) fail(400, 'Payment verification failed.')
+      // The signature proves the payment is this order's, not that the money
+      // was captured (audit, 22 Dec): Razorpay signs on authorization. Ask
+      // Razorpay; a payment still pending, or Razorpay not answering, is left
+      // to the webhook, and the page says the plan starts in a few minutes.
+      if (providerOn) {
+        const payments = await attempt(c, 'subscription.payment_state', () => fetchOrderPayments(c.env, razorpayOrderId))
+        const state = payments ? paymentState(payments, payment_id) : 'pending'
+        if (state === 'no') fail(400, 'Payment verification failed.')
+        if (state === 'pending') return c.json({ error: 'We have your payment. Your plan starts in a few minutes.', pending: true }, 202)
+      }
     }
 
     const row = await attempt(c, 'subscription.activate', () =>
       withUser(c.env, c.get('auth').userId, async (sql) => {
-        const rows = await sql<{ duplicate: boolean; expires_at: string }[]>`
+        const rows = await sql<{ duplicate: boolean; expires_at: string | null; held: boolean }[]>`
           select * from activate_subscription(
             p_order_id => ${order_id},
             p_payment_id => ${payment_id})`
@@ -388,6 +398,12 @@ export const subscriptionRouter = new Hono<AppEnv>()
       }),
     )
     if (!row) fail(400, 'We could not activate your plan.')
+    // 0343: paid on an old price (an offer or a credit that no longer applies).
+    // The money is safe; the platform team starts the plan or refunds it.
+    if (row.held) {
+      await audit(c, { action: 'subscription.payment_held', entityType: 'payment_order', entityId: order_id, after: { payment_id } })
+      return c.json({ error: 'We have your payment. The price of this plan changed since you started, so our team will set your plan right within a day.', pending: true }, 202)
+    }
 
     // What the plan covers in Frameline (Drive galleries) moves with it (0307), as when a plan is given by hand.
     void withService(c.env, async (sql) => (await sql<{ id: string }[]>`select company_id as id from payment_orders where id = ${order_id}`)[0]?.id)

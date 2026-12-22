@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { RefreshControl, ScrollView, Text } from 'react-native'
-import { dueWords, indiaDate, type DayItem } from '@/lib/day'
+import { dueWords, indiaDate, taskAction, type DayItem } from '@/lib/day'
 import { useMyEdits, useMyTasks } from '@/lib/me'
 import { DayRow } from '@/ui/DayRow'
 import { s } from '@/ui/kit'
@@ -39,10 +39,10 @@ export default function Work() {
           kind: 'task' as const,
           id: t.id,
           title: t.title,
-          line: [t.project_name, dueWords(today, t.due_date)].filter(Boolean).join(' · '),
+          line: [t.status === 'review' ? 'Waiting for review' : t.status === 'blocked' ? 'Blocked' : null, t.project_name, dueWords(today, t.due_date)].filter(Boolean).join(' · '),
           late: late(t.due_date),
           at: at(t.due_date),
-          action: t.status === 'in_progress' ? ('done_task' as const) : ('start_task' as const),
+          action: taskAction(t),
           projectId: t.project_id,
         })),
     ]

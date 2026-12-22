@@ -17,6 +17,7 @@ import { fail } from '../../middleware/errors'
 import { withUser } from '../../lib/db'
 import { attempt } from '../../lib/attempt'
 import { audit } from '../../lib/audit'
+import { studioWork, worksOn } from '../../lib/scope'
 
 /**
  * Message the booked crew of a function on WhatsApp (0339), under
@@ -131,6 +132,8 @@ export const crewWhatsappRoutes = new Hono<AppEnv>()
         select id, shoot_id, person_name, status, send_after, sent_at, error, template_name
           from crew_whatsapp_messages
          where project_id = ${projectId}::uuid
+           -- A team member reads the log of projects they work on, not the studio's (audit, 22 Dec).
+           and ${studioWork(c) ? sql`true` : worksOn(sql, c.get('auth').userId, sql`project_id`)}
          order by created_at desc, send_after desc
          limit 200`),
     )

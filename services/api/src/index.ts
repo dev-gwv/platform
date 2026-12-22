@@ -250,6 +250,10 @@ app.use(
   '/public/success/assignments/:id/submit',
   rateLimit({ windowMs: 10 * 60_000, limit: 12, scope: 'ip', message: 'That is a lot of sends. Please wait a few minutes.' }),
 )
+// The whole-program leaderboard loads every batch of it, and a Zoom sync spends
+// the platform's Zoom quota (audit, 22 Dec): each gets its own, lower ceiling.
+app.use('/public/success/leaders', rateLimit({ windowMs: 60_000, limit: 10, scope: 'ip' }))
+app.use('/success/missions/:id/zoom-sync', rateLimit({ windowMs: 60_000, limit: 6 }))
 app.use('/public/forms/:key', async (c, next) => (c.req.method === 'POST' ? formSendLimiter(c, next) : next()))
 // Meta, WhatsApp and Razorpay sign every post (checked in the router), and
 // every studio's traffic arrives from the same few Meta addresses to one

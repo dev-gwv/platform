@@ -12,6 +12,9 @@ import { dueOf, isOpen } from './work'
 import { aiConfigured, runAiCheck } from './ai-check'
 import { studentMember } from './routes-student'
 
+/** AI checks one student gets on one assignment before a mentor takes over. */
+const AI_MAX_TRIES = 5
+
 /**
  * A student sends an assignment (0326), under /public/success with their own
  * session. Photos go into the app's `files` table (the same storage as every
@@ -88,7 +91,13 @@ export const studentWorkRoutes = new Hono<AppEnv>()
 
     const sentAt = new Date(now).toISOString()
     const onTime = prev ? prev.on_time : isOnTime(sentAt, dueOf(ctx.d, a))
-    const ai = aiConfigured(c.env)
+    // Each resend used to start another AI check with up to ten images, with
+    // no end (audit, 22 Dec): a script could run thousands of vision calls a
+    // day on the platform's key. After five tries a mentor checks it instead,
+    // and after twenty the assignment takes no more resends.
+    const tries = prev?.attempts ?? 0
+    if (tries >= AI_MAX_TRIES * 4) fail(429, 'This has been sent many times. A mentor will look at what you sent.')
+    const ai = aiConfigured(c.env) && tries < AI_MAX_TRIES
     const buffers = await Promise.all(
       photos.map(async (p) => ({ p, bytes: Buffer.from(await p.arrayBuffer()) })),
     )
@@ -111,7 +120,7 @@ export const studentWorkRoutes = new Hono<AppEnv>()
           insert into st_submissions (company_id, assignment_id, member_id, files, links, note, submitted_at, first_submitted_at,
                                       on_time, status, ai_error)
           values (${ctx.company}, ${id}, ${memberId}, ${ids}::uuid[], ${links}, ${note}, ${sentAt}, ${sentAt}, ${onTime},
-                  ${ai ? 'ai_checking' : 'needs_review'}, ${ai ? null : 'No AI key: a mentor checks it.'})
+                  ${ai ? 'ai_checking' : 'needs_review'}, ${ai ? null : tries >= AI_MAX_TRIES ? 'Sent several times: a mentor checks it.' : 'No AI key: a mentor checks it.'})
           on conflict (assignment_id, member_id) do update
              set files = excluded.files, links = excluded.links, note = excluded.note, submitted_at = excluded.submitted_at,
                  attempts = st_submissions.attempts + 1, status = excluded.status, ai_error = excluded.ai_error,

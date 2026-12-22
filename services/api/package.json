@@ -17,7 +17,7 @@
     "@ipc/help": "workspace:*",
     "@ipc/permissions": "workspace:*",
     "@sentry/bun": "^10.75.0",
-    "hono": "^4.6.0",
+    "hono": "^4.13.28",
     "postgres": "^3.4.9"
   },
   "devDependencies": {
