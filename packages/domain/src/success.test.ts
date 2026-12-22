@@ -342,6 +342,27 @@ describe('when the class really ended (0344)', () => {
     expect(new Date(roomSpan(waiting)!.start).toISOString()).toBe(new Date(at('19:20')).toISOString())
   })
 
+  it('nor a room where half the class waits, when the class then ends before its planned end', () => {
+    // The room opens at 7:20; six of twelve are in by 7:30. The class runs 8:00 to 9:25, planned till 10.
+    const half = [
+      ...Array.from({ length: 3 }, () => visit('19:20', '21:25')),
+      ...Array.from({ length: 3 }, () => visit('19:30', '21:25')),
+      ...Array.from({ length: 6 }, () => visit('20:00', '21:25')),
+    ]
+    const w = sessionWindow(at('20:00'), 120, half)!
+    expect(w.moved).toBeUndefined()
+    expect([new Date(w.start).toISOString(), new Date(w.end).toISOString()]).toEqual([new Date(at('20:00')).toISOString(), new Date(at('21:25')).toISOString()])
+    // In class from its first minute to its last: stayed, with all 85 minutes.
+    expect(minutesWithin([visit('20:00', '21:25')], w.start, w.end)).toBe(85)
+    expect(stayedTillEnd([visit('20:00', '21:25')], w, S.stayed)).toBe(true)
+    // Half the room was there half an hour early; most of it (four in five) was not, until the class began.
+    expect(new Date(roomSpan(half, 0.5)!.start).toISOString()).toBe(new Date(at('19:30')).toISOString())
+    expect(new Date(roomSpan(half, 0.8)!.start).toISOString()).toBe(new Date(at('20:00')).toISOString())
+    // A class really held early has most of its room in early, whoever comes late: ten of twelve from 7, two at 7:40.
+    const held = [...Array.from({ length: 10 }, () => visit('19:00', '21:00')), ...Array.from({ length: 2 }, () => visit('19:40', '21:00'))]
+    expect(sessionWindow(at('20:00'), 120, held)).toMatchObject({ moved: true, start: new Date(at('19:00')).getTime() })
+  })
+
   it('starts when the room filled, for a class the host opened late', () => {
     // Set for 11:00, everyone let in at 11:30, ended 13:30.
     const late = Array.from({ length: 8 }, () => visit('11:30', '13:30'))

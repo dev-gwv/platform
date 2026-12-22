@@ -1,4 +1,5 @@
 import type { StCertificateBrief } from '@ipc/contracts'
+import { printedAs } from './journey'
 
 /**
  * What this phone remembers about a certificate: that the graduation moment
@@ -36,3 +37,11 @@ export function shouldCelebrate(c: StCertificateBrief | null | undefined, now: n
   const age = now - new Date(c.issued_at).getTime()
   return age < FRESH_MS && !seen(c.code)
 }
+
+/**
+ * Does the moment draw the certificate itself? Only with a name on it. One
+ * still printed with the list's stand-in ("Student 2210") shows the small
+ * blank one: its own page asks for the name first. Any other name is the one
+ * on it, as a coach wrote it too, and is drawn.
+ */
+export const momentDrawsCertificate = (c: Pick<StCertificateBrief, 'name'> | null | undefined): boolean => !!c && printedAs(c.name) !== null

@@ -31,9 +31,12 @@ import {
   givenWords,
   initials,
   joinLink,
+  openAfterRemove,
   readShow,
   readyWords,
+  SHOW_ALL,
   showCounts,
+  showOn,
   sortStudents,
   stageChip,
   STAGE_FILTERS,
@@ -81,13 +84,13 @@ export function StudentsTab({ batch }: { batch: StBatch }) {
   const all = useMemo(() => q.data ?? [], [q.data])
   const students = useMemo(() => all.filter((m) => !m.removed_at), [all])
   const removed = useMemo(() => all.filter((m) => m.removed_at), [all])
-  const rows = useMemo(() => sortStudents(filterStudents(students, fresh ? show : { stage: null, unpaid: show.unpaid }, search), sort), [students, show, search, sort, fresh])
+  const rows = useMemo(() => sortStudents(filterStudents(students, fresh ? show : { ...show, stage: null }, search), sort), [students, show, search, sort, fresh])
   const counts = useMemo(() => showCounts(students), [students])
   const ready = fresh ? readyWords(students) : null
   const open = students.find((m) => m.id === openId) ?? null
   const link = joinLink(window.location.origin, batch.join_code)
   const hasSheet = !!batch.paid_sheet_url && !!batch.paid_sheet_map
-  const filtering = !!show.stage || show.unpaid
+  const filtering = showOn(show) > 0
   const setShow = (next: typeof show) => setShowParam(writeShow(next))
 
   // A dialog or drawer whose subject has gone (certificates given, the student removed, here or by someone
@@ -142,7 +145,7 @@ export function StudentsTab({ batch }: { batch: StBatch }) {
         </div>
         <Button variant="outline" aria-expanded={filterOpen || filtering} onClick={() => setFilterOpen((o) => !o || filtering)}>
           <ListFilter aria-hidden /> Filter
-          {filtering && <span className="rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground">{Number(!!show.stage) + Number(show.unpaid)}</span>}
+          {filtering && <span className="rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground">{showOn(show)}</span>}
         </Button>
         <Segmented
           label="Sort the students"
@@ -201,8 +204,12 @@ export function StudentsTab({ batch }: { batch: StBatch }) {
               <FilterChip key={k} label={FILTER[k].label} tone={FILTER[k].tone} count={counts[k]} on={show.stage === k} onClick={() => setShow({ ...show, stage: show.stage === k ? null : k })} />
             ))}
           <FilterChip label="Not paid" tone="slate" count={counts.unpaid} on={show.unpaid} onClick={() => setShow({ ...show, unpaid: !show.unpaid })} />
+          {/* Offered only when someone did: most batches have nobody who joined by themselves. */}
+          {(counts.self > 0 || show.self) && (
+            <FilterChip label="Joined themselves" tone="violet" count={counts.self} on={show.self} onClick={() => setShow({ ...show, self: !show.self })} />
+          )}
           {filtering && (
-            <button type="button" onClick={() => setShow({ stage: null, unpaid: false })} className="inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-sm text-muted-foreground hover:text-foreground">
+            <button type="button" onClick={() => setShow(SHOW_ALL)} className="inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-sm text-muted-foreground hover:text-foreground">
               <X className="size-3.5" aria-hidden /> Clear
             </button>
           )}
@@ -224,6 +231,7 @@ export function StudentsTab({ batch }: { batch: StBatch }) {
           designSaved={batch.certificate_saved}
           onGive={() => setGiving(true)}
           onDesign={() => go({ tab: 'settings', section: 'certificate' })}
+          onName={() => setOpenId(ready.unnamedId)}
         />
       )}
 
@@ -244,7 +252,7 @@ export function StudentsTab({ batch }: { batch: StBatch }) {
               size="sm"
               onClick={() => {
                 setSearch('')
-                setShow({ stage: null, unpaid: false })
+                setShow(SHOW_ALL)
               }}
             >
               Show everyone
@@ -272,10 +280,18 @@ export function StudentsTab({ batch }: { batch: StBatch }) {
       </p>
       {removedOpen && removed.length > 0 && <Removed rows={removed} />}
 
-      <StudentDrawer member={open} batch={batch} overview={overview ?? null} fresh={fresh} of={students.length} onClose={() => setOpenId(null)} />
+      <StudentDrawer
+        member={open}
+        batch={batch}
+        overview={overview ?? null}
+        fresh={fresh}
+        of={students.length}
+        onClose={() => setOpenId(null)}
+        onRemoved={(id) => setOpenId((now) => openAfterRemove(now, id))}
+      />
       <StudentDialog open={adding} member={null} batchId={batch.id} onClose={() => setAdding(false)} />
       <ImportDialog open={importing} batchId={batch.id} onClose={() => setImporting(false)} />
-      {ready && <GiveDialog open={giving} words={ready} batch={batch} onClose={() => setGiving(false)} />}
+      {ready && ready.count > 0 && <GiveDialog open={giving} words={ready} batch={batch} onClose={() => setGiving(false)} />}
       <Dialog open={qr} onOpenChange={setQr}>
         <DialogContent title="Join QR" className="max-w-xs">
           <JoinQr link={link} title={`${batch.program_name} · ${batch.name}`} />
@@ -305,15 +321,22 @@ function FilterChip({ label, tone, count, on, onClick }: { label: string; tone: 
 }
 
 /** The one amber thing on the tab: students who finished and wait for their certificate. */
-function ReadyBanner({ words, designSaved, onGive, onDesign }: { words: ReadyWords; designSaved: boolean; onGive: () => void; onDesign: () => void }) {
+function ReadyBanner({ words, designSaved, onGive, onDesign, onName }: { words: ReadyWords; designSaved: boolean; onGive: () => void; onDesign: () => void; onName: () => void }) {
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-xl border border-tone-amber/40 bg-tone-amber-soft px-4 py-3">
       <IconTile icon={Award} tone="amber" />
       <p className="min-w-0 flex-1 basis-48 text-sm">
         <span className="font-semibold">{words.sentence}</span>{' '}
-        <span className="text-muted-foreground">{designSaved ? words.detail : 'Look at the certificate once, then give them.'}</span>
+        <span className="text-muted-foreground">{designSaved ? [words.detail, words.noName].filter(Boolean).join(' ') : 'Look at the certificate once, then give them.'}</span>
       </p>
-      {designSaved ? <Button onClick={onGive}>{words.count === 1 ? 'Give the certificate' : 'Give their certificates'}</Button> : <Button onClick={onDesign}>Open the certificate</Button>}
+      {!designSaved ? (
+        <Button onClick={onDesign}>Open the certificate</Button>
+      ) : words.count > 0 ? (
+        <Button onClick={onGive}>{words.count === 1 ? 'Give the certificate' : 'Give their certificates'}</Button>
+      ) : (
+        // Everyone who finished still has no name: nothing can be given in one go, so the button opens the first of them.
+        <Button onClick={onName}>Type the name</Button>
+      )}
     </div>
   )
 }
@@ -325,7 +348,7 @@ function StudentRow({ m, work, fresh, byPoints, onOpen }: { m: StMember; work: '
     <button
       type="button"
       onClick={onOpen}
-      className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-3 text-left transition-colors hover:bg-accent/50 focus-visible:bg-accent/50 focus-visible:outline-none sm:grid-cols-[auto_minmax(0,1fr)_13rem_7.5rem_auto]"
+      className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-3 text-left transition-colors hover:bg-accent/50 focus-visible:bg-accent/50 focus-visible:outline-none sm:grid-cols-[auto_minmax(0,1fr)_13rem_9.5rem_auto]"
     >
       <span className="row-span-2 flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold tabular-nums text-muted-foreground sm:row-span-1" aria-hidden>
         {byPoints ? m.rank : initials(m.name)}
@@ -409,7 +432,7 @@ function GiveDialog({ open, words, batch, onClose }: { open: boolean; words: Rea
   const paidFirst = batch.settings.graduation.paid_only
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent title={words.title} description={[words.detail, 'A certificate stays theirs unless you take it back.'].filter(Boolean).join(' ')}>
+      <DialogContent title={words.title} description={[words.detail, words.noName, 'A certificate stays theirs unless you take it back.'].filter(Boolean).join(' ')}>
         <DialogFooter className="mt-2 flex-wrap">
           <Button variant="outline" className="mr-auto" onClick={onClose}>
             Cancel

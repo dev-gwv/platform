@@ -259,6 +259,7 @@ export const studentRouter = new Hono<AppEnv>()
       if (out.named === true && batchId) {
         // Their own name over the list's stand-in: Zoom may have seen it at a class already. Looked at
         // again by name too, as when the coach types a student's name -- the number was on the list.
+        // A certificate the rule held back for want of a name to print is given by `afterChange`, under it.
         await withService(c.env, (sql) => relinkUnmatched(sql, batchId, 'all')).catch((err: unknown) => {
           const d = describeError(err)
           log.warn({ batch: batchId, code: d.code, message: d.message }, 'success: attendance could not be linked after a name')

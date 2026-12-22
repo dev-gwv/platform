@@ -26,6 +26,7 @@ import {
   canUploadEarly,
   closeOffer,
   ignoredItems,
+  isUnsaved,
   likeliest,
   linkedWords,
   markOf,
@@ -134,7 +135,7 @@ export function AttendanceDialog({
       {
         onSuccess: (r) => {
           if (!r.saved) return
-          toast.success(savedWords(r.rows))
+          toast.success(savedWords(r.rows, r.stored?.rows))
           setFile(null)
           setStartedWith(0)
         },
@@ -366,6 +367,8 @@ export function AttendanceDialog({
                 <ul className="mt-2 divide-y divide-tone-amber/20">
                   {toLink.map((r) => {
                     const guess = likeliest(r.zoom_name, lines)
+                    // A name taken off a joined row a moment ago: shown at once, but it has no row of its own to link until the class is read again.
+                    const saving = isUnsaved(r)
                     return (
                       <li key={r.key} className="py-2.5">
                         <p className="font-medium">
@@ -375,15 +378,21 @@ export function AttendanceDialog({
                             {r.joined_at && r.left_at ? `${istTime(r.joined_at)}–${istTime(r.left_at)} · ` : ''}
                             {minutesText(r.minutes)}
                           </span>
+                          {saving && (
+                            <span className="ml-2 align-middle" role="status">
+                              <Pill>Saving…</Pill>
+                            </span>
+                          )}
                         </p>
                         <div className="mt-1.5 flex flex-wrap gap-2">
                           {guess && (
-                            <Button size="sm" onClick={() => linkTo(r, guess)}>
+                            <Button size="sm" disabled={saving} onClick={() => linkTo(r, guess)}>
                               {guess.name}?
                             </Button>
                           )}
                           <QuickSelect
                             value={null}
+                            disabled={saving}
                             onChange={(v) => {
                               const to = lines.find((l) => l.id === v)
                               if (to) linkTo(r, to)
@@ -393,10 +402,10 @@ export function AttendanceDialog({
                             aria-label={`The student who joined as ${r.zoom_name}`}
                             className="h-8 border-solid border-border bg-card px-3.5 text-sm text-foreground"
                           />
-                          <Button size="sm" variant="outline" onClick={() => linkTo(r, null, { ignore: true, remember: true })}>
+                          <Button size="sm" variant="outline" disabled={saving} onClick={() => linkTo(r, null, { ignore: true, remember: true })}>
                             Not a student
                           </Button>
-                          <Button size="sm" variant="outline" onClick={() => linkTo(r, null, { ignore: true, remember: false })}>
+                          <Button size="sm" variant="outline" disabled={saving} onClick={() => linkTo(r, null, { ignore: true, remember: false })}>
                             Don’t know
                           </Button>
                         </div>
@@ -490,6 +499,8 @@ export function AttendanceDialog({
                         as “{l.as}”
                         <QuickSelect
                           value={null}
+                          // A name given to this student a moment ago is not a row the server knows yet.
+                          disabled={isUnsaved(l.row)}
                           onChange={(v) => {
                             if (v === UNLINK) return linkTo(l.row!, null)
                             const to = lines.find((x) => x.id === v)

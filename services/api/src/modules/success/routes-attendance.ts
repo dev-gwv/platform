@@ -148,6 +148,8 @@ export const attendanceRoutes = new Hono<AppEnv>()
 
   // Link one Zoom row to a student, say it is not a student, or put it back.
   // A student who already has a row for the mission gets the two as one.
+  // A mark made by hand stays with the student it was made for: only what
+  // Zoom saw is taken off them or given to someone else.
   // With `part`, only that one name of a row joined from several is taken off
   // and dealt with; the rest of the row stays where it is. `part_name` is the
   // name the screen showed there: when the row has changed since, it is
@@ -167,7 +169,7 @@ export const attendanceRoutes = new Hono<AppEnv>()
         ),
       { onCode: (code) => (code === '23505' ? ('twice' as const) : undefined) },
     )
-    // `stale`: the row no longer holds that name (someone took it off, or the class was read again).
+    // `stale`: the row no longer holds that name (someone took it off, or the class was read again and only a hand mark is left on it).
     // The dialog reads the class again by itself when it hears this, so nobody is told to refresh.
     if (out === 'twice' || out === 'stale') fail(409, STALE_ROW)
     if (!out) fail(400, 'We could not link that row.')

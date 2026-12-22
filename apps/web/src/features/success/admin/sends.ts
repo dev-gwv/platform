@@ -1,6 +1,6 @@
-import { publicName } from '@ipc/domain'
+import { isPlaceholderName, publicName } from '@ipc/domain'
 import type { StMember, StOverview, StQueueItem } from '@ipc/contracts'
-import { istDay, istDayLong, listWords, plural } from '../format'
+import { hi, istDay, istDayLong, listWords, plural } from '../format'
 
 /**
  * Sent work, as the admin reads it (0344): who has not sent an assignment
@@ -53,28 +53,48 @@ export interface NudgeAbout {
 export const aboutWhat = (missionNumber: number | null, title: string): string =>
   missionNumber !== null ? `Mission ${missionNumber} assignment` : `“${title.trim()}”`
 
-const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name
-
 const dueBit = (dueAt: string | null, now: number): string =>
   !dueAt ? '' : new Date(dueAt).getTime() > now ? ` It is due ${istDayLong(dueAt)}.` : ` It was due ${istDayLong(dueAt)}, and you can still send it.`
 
-/** One student's reminder, in the studio's voice. */
+/** One student's reminder, in the studio's voice. A student the list gave no name is greeted without one. */
 export function nudgeWords(r: Pick<NotSentRow, 'name' | 'state'>, about: NudgeAbout, now = Date.now()): string {
   if (r.state === 'redo') {
-    return `Hi ${firstName(r.name)}, please send your ${about.what} again. The note on what to change is in your app: ${about.link}`
+    return `${hi(r.name)} please send your ${about.what} again. The note on what to change is in your app: ${about.link}`
   }
-  return `Hi ${firstName(r.name)}, your ${about.what} is still to send.${dueBit(about.dueAt, now)} Send it here: ${about.link}`
+  return `${hi(r.name)} your ${about.what} is still to send.${dueBit(about.dueAt, now)} Send it here: ${about.link}`
 }
 
-/** One message for the batch's group, naming who is still to send (first name and last initial). */
+/**
+ * One message for the batch's group, naming who is still to send (first name
+ * and last initial). Students with no name yet are counted, not named: the
+ * list's stand-in is nobody's name.
+ */
 export function groupWords(rows: ReadonlyArray<Pick<NotSentRow, 'name'>>, about: NudgeAbout, now = Date.now()): string {
-  const names = listWords(rows.map((r) => publicName(r.name)))
-  return `${about.what}: still to send from ${names}.${dueBit(about.dueAt, now)} Send it here: ${about.link}`
+  const named = rows.filter((r) => !isPlaceholderName(r.name.trim())).map((r) => publicName(r.name))
+  const unnamed = rows.length - named.length
+  const rest = unnamed === 0 ? [] : [named.length ? `${unnamed} more` : plural(unnamed, 'student')]
+  return `${about.what}: still to send from ${listWords([...named, ...rest])}.${dueBit(about.dueAt, now)} Send it here: ${about.link}`
 }
 
-/** A student who missed the last two live classes. */
-export function atRiskWords(r: StOverview['at_risk'][number], program: string, link: string): string {
-  return `Hi ${firstName(r.name)}, we missed you at the last two live classes of ${program}. The recordings are waiting in your app: ${link} . See you at the next live class!`
+/** The missions a student is said to have missed ("Missed missions 8 and 9"); none when the sentence names none. */
+const missedNumbers = (reason: string): number[] => (reason.match(/\d+/g) ?? []).map(Number)
+
+/**
+ * A student who missed the last two live classes. The recordings are spoken
+ * of only when one of those classes has one: a promise of recordings that
+ * are not there sends the student looking for nothing.
+ */
+export function atRiskWords(
+  r: StOverview['at_risk'][number],
+  program: string,
+  link: string,
+  missions: ReadonlyArray<Pick<StOverview['missions'][number], 'number' | 'recording_url'>> = [],
+): string {
+  const missed = missedNumbers(r.reason)
+  const recorded = missions.filter((m) => missed.includes(m.number) && !!m.recording_url).length
+  const app =
+    recorded > 1 ? `The recordings are waiting in your app: ${link} .` : recorded === 1 ? `A recording is waiting in your app: ${link} .` : `Your app has what comes next: ${link} .`
+  return `${hi(r.name)} we missed you at the last two live classes of ${program}. ${app} See you at the next live class!`
 }
 
 /** The address a student opens: the batch's own join link, or the plain one from an older server. */
@@ -126,6 +146,35 @@ const FOR_THE_STUDENT = 'Your coach will check this one.'
 /** The AI's note as the coach should read it: a sentence meant for the student is left out. */
 export const coachSummary = (aiSummary: string | null | undefined): string | null =>
   aiSummary && aiSummary.trim() !== FOR_THE_STUDENT ? aiSummary : null
+
+type Checked = Pick<StQueueItem, 'status' | 'ai_score' | 'ai_error' | 'ai_checked_at' | 'reviewed_at'>
+
+/**
+ * Whose a send's score is. There is one score on a send, and a coach's Pass
+ * writes the one they picked over the AI's. So it is the coach's when the AI
+ * gave none (it never looked, or left the send to the coach with a reason),
+ * and once a person has passed the send (their pick, or the AI's they let
+ * stand); otherwise the AI's.
+ */
+export function scoreBy(x: Checked): 'ai' | 'coach' | null {
+  if (x.ai_score === null) return null
+  if (x.ai_error || !x.ai_checked_at) return 'coach'
+  return x.status === 'passed' && x.reviewed_at ? 'coach' : 'ai'
+}
+
+/**
+ * Why the AI left a send to the coach ("…so this one waits for you"). The
+ * server keeps the sentence after the coach has decided; it is true only
+ * while the send still waits.
+ */
+export const waitingNote = (x: Pick<StQueueItem, 'status' | 'ai_error'>): string | null => (x.status === 'needs_review' ? x.ai_error : null)
+
+/** "Asha decided on 22 Dec · 8/10: “Fix the white balance”"; null while nobody has decided. */
+export function decidedWords(x: Checked & Pick<StQueueItem, 'reviewed_by_name' | 'review_note'>): string | null {
+  if (!x.reviewed_at) return null
+  const score = scoreBy(x) === 'coach' ? ` · ${x.ai_score}/10` : ''
+  return `${x.reviewed_by_name ?? 'A coach'} decided on ${istDay(x.reviewed_at)}${score}${x.review_note ? `: “${x.review_note}”` : ''}`
+}
 
 // ── The chips above To check ───────────────────────────────────────────
 

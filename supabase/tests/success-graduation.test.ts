@@ -973,6 +973,28 @@ describe('0344: st_issue_certificate gives a certificate once', () => {
     await db.query(`update st_members set archived_at = null where id = $1`, [riya.id])
   })
 
+  it('makes none under the name a list wrote for a student who has none, and uses no number for it', async () => {
+    const before = await counter(A)
+    // "Student 2210": a sheet row or a push with only a number. Nothing to print, whoever asks.
+    const m = await member(O7, { name: placeholderName('9876512210') })
+    expect(await issue(m.id)).toBeNull()
+    expect(await issue(m.id, null, UA)).toBeNull()
+    // The stand-in is not a name to ask for either, in any spelling of it.
+    for (const asked of ['Student 2210', ' student ', 'STUDENT 0007']) expect(await issue(m.id, asked, UA), asked).toBeNull()
+    const old = await member(O7, { name: 'Student' })
+    expect(await issue(old.id)).toBeNull()
+    expect(await certCount(m.id)).toBe(0)
+    expect(await counter(A)).toBe(before)
+    // With a name typed for it, or once the student has one, it is made as any other.
+    expect((await issue(m.id, 'Neha Rao', UA))!).toMatchObject({ name: 'Neha Rao', issued_by: UA })
+    await db.query(`update st_members set name = 'Om Puri' where id = $1`, [old.id])
+    expect((await issue(old.id))!.name).toBe('Om Puri')
+    // A person whose name only starts like the stand-in is a person.
+    const kumar = await member(O7, { name: 'Student Kumar' })
+    expect((await issue(kumar.id))!.name).toBe('Student Kumar')
+    expect(await counter(A)).toBe(before + 3)
+  })
+
   it('never gives back one an admin took back', async () => {
     const before = await counter(A)
     await db.query(`update st_certificates set revoked_at = now(), revoked_by = $2, revoke_reason = 'Refunded' where id = $1`, [first.id, UA])
@@ -1483,6 +1505,43 @@ describe('0344: who may sign in, and where a join link leads', () => {
     expect(await signIn(both, { batch: S7 })).toMatchObject({ status: 'name', known: true, batch_id: S7 })
     expect(await signIn(both, { batch: S7, name: 'Tara Sen' })).toMatchObject({ status: 'ok', member_id: in7.id, named: true })
     expect((await rows<{ name: string }>(`select name from st_members where phone_norm = $1 order by name`, [both])).map((r) => r.name)).toEqual(['Tara Sen', 'Tara Sen'])
+  })
+
+  it('puts the name given at sign-in on a certificate that was printed with the stand-in, and on no other', async () => {
+    await open()
+    const certName = async (m: string) =>
+      one<{ name: string; name_fixes: number; name_before: string | null }>(`select name, name_fixes, name_before from st_certificates where member_id = $1`, [m])
+    // Certificates printed before anyone asked: the maker no longer prints a stand-in, so these are written as they were.
+    const printed = async (phone: string, listName: string, onCertificate: string, revoked = false) => {
+      const m = await member(S7, { name: listName, phone })
+      await db.query(
+        `insert into st_certificates (company_id, batch_id, member_id, number, code, name, program_name, batch_name, revoked_at)
+         select company_id, batch_id, id, $2, st_code(10), $3, 'Wedding Photography Mastery', 'Sign 7', case when $4 then now() end
+           from st_members where id = $1`,
+        [m.id, `OLD-${phone.slice(-4)}`, onCertificate, revoked],
+      )
+      return m.id
+    }
+    const farah = await printed('9876512220', 'Student 2220', 'Student 2220')
+    expect(await signIn('9876512220')).toMatchObject({ status: 'name', known: true })
+    expect((await certName(farah)).name).toBe('Student 2220')
+    expect(await signIn('9876512220', { name: 'Farah Khan' })).toMatchObject({ status: 'ok', named: true })
+    // Not a correction: their one change is still theirs, and nothing is kept as "what it read before".
+    expect(await certName(farah)).toEqual({ name: 'Farah Khan', name_fixes: 0, name_before: null })
+
+    // One that was taken back gets it too, so giving it back never prints the stand-in.
+    const taken = await printed('9876512221', 'Student', 'Student 2221', true)
+    expect(await signIn('9876512221', { name: 'Gauri Rao' })).toMatchObject({ status: 'ok', named: true })
+    expect((await certName(taken)).name).toBe('Gauri Rao')
+
+    // A certificate that carries a name is left as printed, whatever the list row held.
+    const named = await printed('9876512222', 'Student 2222', 'Hema Iyer')
+    expect(await signIn('9876512222', { name: 'Hema S Iyer' })).toMatchObject({ status: 'ok', named: true })
+    expect((await certName(named)).name).toBe('Hema Iyer')
+    // And a student whose row has a name is asked nothing, so nothing of theirs changes.
+    const coach = await printed('9876512223', 'Indu Menon', 'Student 2223')
+    expect(await signIn('9876512223', { name: 'Somebody Else' })).toMatchObject({ status: 'ok', named: false })
+    expect((await certName(coach)).name).toBe('Student 2223')
   })
 
   it('keeps a removed student out: no sign-in, no session, no joining that batch again', async () => {

@@ -15,7 +15,7 @@ import { SettingsTab } from './SettingsTab'
 import { ToCheckTab } from './ToCheckTab'
 import { NewBatchDialog, FirstBatch } from './BatchDialogs'
 import { useGo } from './parts'
-import { LEAVE_SETTINGS_ASK } from './settings/logic'
+import { leaveSettingsAsk } from './settings/logic'
 import { missionChip } from './week'
 
 const TABS = [
@@ -47,10 +47,10 @@ export function SuccessAdmin() {
   const [newBatch, setNewBatch] = useState(false)
   const go = useGo()
   const confirm = useConfirm()
-  // Settings says while a section holds something typed and not saved; it says "nothing" again as it closes.
-  const unsaved = useRef(false)
-  const onUnsaved = useCallback((any: boolean) => {
-    unsaved.current = any
+  // Settings names the sections that hold something typed and not saved; none again as it closes.
+  const unsaved = useRef<string[]>([])
+  const onUnsaved = useCallback((sections: string[]) => {
+    unsaved.current = sections
   }, [])
   // "overview" is what This week was called: an old link still lands on it.
   const tab = (TABS.some((t) => t.key === tabParam) ? tabParam : 'week') as TabKey
@@ -61,8 +61,8 @@ export function SuccessAdmin() {
   if (!batches.length) return <FirstBatch programs={programs} onMade={(id) => setBatch(id)} />
 
   const batch = batches.find((b) => b.id === batchParam) ?? batches.find((b) => b.status === 'active') ?? batches[0]!
-  // What is typed in Settings lives in its sections and goes with them: before another tab or another batch takes them away, ask.
-  const mayLeave = async (): Promise<boolean> => tab !== 'settings' || !unsaved.current || confirm(LEAVE_SETTINGS_ASK)
+  // What is typed in Settings is kept, but it is not saved: before another tab or another batch takes it off the screen, ask.
+  const mayLeave = async (): Promise<boolean> => tab !== 'settings' || !unsaved.current.length || confirm(leaveSettingsAsk(unsaved.current))
   const leaveThen = (then: () => void) => void mayLeave().then((yes) => yes && then())
   // A tab pressed by hand starts clean: the filters a link carried (Students' show, Settings' section, To check's mission) go.
   const setTab = (t: TabKey) => {
@@ -80,7 +80,7 @@ export function SuccessAdmin() {
       {tab === 'check' && <ToCheckTab batch={batch} />}
       {tab === 'students' && <StudentsTab batch={batch} />}
       {tab === 'settings' && <SettingsTab batch={batch} programs={programs} onUnsaved={onUnsaved} />}
-      <NewBatchDialog open={newBatch} onOpenChange={setNewBatch} programs={programs} onMade={(id) => setBatch(id)} />
+      <NewBatchDialog open={newBatch} onOpenChange={setNewBatch} programs={programs} programId={batch.program_id} onMade={(id) => setBatch(id)} />
     </div>
   )
 }

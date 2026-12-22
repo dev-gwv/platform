@@ -1,5 +1,5 @@
 import type { TransactionSql } from 'postgres'
-import { parseCsv, pickSession, rosterFromSheet, rosterSentence, visitsFromApi, type SheetMap, type StudentRow } from '@ipc/domain'
+import { parseCsv, pickZoomSession, rosterFromSheet, rosterSentence, visitsFromApi, type SheetMap, type StudentRow } from '@ipc/domain'
 import type { Env } from '../../context'
 import { withService } from '../../lib/db'
 import { describeError, log } from '../../lib/log'
@@ -8,7 +8,7 @@ import { loadBatch } from './shared'
 import { rerunStaleChecks } from './ai-check'
 import { sweepGraduations } from './certificates'
 import { indiaClock, indiaDate, movedOf } from './attendance-words'
-import { prepareAttendance, previewRows, relinkUnmatched, saveAttendance } from './attendance'
+import { prepareAttendance, relinkUnmatched, saveAttendance } from './attendance'
 import { ZOOM_OFF, ZoomError, zoomClient, zoomConfigured } from './zoom'
 
 export { prepareAttendance, previewRows, rememberAlias, rememberIgnored, saveAttendance, type Prepared } from './attendance'
@@ -32,11 +32,26 @@ interface ReadRow {
 }
 
 /**
+ * A mission's rows as they are stored, the ones the attendance dialog lists:
+ * every student still on the list who has a row, and the Zoom names nobody
+ * has placed. Read after the save, so a mark made by hand for a student Zoom
+ * never saw is there too -- counted from the read alone, a class closed by
+ * hand and then read from Zoom said fewer came, and fewer marks stayed, than
+ * the dialog showed.
+ */
+async function storedRows(sql: TransactionSql, missionId: string): Promise<ReadRow[]> {
+  return sql<ReadRow[]>`
+    select a.member_id, a.minutes, a.stayed_to_end, a.matched_by, a.by_hand
+      from st_attendance a left join st_members s on s.id = a.member_id
+     where a.mission_id = ${missionId} and (a.member_id is null or s.archived_at is null)`
+}
+
+/**
  * "12 students came, 3 names to link. 4 marks made by hand stayed as they
- * were." Given the rows as they are stored (`previewRows`), a student whose
- * mark by hand stands is counted by that mark, not by what Zoom saw of them,
- * and the marks that stood are said -- in the words the screen uses after a
- * Zoom file is saved.
+ * were." Given the class as it is stored (`storedRows`): everyone stored as
+ * having come, by Zoom or by a mark made by hand (a student whose mark stands
+ * is counted by it, not by what Zoom saw of them), and every hand mark that
+ * stood -- in the words the screen uses after a Zoom file is saved.
  */
 export function cameWords(p: { rows: ReadonlyArray<ReadRow> }): string {
   const came = p.rows.filter((r) => r.member_id && (r.minutes > 0 || r.stayed_to_end)).length
@@ -92,11 +107,9 @@ export async function syncMissionFromZoom(
   const liveAt = new Date(m.live_at).getTime()
   try {
     const zoom = zoomClient(env, fetchImpl)
-    const [participants, registrants] = await Promise.all([
-      zoom.participantsOn(m.meeting_id, liveAt),
-      zoom.registrants(m.meeting_id),
-    ])
-    const picked = pickSession(visitsFromApi(participants), m.live_at, m.duration_min)
+    const [sessions, registrants] = await Promise.all([zoom.sessionsOn(m.meeting_id, liveAt), zoom.registrants(m.meeting_id)])
+    // Each opening of the link stays the session Zoom has it as: only the class, and what is the same class picked up again, is read.
+    const picked = pickZoomSession(sessions.map(visitsFromApi), m.live_at, m.duration_min)
     if (!picked.ok) {
       throw new ZoomError(
         picked.first === null
@@ -109,9 +122,8 @@ export async function syncMissionFromZoom(
       const d = await loadBatch(sql, m.batch_id)
       if (!d) return { ok: false, message: 'That batch is gone.' }
       const prepared = prepareAttendance(d, m, picked.session.visits, registrants)
-      // As it is about to be stored: someone marked by hand keeps that mark whatever Zoom saw, and is counted by it.
-      const stored = previewRows(d, prepared, m.id)
       await saveAttendance(sql, m.company_id, m.id, prepared, 'zoom')
+      const stored = await storedRows(sql, m.id)
       const moved = movedOf(m, prepared.window)
       let note = moved ? ` ${moved.note}` : ''
       if (moved && opts.move) {

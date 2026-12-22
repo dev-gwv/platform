@@ -11,7 +11,7 @@ import { CertificateCanvas } from '../certificate/CertificateCanvas'
 import { canShareFile, isIos, saveFile, shareFile, shareWords } from '../certificate/render'
 import { useCertificateFiles } from '../certificate/useCertificateFiles'
 import { studentKeys, useFixCertificateName, useStudentCertificate } from '../student-api'
-import { heldCertificate, journeyOf, leftOf } from './journey'
+import { heldCertificate, journeyOf, leftOf, printedAs } from './journey'
 import { JourneyCard } from './JourneyCard'
 import { markMomentSeen, markNameConfirmed, nameConfirmed } from './moment'
 import { tidyName } from './sign-in'
@@ -26,7 +26,10 @@ import { W, missionShort } from './words'
  * A student who came in without a name (a payment push or a sheet row with
  * only a number) is printed as "Student 2210". They are never asked whether
  * that is right: the page opens on an empty box, and the certificate is
- * shown only once their own name is on it.
+ * shown only once their own name is on it. That is for the list's stand-in
+ * alone. Any other name, also one a coach wrote that could not be typed here
+ * ("Ravi Kumar 2"), is a name somebody gave them: it is asked about like
+ * every name, and changing it is their one correction.
  */
 export function StudentCertificate({ s }: { s: StStudentState }) {
   const held = heldCertificate(s)
@@ -127,9 +130,9 @@ export function HeldCertificate({ s, brief }: { s: StStudentState; brief: StCert
   }
   const doc = q.data
   const canFix = s.graduation.name_fix_left
-  // Printed with no name that may stand on it (the list's "Student 2210"): theirs is asked for before anything else.
+  // Printed with the list's stand-in for a name ("Student 2210"): theirs is asked for before anything else.
   // Typing it does not use up their one change; the server takes it by the same test.
-  const unnamed = !validPrintedName(doc.certificate.name)
+  const unnamed = printedAs(doc.certificate.name) === null
 
   // The box stays up while a name is on its way to the server, so no other step shows for a moment in between.
   if (unnamed || editing || fix.isPending)
@@ -235,7 +238,7 @@ export function Picture({ doc, saveOnly }: { doc: StCertificateDoc; saveOnly?: b
   }
   return (
     <>
-      <img src={made.pictureUrl} alt={W.certificate.alt(doc.certificate.name)} className="block h-auto w-full rounded-lg border border-border bg-white shadow-md" />
+      <img src={made.pictureUrl} alt={W.certificate.alt(printedAs(doc.certificate.name))} className="block h-auto w-full rounded-lg border border-border bg-white shadow-md" />
       <p className="text-center text-[14px] text-muted-foreground">{W.certificate.hold}</p>
       <div className={cn('grid gap-2.5', saveOnly ? 'grid-cols-1' : 'grid-cols-2')}>
         <button type="button" className={PRIMARY} onClick={save}>
@@ -324,7 +327,7 @@ function NameEdit({
       />
       {!valid && typed.trim() !== '' && <p className="text-[14px] text-muted-foreground">{W.certificate.nameBad}</p>}
       {valid && same && <p className="text-[14px] text-muted-foreground">{W.certificate.nameSame}</p>}
-      {(!first || valid) && <CertificateCanvas doc={preview} label={W.certificate.alt(preview.certificate.name)} />}
+      {(!first || valid) && <CertificateCanvas doc={preview} label={W.certificate.alt(printedAs(preview.certificate.name))} />}
       {error && (
         <p role="alert" className="rounded-xl bg-muted px-3.5 py-2.5 text-[15px] font-medium">
           {error}

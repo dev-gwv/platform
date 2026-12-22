@@ -1,5 +1,5 @@
 import type { TransactionSql } from 'postgres'
-import { printedName, successSettings, tidyName } from '@ipc/domain'
+import { isPlaceholderName, printedName, successSettings, tidyName } from '@ipc/domain'
 import type { StCertificateDoc, StCertificateRow } from '@ipc/contracts'
 import type { Env } from '../../context'
 import { withService } from '../../lib/db'
@@ -43,7 +43,9 @@ export async function issueCertificate(
 
 /**
  * Give each of these students their certificate, one at a time, so one that
- * fails does not hold back the rest. Returns how many were made now.
+ * fails does not hold back the rest. Returns how many were made now. A
+ * student the list gave no name ("Student 2210") is passed over: there is
+ * nothing to print, and they stay waiting until they have a name.
  */
 export async function giveCertificates(
   env: Env,
@@ -52,6 +54,7 @@ export async function giveCertificates(
 ): Promise<number> {
   let given = 0
   for (const s of students) {
+    if (isPlaceholderName(tidyName(s.name))) continue
     try {
       const made = await withService(env, (sql) => issueCertificate(sql, s.id, printedName(tidyName(s.name)) || null, by))
       if (made?.fresh) given++
@@ -153,6 +156,9 @@ export interface CertificateFull {
   name_fixes: number
   name_before: string | null
   revoked_at: string | null
+  /** Why it was taken back and by whom, for the studio alone: never in what a student or the check page is sent. */
+  revoke_reason: string | null
+  revoked_by_name: string | null
   design: unknown
   studio: string
 }
@@ -161,11 +167,13 @@ export interface CertificateFull {
 export const CERTIFICATE_FROM = (sql: TransactionSql) => sql`
   select c.id, c.company_id, c.batch_id, c.member_id, m.name as member_name, (m.archived_at is not null) as member_removed,
          c.number, c.code, c.name, c.program_name, c.batch_name, c.issued_at, c.name_fixes, c.name_before, c.revoked_at,
+         c.revoke_reason, nullif(trim(ru.name), '') as revoked_by_name,
          b.certificate as design, coalesce(nullif(trim(co.display_name), ''), co.name) as studio
     from st_certificates c
     join st_members m on m.id = c.member_id
     join st_batches b on b.id = c.batch_id
-    join companies co on co.id = c.company_id`
+    join companies co on co.id = c.company_id
+    left join users ru on ru.user_id = c.revoked_by`
 
 /** Where anyone can check a certificate: the app's own address and the code. */
 export const verifyUrl = (env: Pick<Env, 'APP_URL'>, code: string): string =>
@@ -183,7 +191,11 @@ export function certificateDoc(env: Pick<Env, 'APP_URL'>, c: CertificateFull): S
   }
 }
 
-/** A certificate in the admin's list. `name_before` only when the student changed the name themselves. */
+/**
+ * A certificate in the admin's list. `name_before` only when the student
+ * changed the name themselves; why it was taken back, and by whom, only
+ * while it is.
+ */
 export function certificateRow(c: CertificateFull): StCertificateRow {
   return {
     id: c.id,
@@ -195,5 +207,7 @@ export function certificateRow(c: CertificateFull): StCertificateRow {
     member_id: c.member_id,
     member_name: c.member_name,
     name_before: c.name_fixes > 0 ? c.name_before : null,
+    revoke_reason: c.revoked_at ? c.revoke_reason : null,
+    revoked_by_name: c.revoked_at ? c.revoked_by_name : null,
   }
 }

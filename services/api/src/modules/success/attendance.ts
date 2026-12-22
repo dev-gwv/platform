@@ -59,7 +59,9 @@ type Link = string | null
  * Links made by hand on this mission before: a Zoom name linked to a student
  * (also "for this mission only", and a device's name nobody remembers),
  * marked not a student, or taken off a student ("Not this student · ask me
- * again": `ask`). A re-read keeps them.
+ * again": `ask`). A re-read keeps them, each for the very person the row
+ * stands for (`rowPersonKeys`): a "no" said to "iPhone" with an email is not
+ * said to another student's "iPhone" in the same class.
  */
 export function carriedLinks(d: Pick<BatchData, 'attendance' | 'members'>, missionId: string | undefined): Map<string, string> {
   const out = new Map<string, string>()

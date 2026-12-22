@@ -278,6 +278,9 @@ export const stCertificateRow = stCertificateBrief.extend({
   member_name: z.string(),
   /** What it read before the student's own correction; null when they made none. */
   name_before: z.string().nullable(),
+  /** Why it was taken back, in the admin's words, and by whom; null while it stands. Never sent to a student. */
+  revoke_reason: z.string().nullable().default(null),
+  revoked_by_name: z.string().nullable().default(null),
 })
 export type StCertificateRow = z.infer<typeof stCertificateRow>
 /** "Give their certificates": to everyone ready, or only those marked paid. */
@@ -348,6 +351,12 @@ export const stMember = z.object({
   stage: stGraduationStage.default('on_way'),
   /** Why a ready student has no certificate yet: not marked paid, the certificate not designed, or waiting for the admin. */
   waits_for: z.enum(['unpaid', 'design', 'coach']).nullable().default(null),
+  /**
+   * Everything is done and the certificate waits only for the last class's
+   * attendance to be counted for them (attendance is asked for). A field of
+   * its own, not a `waits_for` word, so an older screen still reads the list.
+   */
+  counting: z.boolean().default(false),
   certificate: stCertificateBrief.nullable().default(null),
   removed_at: isoDateTime.nullable().default(null),
 })
@@ -486,7 +495,7 @@ export const stLinkRequest = z.object({
  * read (`reason`). `no_attendance`: missions that ran and have none
  * (`missions`). `to_link`: Zoom names to link. `to_check`: sends waiting,
  * `days` = how long the oldest has waited. `finished`: students who have done
- * everything and wait for their certificate (`reason`: unpaid, design, coach).
+ * everything and wait for their certificate (`reason`: unpaid, design, coach, name = the list gave them none).
  * `at_risk`: missed the last two lives. `self_joined`: joined by themselves
  * in the last 7 days and not marked paid.
  */
@@ -554,8 +563,16 @@ export const stOverview = z.object({
   mission_last: z.number().int().nullable().default(null),
   /** How the batch stands on graduating (0344). `waiting` = ready but not yet given a certificate. */
   graduation: z
-    .object({ graduated: z.number().int(), waiting: z.number().int(), close: z.number().int(), behind: z.number().int(), rule: z.string() })
-    .default({ graduated: 0, waiting: 0, close: 0, behind: 0, rule: '' }),
+    .object({
+      graduated: z.number().int(),
+      waiting: z.number().int(),
+      close: z.number().int(),
+      behind: z.number().int(),
+      rule: z.string(),
+      /** Students with nothing left to do whose certificate waits for the last class's attendance. */
+      counting: z.number().int().default(0),
+    })
+    .default({ graduated: 0, waiting: 0, close: 0, behind: 0, rule: '', counting: 0 }),
   /** Photos and files students have sent that are still stored, in bytes (0344), and the part waiting for a check. */
   files_bytes: z.number().int().default(0),
   files_waiting_bytes: z.number().int().default(0),

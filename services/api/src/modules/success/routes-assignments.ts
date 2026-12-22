@@ -9,7 +9,7 @@ import { attempt } from '../../lib/attempt'
 import { serve } from '../files/router'
 import { loadBatch } from './shared'
 import { ASSIGNMENT_COLUMNS, assignmentOut, missionFilter, queueOf, queuePage, type AssignmentRow } from './work'
-import { aiConfigured, releaseAiCheck, runAiCheck, takeAiCheck } from './ai-check'
+import { COACH_WILL_CHECK, aiConfigured, releaseAiCheck, runAiCheck, takeAiCheck } from './ai-check'
 import { afterChange } from './certificates'
 import { indiaMidnight } from './limits'
 
@@ -179,11 +179,14 @@ export const assignmentsRoutes = new Hono<AppEnv>()
         if (!cur) return 'missing' as const
         // The decision is for the version on the coach's screen: a newer one is looked at first.
         if (v.submitted_at && new Date(v.submitted_at).getTime() !== new Date(cur.submitted_at).getTime()) return 'newer' as const
-        // A pass with no score keeps the AI's; with neither, it stays empty.
+        // A pass with no score keeps the AI's; with neither, it stays empty. "Your coach will check this one."
+        // was what the student read while it waited: the coach has now, so that sentence goes (only that one --
+        // what the AI itself wrote about the work stays).
         await sql`
           update st_submissions
              set status = ${v.decision === 'pass' ? 'passed' : 'needs_redo'},
                  ai_score = coalesce(${v.score ?? null}::int, ai_score),
+                 ai_summary = nullif(ai_summary, ${COACH_WILL_CHECK}),
                  reviewed_by = ${auth.userId}, reviewed_at = now(), review_note = ${v.note}
            where id = ${id} and company_id = ${auth.companyId}`
         return { batch: cur.batch_id }

@@ -27,6 +27,7 @@ import {
   designSaved,
   graduationFor,
   graduationNumbers,
+  isCounting,
   overdueCount,
   stageOf,
   studentGraduation,
@@ -289,6 +290,8 @@ export interface Scored {
   graduation: Graduation
   overdue: number
   certificate: CertificateRow | null
+  /** Everything is done and the certificate waits only for the last class's attendance to be counted (`isCounting`). */
+  counting: boolean
 }
 
 /** Every student's progress and rank in a batch. Removed students (loaded only on request) are left out. */
@@ -309,12 +312,15 @@ export function scoreBatch(d: BatchData, now: number): Scored[] {
         workInputs(d, member.id),
         member.created_at,
       )
+      const graduation = graduationFor(d, member, progress, now)
+      const certificate = certs.get(member.id) ?? null
       return {
         member,
         progress,
-        graduation: graduationFor(d, member, progress, now),
+        graduation,
         overdue: overdueCount(d, member.id, now),
-        certificate: certs.get(member.id) ?? null,
+        certificate,
+        counting: isCounting(d, graduation, !!certificate, now),
       }
     })
   const ranks = new Map(
@@ -377,6 +383,7 @@ export function memberOut(s: Scored): StMember {
     ...graduationNumbers(s.graduation),
     stage: stageOf(s),
     waits_for: waitsFor(s),
+    counting: s.counting,
     certificate: s.certificate ? certificateBrief(s.certificate) : null,
     removed_at: s.member.archived_at,
   }

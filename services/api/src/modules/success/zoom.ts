@@ -129,47 +129,54 @@ export function zoomClient(env: ZoomKeys, fetchImpl: Fetch = fetch) {
     throw e
   }
 
+  /**
+   * Who came, as the sessions that ran within 12 hours of this live: one
+   * list for each time the link was opened. A weekly class keeps one meeting
+   * ID and Zoom answers that ID with its latest session only, so an older
+   * mission would get another day's people, and a class whose link was
+   * opened again that day (the host's connection dropped and the class
+   * restarted; a student came back in after it ended) would get only the
+   * last part of it. So the first join is checked, and that day's sessions
+   * are always asked for by their own ids as well. They are handed on apart,
+   * as Zoom keeps them: as one list, a doubts session that ended twenty
+   * minutes before class, or another batch's class on the same link, read as
+   * part of this class. The caller picks among them (`pickZoomSession`: the
+   * one over the planned time, else the longest, with a second one only when
+   * it is the same class picked up again). Never another day's attendance --
+   * it says so instead.
+   */
+  async function sessionsOn(meetingId: string, liveAt: number): Promise<ZoomApiParticipant[][]> {
+    const latest = await participants(meetingId)
+    const span = spanOf(latest)
+    const near = !!span && isThatLive(span.first, liveAt)
+    const sessions = await pages<{ uuid?: string; start_time?: string }>(`/past_meetings/${encodeURIComponent(meetingId)}/instances`, 'meetings').catch(orNone)
+    const thatDay = sessions
+      .map((s) => ({ uuid: s.uuid, at: Date.parse(s.start_time ?? '') }))
+      .filter((s): s is { uuid: string; at: number } => !!s.uuid && Number.isFinite(s.at) && isThatLive(s.at, liveAt))
+      .sort((a, b) => Math.abs(a.at - liveAt) - Math.abs(b.at - liveAt))
+      .slice(0, 4)
+    const lists: ZoomApiParticipant[][] = near ? [latest] : []
+    for (const s of thatDay) {
+      const list = await pages<ZoomApiParticipant>(`/report/meetings/${sessionPath(s.uuid)}/participants`, 'participants').catch(orNone)
+      const mine = spanOf(list)
+      // Zoom's latest session is in its own list of sessions too: not twice.
+      const twice = lists.some((have) => have.length === list.length && spanOf(have)?.first === mine?.first)
+      if (mine && !twice) lists.push(list)
+    }
+    if (lists.length) return lists
+    throw new ZoomError(
+      span === null
+        ? 'Zoom has nobody listed for this class yet. The report comes about 30 minutes after the class ends.'
+        : `Zoom's last class on this link was on ${indiaDate(span.first)}, not ${indiaDate(liveAt)}. Upload that day's Zoom file, or change the mission's date.`,
+      404,
+    )
+  }
+
   return {
     participants,
-    /**
-     * Who came to the session (or sessions) that ran within 12 hours of this
-     * live. A weekly class keeps one meeting ID and Zoom answers that ID with
-     * its latest session only, so an older mission would get another day's
-     * people, and a class whose link was opened again that day (the host's
-     * connection dropped and the class restarted; a student came back in
-     * after it ended) would get only the last part of it. So the first join
-     * is checked, and that day's sessions are always asked for by their own
-     * ids as well. The caller picks among them (`pickSession`: parts less
-     * than 45 minutes apart are one class; then the one over the planned
-     * time, else the longest). Never another day's attendance -- it says so
-     * instead.
-     */
-    async participantsOn(meetingId: string, liveAt: number): Promise<ZoomApiParticipant[]> {
-      const latest = await participants(meetingId)
-      const span = spanOf(latest)
-      const near = !!span && isThatLive(span.first, liveAt)
-      const sessions = await pages<{ uuid?: string; start_time?: string }>(`/past_meetings/${encodeURIComponent(meetingId)}/instances`, 'meetings').catch(orNone)
-      const thatDay = sessions
-        .map((s) => ({ uuid: s.uuid, at: Date.parse(s.start_time ?? '') }))
-        .filter((s): s is { uuid: string; at: number } => !!s.uuid && Number.isFinite(s.at) && isThatLive(s.at, liveAt))
-        .sort((a, b) => Math.abs(a.at - liveAt) - Math.abs(b.at - liveAt))
-        .slice(0, 4)
-      const lists: ZoomApiParticipant[][] = near ? [latest] : []
-      for (const s of thatDay) {
-        const list = await pages<ZoomApiParticipant>(`/report/meetings/${sessionPath(s.uuid)}/participants`, 'participants').catch(orNone)
-        const mine = spanOf(list)
-        // Zoom's latest session is in its own list of sessions too: not twice.
-        const twice = lists.some((have) => have.length === list.length && spanOf(have)?.first === mine?.first)
-        if (mine && !twice) lists.push(list)
-      }
-      if (lists.length) return lists.flat()
-      throw new ZoomError(
-        span === null
-          ? 'Zoom has nobody listed for this class yet. The report comes about 30 minutes after the class ends.'
-          : `Zoom's last class on this link was on ${indiaDate(span.first)}, not ${indiaDate(liveAt)}. Upload that day's Zoom file, or change the mission's date.`,
-        404,
-      )
-    },
+    sessionsOn,
+    /** Everyone in those sessions as one list. Which session each was in is lost, so a class is never picked from this. */
+    participantsOn: async (meetingId: string, liveAt: number): Promise<ZoomApiParticipant[]> => (await sessionsOn(meetingId, liveAt)).flat(),
     async registrants(meetingId: string): Promise<Registrant[]> {
       const rows = await pages<{ email?: string; phone?: string; first_name?: string; last_name?: string }>(
         `/meetings/${encodeURIComponent(meetingId)}/registrants?status=approved`,

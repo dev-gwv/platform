@@ -2,14 +2,16 @@ import type { ReactElement } from 'react'
 import { ChevronRight, Loader2 } from 'lucide-react'
 import { validPrintedName } from '@ipc/domain'
 import { cn } from '@/shared/ui/cn'
-import { mobileShown, mobileState, signInStep, tidyName, type SignInScreen } from './sign-in'
-import { PRIMARY } from './ui'
+import { mobileHint, mobileShown, mobileState, signInStep, tidyName, type SignInScreen } from './sign-in'
+import { OUTLINE, PRIMARY } from './ui'
 import { W } from './words'
 
 /**
  * The three steps of the sign-in, one at a time: the number, which batch
  * (when more than one knows it), and the name -- of a new student who is
- * joining, or of one the batch's list had no name for.
+ * joining, or of one the batch's list had no name for. A join link that is
+ * no batch's any more has no step at all: one sentence, and the way to the
+ * plain address for someone who is a student already.
  *
  * Each step has its own `key`, so going from one to another builds a new form
  * and removes the old one. Without it the name form was turned into the
@@ -25,6 +27,7 @@ export function SignInSteps({
   onName,
   onGo,
   onAnother,
+  onPlain,
 }: {
   form: SignInScreen
   /** What is being sent: 'go', or the id of the batch that was picked. */
@@ -37,7 +40,24 @@ export function SignInSteps({
   onName: (raw: string) => void
   onGo: (batchId?: string, name?: string) => void
   onAnother: () => void
+  /** From a link that no longer works, on to the plain address. */
+  onPlain: () => void
 }): ReactElement {
+  // Whatever step was on: nothing is typed or sent under a link that is nobody's.
+  if (oldLink) {
+    return (
+      <div key="old-link" className="mt-8 space-y-4">
+        <div>
+          <h1 className="text-[28px] font-bold leading-tight tracking-tight">{W.signIn.oldLink}</h1>
+          <p className="mt-1 text-[16px] text-muted-foreground">{W.signIn.oldLinkAsk}</p>
+        </div>
+        <button type="button" className={OUTLINE} onClick={onPlain}>
+          {W.signIn.alreadyStudent}
+        </button>
+      </div>
+    )
+  }
+
   const alert = form.error && (
     <p role="alert" className="rounded-xl border border-border bg-muted px-4 py-3 text-[15px] font-medium">
       {form.error}
@@ -130,7 +150,6 @@ export function SignInSteps({
         if (phone === 'ready' && !busy) onGo()
       }}
     >
-      {oldLink && <p className="rounded-xl border border-border bg-muted px-4 py-3 text-[15px] font-medium">{W.signIn.oldLink}</p>}
       {batch && (
         <p className="rounded-xl border border-tone-blue/30 bg-tone-blue-soft px-4 py-3 text-[16px] font-semibold leading-snug text-tone-blue">
           {batch.program_name} · {batch.batch_name}
@@ -153,7 +172,7 @@ export function SignInSteps({
           className="h-full min-w-0 flex-1 rounded-r-2xl bg-transparent pr-4 text-[22px] font-semibold tracking-wide outline-none placeholder:font-normal placeholder:text-muted-foreground/60"
         />
       </div>
-      {phone === 'bad' && <p className="text-[14.5px] text-muted-foreground">{W.signIn.phoneHint}</p>}
+      {mobileHint(form.digits) && <p className="text-[14.5px] text-muted-foreground">{W.signIn.phoneHint}</p>}
       {alert}
       <button type="submit" disabled={phone !== 'ready' || !!busy} className={cn(PRIMARY, 'min-h-[56px] text-[17px]')}>
         {busy && <Loader2 className="size-5 animate-spin" aria-hidden />} {W.signIn.go}

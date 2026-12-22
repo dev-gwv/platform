@@ -69,6 +69,20 @@ describe('what holds a certificate back', () => {
     expect(graduationOf(DEFAULT_GRADUATION_RULE, { work: work('sent', 'none'), attended: 0, lives: 0 }).blocked).toBeNull()
   })
 
+  it('holds the certificate of a student the list gave no name, before anything the studio itself asks', () => {
+    // Everything else is met: it is ready, and waits for a name to print.
+    expect(graduationOf(DEFAULT_GRADUATION_RULE, { ...done, named: false })).toMatchObject({ ready: true, blocked: 'name' })
+    expect(graduationOf(DEFAULT_GRADUATION_RULE, { ...done, named: true }).blocked).toBeNull()
+    // Before "not paid", the design and "by hand": marking them paid would not give a certificate yet.
+    expect(graduationOf(paidOnly, { ...done, paid: false, named: false }).blocked).toBe('name')
+    expect(graduationOf({ ...DEFAULT_GRADUATION_RULE, auto_issue: false }, { ...done, design_saved: false, named: false }).blocked).toBe('name')
+    // After what is not theirs to hurry: a class still to run, a check still running, attendance short.
+    expect(graduationOf(DEFAULT_GRADUATION_RULE, { ...done, course_done: false, named: false }).blocked).toBe('course')
+    expect(graduationOf({ ...DEFAULT_GRADUATION_RULE, min_attendance_pct: 80 }, { ...done, named: false }).blocked).toBe('attendance')
+    // With work still to send there is nothing to hold.
+    expect(graduationOf(DEFAULT_GRADUATION_RULE, { work: work('sent', 'none'), attended: 0, lives: 0, named: false }).blocked).toBeNull()
+  })
+
   it('gives nothing while the course is still running, however much is sent', () => {
     const g = graduationOf(DEFAULT_GRADUATION_RULE, { ...done, course_done: false })
     expect(g).toMatchObject({ left: 0, pct: 100, ready: false, blocked: 'course' })

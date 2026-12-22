@@ -183,7 +183,21 @@ export function rosterSentence(r: { total: number; added: number; skipped?: numb
 export const PUSH_PHONE_FIELDS = ['phone', 'mobile', 'whatsapp', 'contact', 'phone_number', 'mobile_number'] as const
 const PUSH_NAME_FIELDS = ['name', 'full_name', 'customer_name'] as const
 /** What says how the payment went. A bare `status` is often the envelope's ("success" = the call worked), so it is read last. */
-const PUSH_PAYMENT_FIELDS = ['payment_status', 'transaction_status', 'order_status'] as const
+const PUSH_PAYMENT_FIELDS = ['payment_status', 'transaction_status'] as const
+/**
+ * Words that say the money did not come, wherever they stand ("payment
+ * failed", "partially refunded", "on hold"). An order's stage is read only
+ * for these: "confirmed", "processing" or "shipped" says where the order is,
+ * not whether it was paid for.
+ */
+const PAID_NO = new Set([
+  'failed', 'failure', 'fail', 'error', 'cancelled', 'canceled', 'cancel', 'refunded', 'refund', 'pending', 'declined', 'rejected',
+  'expired', 'abandoned', 'unpaid', 'voided', 'void', 'incomplete', 'awaiting', 'hold', 'chargeback', 'reversed',
+])
+const saysNo = (raw: string): boolean => {
+  const words = raw.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  return /\bnot (paid|received|completed|complete|successful|captured)\b/.test(words) || words.split(' ').some((w) => PAID_NO.has(w))
+}
 
 const fieldKey = (k: string) => k.toLowerCase().replace(/[^a-z0-9]+/g, '')
 
@@ -193,10 +207,14 @@ const fieldKey = (k: string) => k.toLowerCase().replace(/[^a-z0-9]+/g, '')
  * one field). A status field that is not a yes adds or keeps the student
  * without turning paid on; no status field at all means paid (the push is
  * the purchase). The payment's own fields decide (payment_status,
- * transaction_status, order_status: every one sent must be a yes); a bare
- * `status` is read only when none of them came, so an envelope's "success"
- * never covers a payment that failed. A bare number above 1 there is a code
- * (200), not an amount. `no_phone` when no field holds an Indian mobile number.
+ * transaction_status: every one sent must be a yes); a bare `status` is read
+ * only when neither came, so an envelope's "success" never covers a payment
+ * that failed. `order_status` is the order's stage, not the payment's
+ * result: beside any of those it counts only against the buyer, when it is
+ * a known no (cancelled, refunded, pending...) -- "paid" with an order
+ * "confirmed" is paid -- and it decides by itself only when nothing else
+ * came. A bare number above 1 in any of them is a code (200), not an
+ * amount. `no_phone` when no field holds an Indian mobile number.
  */
 export function buyerFromPush(body: unknown): { ok: true; student: StudentRow } | { ok: false; reason: 'empty' | 'no_phone' } {
   const one = Array.isArray(body) && body.length === 1 ? (body[0] as unknown) : body
@@ -221,8 +239,10 @@ export function buyerFromPush(body: unknown): { ok: true; student: StudentRow } 
   }
   const own = PUSH_PAYMENT_FIELDS.map(said).filter(Boolean)
   const statuses = own.length ? own : [said('status')].filter(Boolean)
+  const order = said('order_status')
+  const paid = statuses.length ? statuses.every(paidCell) && !saysNo(order) : !order || paidCell(order)
   return {
     ok: true,
-    student: { name: name || placeholderName(phone), phone, email: cleanEmail(read(['email', 'email_address', 'customer_email'])), paid: statuses.every(paidCell) },
+    student: { name: name || placeholderName(phone), phone, email: cleanEmail(read(['email', 'email_address', 'customer_email'])), paid },
   }
 }

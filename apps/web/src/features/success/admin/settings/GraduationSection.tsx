@@ -7,7 +7,7 @@ import { Segmented } from '@/shared/ui/segmented'
 import { Switch } from '@/shared/ui/switch'
 import { Group, More, SectionFrame, useCarefulSave, useDraft } from './frame'
 import { Field } from './kit'
-import { attendanceOptions, clampNumber, paidOnlyLabel, pointsWords, ruleSentence, stayedWords, whoSentence } from './logic'
+import { attendanceOptions, clampNumber, draftKey, paidOnlyLabel, pointsWords, ruleSentence, stayedWords, whoSentence } from './logic'
 
 interface Form {
   live: string
@@ -62,7 +62,7 @@ function settingsOf(f: Form, s: StSettings): StSettings {
 export function GraduationSection({ batch, overview, fresh }: { batch: StBatch; overview: StOverview | null; fresh: boolean }) {
   const careful = useCarefulSave(batch, fresh)
   const server = useMemo(() => formOf(batch.settings), [batch.settings])
-  const { value: f, set, dirty, reset } = useDraft(server)
+  const { value: f, set, dirty, reset, kept } = useDraft(server, draftKey(batch.id, 'points'))
   const [morePoints, setMorePoints] = useState(false)
   const [moreRule, setMoreRule] = useState(false)
   const box = (k: keyof Form) => ({ inputMode: 'numeric' as const, value: String(f[k]), onChange: (e: { target: { value: string } }) => set((p) => ({ ...p, [k]: e.target.value })) })
@@ -73,7 +73,7 @@ export function GraduationSection({ batch, overview, fresh }: { batch: StBatch; 
   const count = { missions: overview?.missions.filter((m) => m.work).length ?? 0, monthly: overview?.monthly.length ?? 0 }
 
   return (
-    <SectionFrame title={fresh ? 'Points and graduation' : 'Points'} dirty={dirty} busy={careful.busy} onSave={() => void careful.save({ settings: next }, { done: 'Saved.' }).then((saved) => saved && reset())}>
+    <SectionFrame title={fresh ? 'Points and graduation' : 'Points'} dirty={dirty} kept={kept} busy={careful.busy} onSave={() => void careful.save({ settings: next }, { done: 'Saved.' }).then((saved) => saved && reset())}>
       <Group title="Points for a mission">
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label="Came to the live class">

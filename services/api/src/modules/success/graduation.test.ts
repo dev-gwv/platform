@@ -14,6 +14,7 @@ import {
   waitsFor,
 } from './graduation'
 import { certificateDoc, certificateRow, mayGiveNow, tidyName, verifyUrl, type CertificateFull } from './certificates'
+import { overviewOf } from './overview'
 import { DayCounts, indiaDayOf, indiaMidnight } from './limits'
 import { assignmentRow, batch, certificateOf, course, live, NOW, sendAll, submissionRow } from './fixture'
 
@@ -125,6 +126,44 @@ describe('who graduates', () => {
     expect(dueCertificates(scoreBatch(d, NOW)).map((s) => s.member.id)).toEqual(['priya'])
   })
 
+  it('holds the certificate of a student the list gave no name: nothing is printed under "Student 2210"', () => {
+    // A sheet row or a push with only a number, on a phone that was signed in before names were asked on the way in.
+    for (const standIn of ['Student 3210', 'Student', 'student 0007']) {
+      const d = course()
+      d.members = d.members.map((m) => (m.id === 'priya' ? { ...m, name: standIn } : m))
+      sendAll(d, 'priya')
+      sendAll(d, 'sneha')
+      // The rule gives Sneha hers and holds Priya's.
+      expect(dueCertificates(scoreBatch(d, NOW)).map((s) => s.member.id), standIn).toEqual(['sneha'])
+      expect(of(d, 'priya').graduation, standIn).toMatchObject({ left: 0, ready: true, blocked: 'name' })
+      // Her row reads as one that waits for the admin (giving it by hand asks the name)...
+      expect(memberOut(of(d, 'priya')), standIn).toMatchObject({ stage: 'ready', waits_for: 'coach', counting: false, certificate: null })
+      // ... and Needs you says the real reason, apart from students who only wait for a press.
+      expect(needsOf(d, scoreBatch(d, NOW), 0, NOW).filter((n) => n.kind === 'finished'), standIn).toEqual([
+        { kind: 'finished', count: 1, missions: [], reason: 'name', days: null },
+      ])
+      // Her phone is told what it is told for anything the studio has to do: "your coach".
+      expect(mine(d, 'priya').blocked, standIn).toBe('coach')
+      // The moment the row has a name, the rule gives it.
+      d.members = d.members.map((m) => (m.id === 'priya' ? { ...m, name: 'Priya Shah' } : m))
+      expect(dueCertificates(scoreBatch(d, NOW)).map((s) => s.member.id).sort(), standIn).toEqual(['priya', 'sneha'])
+    }
+    // Before "not paid", so the admin is never asked "mark paid and give the certificate?" for one that cannot be given.
+    const d = course()
+    rule(d, { paid_only: true, auto_issue: false })
+    d.members = d.members.map((m) => (m.id === 'rohan' ? { ...m, name: 'Student 2233' } : m))
+    sendAll(d, 'rohan')
+    sendAll(d, 'priya')
+    expect(memberOut(of(d, 'rohan'))).toMatchObject({ stage: 'ready', waits_for: 'coach' })
+    expect(needsOf(d, scoreBatch(d, NOW), 0, NOW).filter((n) => n.kind === 'finished')).toEqual([
+      { kind: 'finished', count: 1, missions: [], reason: 'name', days: null },
+      { kind: 'finished', count: 1, missions: [], reason: 'coach', days: null },
+    ])
+    // A name a coach wrote is a name, whatever is in it: only the list's own stand-in is held.
+    d.members = d.members.map((m) => (m.id === 'rohan' ? { ...m, name: 'Rohan Verma 2' } : m))
+    expect(of(d, 'rohan').graduation.blocked).toBe('unpaid')
+  })
+
   it('asks for a pass when the rule says so, and then a send waiting for the coach is not work left to send', () => {
     const d = course()
     rule(d, { work: 'passed' })
@@ -189,6 +228,10 @@ describe('who graduates', () => {
     expect(mine(d, 'priya', soon)).toMatchObject({ blocked: 'course', counting: true })
     expect(stageOf(of(d, 'priya', soon))).not.toBe('ready')
     expect(due(soon)).toEqual(['sneha'])
+    // The admin is told what the phone is told: nothing is left to send, and the last class is still being counted.
+    expect(memberOut(of(d, 'priya', soon))).toMatchObject({ stage: 'on_way', work_done: 5, work_needed: 5, waits_for: null, counting: true })
+    expect(memberOut(of(d, 'sneha', soon))).toMatchObject({ stage: 'ready', counting: false })
+    expect(overviewOf(d, soon, false).graduation).toMatchObject({ waiting: 1, counting: 1 })
     // Marking the batch finished does not hurry it: the two days end by themselves.
     d.batch = { ...d.batch, status: 'finished' }
     expect(due(soon)).toEqual(['sneha'])
@@ -198,6 +241,8 @@ describe('who graduates', () => {
     expect(of(d, 'priya', later).progress).toMatchObject({ attended: 3, past: 5 })
     expect(of(d, 'priya', later).graduation).toMatchObject({ attendance_ok: false, ready: false, blocked: 'attendance' })
     expect(mine(d, 'priya', later)).toMatchObject({ blocked: 'attendance', counting: false })
+    expect(memberOut(of(d, 'priya', later)).counting).toBe(false)
+    expect(overviewOf(d, later, false).graduation.counting).toBe(0)
     expect(due(later)).toEqual(['sneha'])
 
     // The same in the half hour after the class, with nothing left to link.
@@ -215,6 +260,51 @@ describe('who graduates', () => {
     expect(due(later)).toEqual([])
     d.batch = { ...d.batch, status: 'finished' }
     expect(due(later).sort()).toEqual(['priya', 'sneha'])
+  })
+
+  it('with attendance asked, a batch marked finished still waits two days for a class whose attendance is not saved yet', () => {
+    // Five missions, 75% asked. Priya came to three of the first four; the last class has just ended and
+    // nothing is saved for it. The admin marks the batch finished that evening.
+    const d = batch()
+    d.batch = { ...d.batch, mission_count: 5, status: 'finished', certificate: { look: 'classic' } }
+    rule(d, { min_attendance_pct: 75 })
+    d.missions = d.missions.slice(0, 5).map((m, i) => ({ ...m, recorded: i < 4 }))
+    d.assignments = [1, 2, 3, 4, 5].map((n) => assignmentRow(`a${n}`, `m${n}`))
+    d.attendance = d.attendance.filter(
+      (a) => (a.member_id === 'sneha' && Number(a.mission_id.slice(1)) <= 4) || (a.member_id === 'priya' && Number(a.mission_id.slice(1)) <= 3),
+    )
+    sendAll(d, 'priya', 'passed')
+    sendAll(d, 'sneha', 'passed')
+    const start = new Date(live(5)).getTime()
+    const end = start + 120 * 60_000
+    const due = (now: number) => dueCertificates(scoreBatch(d, now)).map((s) => s.member.id).sort()
+
+    // Five minutes after the class, 3 of 4 reads 75% for Priya. "Not saved yet" is not "never recorded": nobody
+    // is given a certificate on a number the class may still change, while it is on or for two days after.
+    for (const now of [start + 10 * 60_000, end + 5 * 60_000, end + 47 * HOUR]) {
+      expect(of(d, 'priya', now).progress).toMatchObject({ attended: 3, past: 4 })
+      expect(of(d, 'priya', now).graduation).toMatchObject({ left: 0, attendance_ok: true, ready: false, blocked: 'course' })
+      expect(due(now)).toEqual([])
+      // Both sides are told it is the counting that is awaited.
+      expect(mine(d, 'priya', now)).toMatchObject({ blocked: 'course', counting: true })
+      expect(memberOut(of(d, 'priya', now)).counting).toBe(true)
+      expect(overviewOf(d, now, false).graduation.counting).toBe(2)
+    }
+    // The file is saved the next morning: 3 of 5 is 60%, and she is told so. Sneha came to four of five.
+    const saved = { ...d, missions: d.missions.map((m) => ({ ...m, recorded: true })) }
+    expect(of(saved, 'priya', end + 12 * HOUR).graduation).toMatchObject({ attendance_ok: false, blocked: 'attendance' })
+    expect(dueCertificates(scoreBatch(saved, end + 12 * HOUR)).map((s) => s.member.id)).toEqual(['sneha'])
+    // Nobody ever saves it: after the two days a finished batch stops waiting, as it must (a running one never does).
+    expect(due(end + 48 * HOUR)).toEqual(['priya', 'sneha'])
+    expect(overviewOf(d, end + 48 * HOUR, false).graduation.counting).toBe(0)
+    d.batch = { ...d.batch, status: 'active' }
+    expect(due(end + 48 * HOUR)).toEqual([])
+    d.batch = { ...d.batch, status: 'finished' }
+    // A class that had not begun when the batch was marked finished is not waited for: closing early is the admin's call.
+    expect(due(start - HOUR)).toEqual(['priya', 'sneha'])
+    // And without attendance in the rule, nothing here waits for a class at all.
+    rule(d, {})
+    expect(due(end + 5 * 60_000)).toEqual(['priya', 'sneha'])
   })
 
   it('never gives one twice and never gives back what an admin took', () => {
@@ -240,6 +330,14 @@ describe('who graduates', () => {
     // A certificate printed with no name at all (a list row that had none) can always be given one.
     d.certificates[0] = certificateOf('priya', { name: 'Student 3210', name_fixes: 1 })
     expect(mine(d, 'priya').name_fix_left).toBe(true)
+    // Only that stand-in. A name the coach wrote that could not be typed on the phone is still a name:
+    // it can be changed once, like any other, and not again.
+    for (const written of ['Priya Shah 2', 'Priya Shah (Pune)', 'Priya, Gold & Co', 'P']) {
+      d.certificates[0] = certificateOf('priya', { name: written })
+      expect(mine(d, 'priya').name_fix_left, written).toBe(true)
+      d.certificates[0] = certificateOf('priya', { name: written, name_fixes: 1, name_before: 'Priya Shah' })
+      expect(mine(d, 'priya').name_fix_left, written).toBe(false)
+    }
   })
 
   it('sorts the rest into close, on the way and behind', () => {
@@ -409,6 +507,8 @@ describe('a certificate, ready to draw', () => {
     name_fixes: 0,
     name_before: null,
     revoked_at: null,
+    revoke_reason: null,
+    revoked_by_name: null,
     design: { look: 'royal', accent: '#AA3300', title: 'Certificate of Mastery', logo: 'javascript:alert(1)' },
     studio: 'Asha Studio',
   }
@@ -431,6 +531,18 @@ describe('a certificate, ready to draw', () => {
     expect(certificateRow({ ...full, name_fixes: 1, name_before: 'PRIYA SHAH' }).name_before).toBe('PRIYA SHAH')
     // Left behind by an older change with no correction counted: not shown as one.
     expect(certificateRow({ ...full, name_fixes: 0, name_before: 'PRIYA SHAH' }).name_before).toBeNull()
+  })
+
+  it('tells the admin why a certificate was taken back and by whom -- and nobody else, and only while it is', () => {
+    const taken = { ...full, revoked_at: '2026-12-12T08:00:00.000Z', revoke_reason: 'Given by mistake, fee is pending', revoked_by_name: 'Asha Rao' }
+    expect(certificateRow(taken)).toMatchObject({ revoke_reason: 'Given by mistake, fee is pending', revoked_by_name: 'Asha Rao' })
+    expect(certificateRow(full)).toMatchObject({ revoke_reason: null, revoked_by_name: null })
+    // A reason left on a row that stands again is not shown as if it still applied.
+    expect(certificateRow({ ...taken, revoked_at: null })).toMatchObject({ revoke_reason: null, revoked_by_name: null })
+    // What a student or the public check page is sent holds neither.
+    const text = JSON.stringify(certificateDoc({ APP_URL: 'https://app.test/' }, taken))
+    expect(text).not.toContain('fee is pending')
+    expect(text).not.toContain('Asha Rao')
   })
 
   it('stores a name without what cannot be seen', () => {

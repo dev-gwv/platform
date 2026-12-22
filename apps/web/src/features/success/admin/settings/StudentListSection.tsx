@@ -14,7 +14,7 @@ import { useNewKey, useSyncSheet } from '../../api-graduation'
 import { ago } from '../../format'
 import { Group, SectionFrame, useCarefulSave, useDraft } from './frame'
 import { copyText, Field, need, sayError } from './kit'
-import { ingestAddress, ingestWords, PABBLY_STEPS, pickSheetMap, sheetShareWords, type SheetMap } from './logic'
+import { draftKey, ingestAddress, ingestWords, PABBLY_STEPS, pickSheetMap, sheetShareWords, type SheetMap } from './logic'
 
 const COLS = [
   { key: 'name', label: 'Name' },
@@ -36,7 +36,7 @@ export function StudentListSection({ batch, overview, fresh }: { batch: StBatch;
   const sync = useSyncSheet()
   const newKey = useNewKey()
   const server = useMemo<Form>(() => ({ url: batch.paid_sheet_url ?? '', map: batch.paid_sheet_map ?? null }), [batch.paid_sheet_url, batch.paid_sheet_map])
-  const { value: f, set, dirty, reset } = useDraft(server)
+  const { value: f, set, dirty, reset, kept } = useDraft(server, draftKey(batch.id, 'list'))
   // The sheet as it was last read here: its column names, for the pickers.
   const [read, setRead] = useState<{ url: string; header: string[]; rows: string[][] } | null>(null)
 
@@ -91,6 +91,7 @@ export function StudentListSection({ batch, overview, fresh }: { batch: StBatch;
     <SectionFrame
       title="Student list"
       dirty={dirty}
+      kept={kept}
       busy={careful.busy || sync.isPending}
       canSave={!url || !!f.map}
       onSave={() => void save()}

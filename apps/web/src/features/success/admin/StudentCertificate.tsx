@@ -8,9 +8,10 @@ import { Input, Textarea } from '@/shared/ui/input'
 import { Skeleton } from '@/shared/ui/skeleton'
 import { useCertificateDoc, useCertificates, useIssueCertificate, usePatchCertificate } from '../api-graduation'
 import { certDate } from '../certificate/draw'
+import { callName } from '../format'
 import { indiaDay, saveFile } from '../certificate/render'
 import { useCertificateFiles } from '../certificate/useCertificateFiles'
-import { firstCertificateName, typedCertificateName } from './certificate-logic'
+import { firstCertificateName, takenBackWords, typedCertificateName } from './certificate-logic'
 import { copyText, Field, MoreMenu, need, sayError } from './settings/kit'
 import { waitingWords } from './students-logic'
 
@@ -18,7 +19,7 @@ import { waitingWords } from './students-logic'
 export function StudentCertificate({ member: m, batch }: { member: StMember; batch: StBatch }) {
   const [asking, setAsking] = useState<'give' | 'name' | 'back' | null>(null)
   const patch = usePatchCertificate()
-  const first = m.name.trim().split(/\s+/)[0] ?? m.name
+  const first = callName(m.name)
   const cert = m.certificate
 
   return (
@@ -32,9 +33,7 @@ export function StudentCertificate({ member: m, batch }: { member: StMember; bat
         </div>
       ) : cert.revoked_at ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <p className="min-w-0 flex-1 basis-56 text-sm">
-            {cert.number} was taken back on {certDate(indiaDay(cert.revoked_at))}. Its check page says it is no longer valid.
-          </p>
+          <TakenBack cert={cert} batchId={batch.id} />
           <Button
             variant="outline"
             size="sm"
@@ -64,6 +63,18 @@ export function StudentCertificate({ member: m, batch }: { member: StMember; bat
       />
       {cert && <TakeBackDialog open={asking === 'back'} cert={cert} first={first} onClose={() => setAsking(null)} />}
     </>
+  )
+}
+
+/** When it was taken back, by whom and why: read before anyone presses Give back. */
+function TakenBack({ cert, batchId }: { cert: StCertificateBrief; batchId: string }) {
+  const row = useCertificates(batchId).data?.find((c) => c.id === cert.id)
+  const said = takenBackWords(cert, row)
+  return (
+    <p className="min-w-0 flex-1 basis-56 text-sm">
+      {said.line}
+      {said.why && <span className="mt-1 block break-words text-muted-foreground">Why: “{said.why}”</span>}
+    </p>
   )
 }
 

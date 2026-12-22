@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { validPrintedName } from '@ipc/domain'
+import { checkSaid, whatToChange } from './check-note'
 import { coachLink, coachMessage, lastFour } from './coach'
 import { leadersLine } from './leaders-line'
-import { joinCodeOf, mobileDigits, mobileShown, mobileState, safeNext, SIGN_IN_START, signInScreen, signInStep, tidyName, type SignInScreen } from './sign-in'
+import { joinCodeOf, mobileDigits, mobileHint, mobileShown, mobileState, offersAnotherBatch, openedLink, safeNext, SIGN_IN_START, signInScreen, signInStep, tidyName, type SignInScreen } from './sign-in'
 import { firstLine, missionName, progressWords, W, workName } from './words'
 import { ist, istMs, state } from './test-state'
 
@@ -42,6 +43,53 @@ describe('the sign-in screen’s rules', () => {
     expect(mobileState('9198765432')).toBe('ready')
     // Any other number stops at ten, whatever else is typed.
     expect(typed('98765000021')).toBe('9876500002')
+  })
+
+  it('says why Continue is off: ten digits that are no mobile, and one key too many', () => {
+    // Nothing is said while a number is still being typed, or once it is whole.
+    for (const digits of ['', '9', '98765', '987654321', '9876543210', '9198765432']) expect(mobileHint(digits)).toBe(false)
+    expect(mobileHint('1234567890')).toBe(true)
+    // A number that begins with 91, and one stray key after it: the box holds eleven digits and Continue is off.
+    const typed = (keys: string) => [...keys].reduce((box, key) => mobileDigits(mobileShown(box) + key), '')
+    expect(typed('91987654321')).toBe('91987654321')
+    expect(mobileState('91987654321')).toBe('typing')
+    expect(mobileHint('91987654321')).toBe(true)
+    // For someone typing the country code it is gone at the next key, which makes the ten digits.
+    expect(mobileHint(typed('919876543210'))).toBe(false)
+    // With the stray key taken off again, the number is whole.
+    expect(mobileHint('9198765432')).toBe(false)
+  })
+
+  it('tells a link that is no batch’s any more from the plain address', () => {
+    // No link at all: the plain address, whatever was asked about the code this phone remembers.
+    for (const j of ['', '   ', null, undefined]) {
+      expect(openedLink(j, false)).toBe('none')
+      expect(openedLink(j, true)).toBe('none')
+    }
+    // A batch's link, also while its batch is still being read.
+    expect(openedLink('AB12CD34', false)).toBe('batch')
+    expect(openedLink(' ab12cd34 ', false)).toBe('batch')
+    // Archived, or replaced by New link: the server answers "nobody's".
+    expect(openedLink('AB12CD34', true)).toBe('dead')
+    // Cut short in a copy, or not a code at all: it is not the plain address either.
+    expect(joinCodeOf('ab1')).toBeNull()
+    expect(openedLink('ab1', false)).toBe('dead')
+    expect(openedLink('??', false)).toBe('dead')
+  })
+
+  it('after a link that no longer works, "Already a student? Sign in" never offers another batch to join', () => {
+    // An archived batch's graduate: no batch knows the number any more, and the plain address would ask their name to join Batch 7.
+    const join = { status: 'name', known: false }
+    expect(offersAnotherBatch(join, true)).toBe(true)
+    expect(offersAnotherBatch({ status: 'name' }, true)).toBe(true)
+    expect(W.signIn.unknownOldLink).toBe('We could not find this number. Ask your coach for the new link.')
+    // A student whose list had no name for them is asked for it, wherever they came from.
+    expect(offersAnotherBatch({ status: 'name', known: true }, true)).toBe(false)
+    // Signed in, or asked which of their batches: theirs already.
+    expect(offersAnotherBatch({ status: 'ok' }, true)).toBe(false)
+    expect(offersAnotherBatch({ status: 'pick' }, true)).toBe(false)
+    // At the plain address opened by itself, a new number still joins as before.
+    expect(offersAnotherBatch(join, false)).toBe(false)
   })
 
   it('"Use another number" comes back to an empty number box, from any step', () => {
@@ -191,6 +239,11 @@ describe('the student app’s words', () => {
     expect(W.home.hi(null)).toBe('Hello')
     expect(W.waiting.sentAll(2)).toBe('All sent. 2 assignments are being checked.')
     expect(W.waiting.sentAll(1)).toBe('All sent. 1 assignment is being checked.')
+    expect(W.waiting.beingChecked(2)).toBe('2 assignments are being checked.')
+    expect(W.waiting.beingChecked(1)).toBe('1 assignment is being checked.')
+    // A picture is labelled with the name on it, and with no name at all rather than a stand-in.
+    expect(W.certificate.alt('Priya Nair')).toBe('Certificate of Priya Nair')
+    expect(W.certificate.alt(null)).toBe('Certificate')
   })
   it('says the files and sending lines', () => {
     expect(W.work.keep(7)).toBe('Your photos are removed 7 days after they pass. Your result and points stay.')
@@ -227,7 +280,40 @@ describe('the student app’s words', () => {
   })
 })
 
+describe('the check’s note', () => {
+  const HOLDING = 'Your coach will check this one.'
+  it('is what a check found, never the server’s line for a send no check looked at', () => {
+    expect(checkSaid({ ai_summary: 'Photo 3 is dark; the rest are sharp.' })).toBe('Photo 3 is dark; the rest are sharp.')
+    expect(checkSaid({ ai_summary: HOLDING })).toBeNull()
+    expect(checkSaid({ ai_summary: ` ${HOLDING} ` })).toBeNull()
+    expect(checkSaid({ ai_summary: null })).toBeNull()
+    expect(checkSaid({ ai_summary: '' })).toBeNull()
+    expect(checkSaid(null)).toBeNull()
+  })
+  it('for a send asked for again, is the coach’s note first, then what the check found, else nothing', () => {
+    expect(whatToChange({ review_note: 'Shoot it in daylight.', ai_summary: 'Photo 2 is blurry.' })).toBe('Shoot it in daylight.')
+    expect(whatToChange({ review_note: null, ai_summary: 'Photo 2 is blurry.' })).toBe('Photo 2 is blurry.')
+    // Asked again with no note, on a send no check looked at: there is nothing to quote.
+    expect(whatToChange({ review_note: null, ai_summary: HOLDING })).toBeNull()
+    expect(whatToChange({ review_note: 'Shoot it in daylight.', ai_summary: HOLDING })).toBe('Shoot it in daylight.')
+    expect(whatToChange(undefined)).toBeNull()
+  })
+})
+
 describe('the graduation moment', () => {
+  it('draws the certificate itself for any name but the list’s stand-in', async () => {
+    const { momentDrawsCertificate } = await import('./moment')
+    expect(momentDrawsCertificate({ name: 'Priya Nair' })).toBe(true)
+    // A name a coach wrote is the name on it, digits and all: its page asks "is this right?", so it is drawn here too.
+    expect(momentDrawsCertificate({ name: 'Ravi Kumar 2' })).toBe(true)
+    expect(momentDrawsCertificate({ name: 'Vb Kiran (Pune)' })).toBe(true)
+    // The stand-in is asked about first, on the certificate's own page.
+    expect(momentDrawsCertificate({ name: 'Student 2210' })).toBe(false)
+    expect(momentDrawsCertificate({ name: 'Student' })).toBe(false)
+    expect(momentDrawsCertificate(null)).toBe(false)
+  })
+
+
   it('opens once, for a fresh certificate that stands', async () => {
     const { shouldCelebrate } = await import('./moment')
     const now = istMs('2026-12-22', '18:00')

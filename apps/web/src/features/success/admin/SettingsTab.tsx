@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Award, FolderOpen, GraduationCap, Settings2, Users, type LucideIcon } from 'lucide-react'
 import type { StBatch } from '@ipc/contracts'
 import { useUrlParam } from '@/shared/hooks/use-url-param'
@@ -26,11 +26,22 @@ const ICON: Record<SectionKey, LucideIcon> = {
  * five sections (stacked into one picker on a phone), one Save a section.
  * Every section stays mounted, so what is typed in one survives a look at,
  * or a save of, another. The open section is in the address (`?section=`).
- * What is typed does not survive leaving the tab or the batch: `onUnsaved`
- * tells the page while anything is unsaved, so it can ask first.
+ * What is typed and not saved is kept on the device (`useDraft`), so it is
+ * there again after the tab, the batch or the whole page was left. The rail
+ * marks the sections that hold some, and `onUnsaved` names them to the page,
+ * which asks before a tab or a batch switch takes them off the screen.
  */
-export function SettingsTab({ batch, programs, onUnsaved }: { batch: StBatch; programs: Program[]; onUnsaved?: (any: boolean) => void }) {
-  const book = useMemo(() => unsavedBook((any) => onUnsaved?.(any)), [onUnsaved])
+export function SettingsTab({ batch, programs, onUnsaved }: { batch: StBatch; programs: Program[]; onUnsaved?: (sections: string[]) => void }) {
+  // The sections that hold something typed and not saved, by their titles.
+  const [unsaved, setUnsaved] = useState<string[]>([])
+  const book = useMemo(
+    () =>
+      unsavedBook((sections) => {
+        setUnsaved(sections)
+        onUnsaved?.(sections)
+      }),
+    [onUnsaved],
+  )
   const ov = useOverview(batch.id)
   const overview = ov.data ?? null
   const [param, setSection] = useUrlParam('section')
@@ -51,6 +62,7 @@ export function SettingsTab({ batch, programs, onUnsaved }: { batch: StBatch; pr
           {sections.map((x) => (
             <option key={x.key} value={x.key}>
               {x.label}
+              {unsaved.includes(x.label) ? ' · not saved' : ''}
             </option>
           ))}
         </select>
@@ -73,6 +85,10 @@ export function SettingsTab({ batch, programs, onUnsaved }: { batch: StBatch; pr
               <Icon className="size-4 shrink-0" aria-hidden />
               <span className="min-w-0 flex-1">{x.label}</span>
               {todo(x.key) && <span className="size-2 shrink-0 rounded-full bg-tone-amber" title="Look at it once and save it" />}
+              {/* Typed here and not saved, perhaps on an earlier visit: said where it is, since only one section is on screen. */}
+              {unsaved.includes(x.label) && (
+                <span className="shrink-0 rounded-full border border-border bg-card px-1.5 text-[11px] font-medium text-muted-foreground">Not saved</span>
+              )}
             </button>
           )
         })}

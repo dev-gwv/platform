@@ -1,3 +1,5 @@
+import { isPlaceholderName } from '@ipc/domain'
+
 /**
  * India times for the Success Tracker: a live is "Sat 19 Dec, 11 am"
  * wherever the phone thinks it is.
@@ -125,3 +127,18 @@ export function sentWords(sentAt: string, dueAt: string | null | undefined): str
   if (gap <= 0) return `${head} · on the deadline day`
   return `${head} · ${gap} day${gap === 1 ? '' : 's'} before the deadline`
 }
+
+/** A student's first name, or '' for one the list gave no name: "Student 0006" is a stand-in, not what anyone is called. */
+export function firstName(name: string): string {
+  const whole = name.trim()
+  return isPlaceholderName(whole) ? '' : (whole.split(/\s+/)[0] ?? '')
+}
+
+/** How a message to a student opens: "Hi Priya," -- and plain "Hi," when their name is not known yet. */
+export const hi = (name: string): string => {
+  const first = firstName(name)
+  return first ? `Hi ${first},` : 'Hi,'
+}
+
+/** How the admin's own screens call a student in a sentence: the first name, or the whole stand-in ("Student 0006"). */
+export const callName = (name: string): string => firstName(name) || name.trim()

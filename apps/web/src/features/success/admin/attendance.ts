@@ -255,9 +255,14 @@ export function previewWords(p: Read): string {
     .join(' · ')
 }
 
-/** After a file is saved: "Saved: 6 students came. 4 marks made by hand stayed as they were." */
-export function savedWords(rows: ReadonlyArray<Row>): string {
-  const { came, kept } = readCounts(rows)
+/**
+ * After a file is saved: "Saved: 6 students came. 4 marks made by hand stayed
+ * as they were." Counted from the class as it is now stored (`stored`), which
+ * also holds the students marked by hand whom Zoom never saw; from the file's
+ * own rows only when the class could not be read.
+ */
+export function savedWords(rows: ReadonlyArray<Row>, stored?: ReadonlyArray<Row> | null): string {
+  const { came, kept } = readCounts(stored ?? rows)
   return `Saved: ${plural(came, 'student')} came.${kept > 0 ? ` ${plural(kept, 'mark')} made by hand stayed as ${kept === 1 ? 'it was' : 'they were'}.` : ''}`
 }
 
@@ -332,6 +337,21 @@ export function withMark(view: View, memberId: string, name: string, mark: Mark 
 const NAME_JOIN = ' + '
 
 /**
+ * The key of a row the screen made itself, for a name just taken off a joined
+ * row: the server gives the new row its own key, known only once the class
+ * has been read again.
+ */
+const UNSAVED = 'unsaved:'
+
+/**
+ * A row that is on screen before the server has answered. It can be shown,
+ * but nothing can be done to it yet: a link sent for its made-up key finds no
+ * row ("We could not find that record"). It is the server's own row, with
+ * its pickers, as soon as the class is read again.
+ */
+export const isUnsaved = (r: Pick<Row, 'key'>): boolean => r.key.startsWith(UNSAVED)
+
+/**
  * What taking one Zoom name off a joined row does at once, before the server
  * answers: the row keeps its other names, and the name goes to the student it
  * was given to, or back under "Who is this?". The minutes of what is left are
@@ -347,7 +367,7 @@ export function withoutPart(view: View, rowKey: string, index: number, to: { id:
   // Given to a student who is in already: the server joins it into their row.
   if (to && rows.some((r) => r.member_id === to.id)) return { ...view, rows }
   const own: Row = {
-    key: `${rowKey}:${index}`,
+    key: `${UNSAVED}${rowKey}:${index}`,
     member_id: to?.id ?? null,
     member_name: to?.name ?? null,
     zoom_name: part.name,

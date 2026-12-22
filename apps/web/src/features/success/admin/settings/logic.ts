@@ -39,6 +39,50 @@ export const sectionOf = (raw: string, fresh: boolean): SectionKey => sectionsFo
 /** Two drafts are the same when they would save the same. */
 export const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
 
+const isForm = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/**
+ * A section's form after the server has moved under it: every box that was
+ * not typed in follows the server, every typed one stays. Box by box, not the
+ * whole form: a form kept whole from its first typed letter wrote back, with
+ * its Save, the status or the rule someone else had changed meanwhile.
+ */
+export function followServer<T>(server: T, base: T, value: T): T {
+  if (!isForm(server) || !isForm(base) || !isForm(value)) return same(value, base) ? server : value
+  const out: Record<string, unknown> = { ...server }
+  for (const k of Object.keys(server)) if (!same(value[k], base[k])) out[k] = value[k]
+  return out as T
+}
+
+/** The boxes of a form that differ from the server's: what was typed and is not saved. */
+export function typedFields<T extends object>(value: T, server: T): Partial<T> {
+  const out: Partial<T> = {}
+  for (const k of Object.keys(server) as (keyof T)[]) if (!same(value[k], server[k])) out[k] = value[k]
+  return out
+}
+
+export const nothingTyped = (typed: object): boolean => Object.keys(typed).length === 0
+
+/**
+ * What was typed earlier and kept on this device, put back over the form as
+ * the server has it now. Only boxes this form still has, holding the kind of
+ * thing it holds: a kept copy is whatever an older build left there.
+ */
+export function withTyped<T extends object>(form: T, kept: unknown): T {
+  if (!isForm(kept)) return form
+  const out = { ...form } as Record<string, unknown>
+  for (const [k, v] of Object.entries(kept)) {
+    if (!(k in form)) continue
+    const has = (form as Record<string, unknown>)[k]
+    if (v !== null && has !== null && (typeof v !== typeof has || Array.isArray(v) !== Array.isArray(has))) continue
+    out[k] = v
+  }
+  return out as T
+}
+
+/** Where a section's typed and unsaved boxes are kept on the device: by batch and section (and, by the keeper, by person). */
+export const draftKey = (batchId: string, section: SectionKey): string => `success-settings:${batchId}:${section}`
+
 /** A number typed in a box, kept inside what the batch accepts; an empty or broken box falls back. */
 export function clampNumber(raw: string, lo: number, hi: number, fallback: number): number {
   const n = Number(raw)
@@ -75,21 +119,37 @@ export function statusAsk(from: Status, to: Status, batch: string, students: num
   return null
 }
 
-/** Asked before the Settings tab, or its batch, is left with something typed and not saved: leaving drops it. */
-export const LEAVE_SETTINGS_ASK: Ask = { title: 'Leave without saving?', description: 'Your changes in Settings are not saved yet.', confirmLabel: 'Leave', cancelLabel: 'Stay', destructive: true }
+/**
+ * Asked before the Settings tab, or its batch, is left with something typed
+ * and not saved, naming the sections. Leaving loses nothing: what was typed
+ * is kept on the device and is there again on the way back. The question is
+ * so nobody walks away thinking a change took effect.
+ */
+export function leaveSettingsAsk(sections: ReadonlyArray<string>): Ask {
+  const where = sections.length ? listOf(sections) : 'Settings'
+  return {
+    title: 'Leave without saving?',
+    description: `Your changes in ${where} are not saved yet. They are kept on this device, so you can come back and save them.`,
+    confirmLabel: 'Leave',
+    cancelLabel: 'Stay',
+  }
+}
+
+const listOf = (names: ReadonlyArray<string>): string => (names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`)
 
 /**
  * Which Settings sections hold something unsaved. Each section says so as its
- * form changes; `onChange` hears only when "is anything unsaved?" flips.
+ * form changes; `onChange` hears the sections' names whenever the list of
+ * them changes.
  */
-export function unsavedBook(onChange: (any: boolean) => void): { report: (key: string, unsaved: boolean) => void; any: () => boolean } {
+export function unsavedBook(onChange: (sections: string[]) => void): { report: (key: string, unsaved: boolean) => void; any: () => boolean } {
   const keys = new Set<string>()
   return {
     report(key, unsaved) {
-      const had = keys.size > 0
+      if (keys.has(key) === unsaved) return
       if (unsaved) keys.add(key)
       else keys.delete(key)
-      if (keys.size > 0 !== had) onChange(keys.size > 0)
+      onChange([...keys])
     },
     any: () => keys.size > 0,
   }
@@ -283,6 +343,15 @@ export function pointsWords(p: { assignment: number; assignment_late_pct: number
 }
 
 // ── New batch ───────────────────────────────────────────────────────────
+/**
+ * The program a new batch starts on: the one of the batch that is open, so
+ * "New batch" from Batch 7 makes the next batch of that course and copies
+ * that course's settings. `none` (the "add a new program" choice) when the
+ * studio has no program yet.
+ */
+export const startProgram = (programs: ReadonlyArray<{ id: string }>, openProgramId: string | null | undefined, none: string): string =>
+  programs.find((p) => p.id === openProgramId)?.id ?? programs[0]?.id ?? none
+
 /**
  * The batch a new one copies its settings and certificate from: the newest of
  * the same program, else the newest of all (the list comes newest first, the

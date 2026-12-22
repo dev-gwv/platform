@@ -301,70 +301,6 @@ export function visitsFromApi(rows: ReadonlyArray<ZoomApiParticipant>): ZoomVisi
   return out
 }
 
-// ── Which session is this live's ───────────────────────────────────────
-
-const HOUR = 3_600_000
-/** A session belongs to a live when its first join is within this long of the live's time (a weekly class reuses one link). */
-export const SAME_LIVE_MS = 12 * HOUR
-/** The room empty for longer than this is another session (a test in the morning, the class at night). */
-const SESSION_GAP_MS = 45 * 60_000
-
-export interface ZoomSession {
-  visits: ZoomVisit[]
-  /** Its first join and last leave (ms). */
-  first: number
-  last: number
-}
-
-/** The visits as the sessions they were: a new one begins once the room has been empty for 45 minutes. */
-export function sessionsIn(visits: ReadonlyArray<ZoomVisit>): ZoomSession[] {
-  const sorted = visits
-    .map((v) => ({ v, from: new Date(v.joined_at).getTime(), to: new Date(v.left_at).getTime() }))
-    .filter((x) => Number.isFinite(x.from) && Number.isFinite(x.to))
-    .sort((a, b) => a.from - b.from)
-  const out: ZoomSession[] = []
-  for (const x of sorted) {
-    const cur = out[out.length - 1]
-    if (cur && x.from <= cur.last + SESSION_GAP_MS) {
-      cur.visits.push(x.v)
-      cur.last = Math.max(cur.last, x.to)
-    } else out.push({ visits: [x.v], first: x.from, last: Math.max(x.to, x.from) })
-  }
-  return out
-}
-
-/**
- * The session that is this mission's live -- one rule for a Zoom read and an
- * uploaded file: the one whose first join is within 12 hours of the live's
- * time; several that day, the one that overlaps the planned time, else the
- * longest. `ok: false` when there is none: `first` is when the nearest one
- * began, so the admin can be told which day the file is from. A mission with
- * no time yet takes everything.
- */
-export function pickSession(
-  visits: ReadonlyArray<ZoomVisit>,
-  liveAt: string | null,
-  durationMin: number,
-): { ok: true; session: ZoomSession; others: number } | { ok: false; first: number | null } {
-  const sessions = sessionsIn(visits)
-  if (!sessions.length) return { ok: false, first: null }
-  const live = liveAt ? new Date(liveAt).getTime() : NaN
-  if (!Number.isFinite(live)) {
-    const all = sessions.flatMap((s) => s.visits)
-    return { ok: true, session: { visits: all, first: sessions[0]!.first, last: Math.max(...sessions.map((s) => s.last)) }, others: 0 }
-  }
-  const near = sessions.filter((s) => Math.abs(s.first - live) <= SAME_LIVE_MS)
-  if (!near.length) {
-    const nearest = [...sessions].sort((a, b) => Math.abs(a.first - live) - Math.abs(b.first - live))[0]!
-    return { ok: false, first: nearest.first }
-  }
-  const end = live + durationMin * 60_000
-  const overlap = (s: ZoomSession) => Math.min(s.last, end) - Math.max(s.first, live)
-  const onTime = near.filter((s) => overlap(s) > 0).sort((a, b) => overlap(b) - overlap(a))[0]
-  const session = onTime ?? [...near].sort((a, b) => b.last - b.first - (a.last - a.first))[0]!
-  return { ok: true, session, others: sessions.length - 1 }
-}
-
 // ── People ─────────────────────────────────────────────────────────────
 
 /** A rejoin can overlap the visit it replaces by a minute or two (the old connection takes that long to drop). */
@@ -591,8 +527,17 @@ export function attendanceRows(
   return out
 }
 
-/** Every person a stored row stands for, as their keys: its email, and each name it carries. */
+/**
+ * Every person a stored row stands for, as their keys. A row of one name is
+ * one person, keyed exactly as a fresh read keys them (`personKey`: the email
+ * when Zoom gave one, else the name) -- never the name as well as the email,
+ * or what was decided for "iPhone" with an email was also done to the other
+ * "iPhone" in the room. A row joined from several names carries its email and
+ * each of its names: which name the email came with is not kept on the row.
+ */
 export function rowPersonKeys(zoomName: string | null | undefined, email: string | null | undefined): string[] {
+  const whole = (zoomName ?? '').trim()
+  if (!whole.includes(ZOOM_NAME_JOIN)) return whole || email?.trim() ? [personKey(whole, email)] : []
   const keys = new Set<string>()
   if (email?.trim()) keys.add(email.trim().toLowerCase())
   // The whole name too: someone may really be called "Priya + Rohan".
@@ -606,3 +551,4 @@ export function rowPersonKeys(zoomName: string | null | undefined, email: string
 }
 
 export * from './success-roster'
+export * from './success-sessions'

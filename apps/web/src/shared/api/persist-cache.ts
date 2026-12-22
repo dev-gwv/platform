@@ -28,8 +28,13 @@ import { dehydrate, hydrate, type DehydratedState, type Query, type QueryClient 
  *   the assistant's thread, and nothing over ~10 MB.
  */
 
-/** Bump to throw away every device's copy, e.g. after a shape change old copies would crash on. */
-export const CACHE_FORMAT = 'v2'
+/**
+ * Bump to throw away every device's copy, e.g. after a shape change old copies would crash on.
+ * v3 (22 Dec): the Success Tracker's answers grew fields its screens read at once
+ * (`overview.graduation`, an attendance row's `parts`), and a copy kept by the build
+ * before had none of them.
+ */
+export const CACHE_FORMAT = 'v3'
 
 const DB = 'sa-cache'
 const STORE = 'queries'

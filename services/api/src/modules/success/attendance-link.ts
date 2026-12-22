@@ -239,9 +239,10 @@ export interface LinkOptions {
 /**
  * Link one row to a student, mark it "not a student", or put it back to
  * "Who is this?". `remember: false` = for this mission only. Moving a row
- * from one student to another takes the name off the first. With `part`, only
- * that one name of a joined row is acted on (see takePartOff). `stale`: the
- * row no longer holds that part, or holds another name where it was.
+ * from one student to another takes the name off the first; a mark made by
+ * hand stays with them (see leaveMark). With `part`, only that one name of a
+ * joined row is acted on (see takePartOff). `stale`: the row no longer holds
+ * that part, holds another name where it was, or holds no Zoom name at all.
  */
 export async function linkAttendance(
   sql: TransactionSql,
@@ -263,22 +264,29 @@ export async function linkAttendance(
     const [s] = await sql`select 1 from st_members where id = ${to} and batch_id = ${a.batch_id} and archived_at is null`
     if (!s) return 'missing'
   }
-  const scoring = async (): Promise<Scoring> => ({
-    w: (await missionWindows(sql, [a.mission_id])).get(a.mission_id) ?? null,
-    rule: () => rule(a.batch_id),
-  })
+  let scored: Scoring | null = null
+  const scoring = async (): Promise<Scoring> =>
+    (scored ??= { w: (await missionWindows(sql, [a.mission_id])).get(a.mission_id) ?? null, rule: () => rule(a.batch_id) })
   if (opts.part !== undefined) return takePartOff(sql, companyId, a, opts.part, to, opts, await scoring())
-  const alias = rowAlias(a)
+  const was = a.member_id
+  let row = a
+  if (a.by_hand && was && to !== was) {
+    // Only the mark is on it: nothing Zoom saw is left to take off or to give
+    // away (a later read took the name the screen still shows), and the mark
+    // is the student's until someone presses Undo.
+    if (!a.zoom_name && !a.joined_at) return 'stale'
+    row = await leaveMark(sql, companyId, a, was, await scoring())
+  }
+  const alias = rowAlias(row)
   // A row that stands for several names ("Asha Rao + iPhone") says nothing
   // about any one of them: moved to Chitra, its first name would have made
   // "asha rao" Chitra's for every week after. It never teaches or forgets a name.
-  const several = (a.zoom_name ?? '').includes(ZOOM_NAME_JOIN)
+  const several = (row.zoom_name ?? '').includes(ZOOM_NAME_JOIN)
   const keep = opts.remember && !!alias && !deviceName(alias) && !several
-  const was = a.member_id
   if (to) {
     let merged = false
     if (was !== to) {
-      merged = (await attach(sql, a, to, 'manual', await scoring())) === 'merged'
+      merged = (await attach(sql, row, to, 'manual', await scoring())) === 'merged'
       if (was && !several) await forgetAlias(sql, was, alias)
     }
     if (keep) {
@@ -287,30 +295,43 @@ export async function linkAttendance(
     }
     return { batch_id: a.batch_id, merged }
   }
-  if (a.by_hand && (!a.joined_at || !a.left_at)) {
-    // A mark made by hand for someone Zoom never saw has nothing left once it is taken off the student.
-    await sql`delete from st_attendance where id = ${a.id}`
-  } else {
-    let count = { minutes: a.minutes, stayed_to_end: a.stayed_to_end }
-    if (a.by_hand && a.joined_at && a.left_at) {
-      const w = (await missionWindows(sql, [a.mission_id])).get(a.mission_id) ?? null
-      count = recount({ joined_at: a.joined_at, left_at: a.left_at }, w, await rule(a.batch_id))
-    }
-    // Taken off a student by a person: 'manual' with no student. It waits
-    // under "Who is this?" for a person to pick again -- the next change to
-    // the student list, or a re-read, must not hand it back to the same
-    // student by name. Undoing "not a student" goes back to plain unmatched.
-    const refused = was || a.matched_by === 'manual'
-    await sql`
-      update st_attendance set member_id = null, matched_by = ${opts.ignore ? 'ignored' : refused ? 'manual' : null}, by_hand = false,
-             minutes = ${count.minutes}, stayed_to_end = ${count.stayed_to_end}
-       where id = ${a.id}`
-  }
+  // Taken off a student by a person: 'manual' with no student. It waits
+  // under "Who is this?" for a person to pick again -- the next change to
+  // the student list, or a re-read, must not hand it back to the same
+  // student by name. Undoing "not a student" goes back to plain unmatched.
+  const refused = was || row.matched_by === 'manual'
+  await sql`update st_attendance set member_id = null, matched_by = ${opts.ignore ? 'ignored' : refused ? 'manual' : null} where id = ${row.id}`
   if (was && !several) await forgetAlias(sql, was, alias)
   if (opts.ignore) {
     if (keep) await rememberIgnored(sql, a.mission_id, alias)
   } else if (keep && a.matched_by === 'ignored') await forgetIgnored(sql, a.batch_id, alias)
   return { batch_id: a.batch_id, merged: false }
+}
+
+/**
+ * A mark made by hand belongs to the student it was made for. When the Zoom
+ * name on their row is taken off them or given to someone else -- a device
+ * linked to them by mistake -- only what Zoom saw goes: the student gets a
+ * row of their own that holds the mark alone (no Zoom name, no times), and
+ * this row carries on as the Zoom name, counted from its own times again.
+ * Before this the mark went with the name: the student read "did not come",
+ * or the next student was handed a mark nobody gave them. The Zoom name
+ * keeps the row's id, so the screen's next press on that name finds it.
+ */
+async function leaveMark(sql: TransactionSql, companyId: string, a: LinkedRow, memberId: string, s: Scoring): Promise<LinkedRow> {
+  const count = a.parts?.length
+    ? foldParts(a.parts, lengthOf(s.w))
+    : a.joined_at && a.left_at
+      ? recount({ joined_at: a.joined_at, left_at: a.left_at }, s.w, await s.rule())
+      : { minutes: 0, stayed_to_end: false }
+  const zoom = { member_id: null, matched_by: 'manual' as const, by_hand: false, minutes: count.minutes, stayed_to_end: count.stayed_to_end }
+  await sql`
+    update st_attendance set member_id = null, matched_by = ${zoom.matched_by}, by_hand = false, minutes = ${zoom.minutes}, stayed_to_end = ${zoom.stayed_to_end}
+     where id = ${a.id}`
+  await sql`
+    insert into st_attendance (company_id, mission_id, member_id, minutes, stayed_to_end, matched_by, source, by_hand)
+    values (${companyId}, ${a.mission_id}, ${memberId}, ${a.minutes}, ${a.stayed_to_end}, 'manual', 'manual', true)`
+  return { ...a, ...zoom }
 }
 
 /**

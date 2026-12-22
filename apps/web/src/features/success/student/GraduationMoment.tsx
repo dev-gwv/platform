@@ -2,12 +2,11 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { Award } from 'lucide-react'
 import type { StStudentState } from '@ipc/contracts'
-import { validPrintedName } from '@ipc/domain'
 import { Sheet, SheetContent } from '@/shared/ui/sheet'
 import { useCertificateFiles } from '../certificate/useCertificateFiles'
 import { useStudentCertificate } from '../student-api'
-import { certificateName, heldCertificate, serverIsOld } from './journey'
-import { markMomentSeen, momentSeen, shouldCelebrate } from './moment'
+import { certificateName, heldCertificate, printedAs, serverIsOld } from './journey'
+import { markMomentSeen, momentDrawsCertificate, momentSeen, shouldCelebrate } from './moment'
 import { CLOSE_44, MiniCertificate, OUTLINE, PRIMARY } from './ui'
 import { W } from './words'
 
@@ -30,8 +29,7 @@ export function GraduationMoment({ s }: { s: StStudentState }) {
     setOpen(true)
   }, [due, code])
 
-  // A certificate still printed "Student 2210" is not drawn here: its own page asks for the name first.
-  const named = !!cert && validPrintedName(cert.name)
+  const named = momentDrawsCertificate(cert)
   const q = useStudentCertificate(open && named)
   const made = useCertificateFiles(open && named ? q.data : null)
   if (!open || !cert) return null
@@ -48,7 +46,7 @@ export function GraduationMoment({ s }: { s: StStudentState }) {
             <p className="mt-1.5 text-[17px] leading-snug text-muted-foreground">{W.moment.line(s.program_name)}</p>
           </div>
           {made.pictureUrl ? (
-            <img src={made.pictureUrl} alt={W.certificate.alt(cert.name)} className="block h-auto w-full rounded-lg border border-border bg-white shadow-lg" />
+            <img src={made.pictureUrl} alt={W.certificate.alt(printedAs(cert.name))} className="block h-auto w-full rounded-lg border border-border bg-white shadow-lg" />
           ) : (
             <MiniCertificate name={certificateName(s)} className="w-[200px] border-4" />
           )}

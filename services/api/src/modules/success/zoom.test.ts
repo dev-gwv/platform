@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TransactionSql } from 'postgres'
-import { pickSession, visitsFromApi } from '@ipc/domain'
+import { DEFAULT_SUCCESS_SETTINGS, pickZoomSession, sessionWindow, stayedTillEnd, visitsFromApi } from '@ipc/domain'
 import { batch, live } from './fixture'
 import { cameWords, fetchSheetRows, prepareAttendance, sheetCsvUrl, sheetReader, SheetError } from './sync'
 import { meetingIdFrom, sessionPath, ZOOM_OFF, zoomAllowed, zoomClient, zoomConfigured } from './zoom'
@@ -105,6 +105,14 @@ describe('the Zoom client', () => {
     await expect(client(() => Response.json({ code: 4711, message: 'scope' }, { status: 400 })).participantsOn('81234567890', at('2026-12-15'))).rejects.toThrow(/not 15 Dec/)
   })
 
+  /** The class as a sync reads it: Zoom's sessions kept apart, and the class picked among them. */
+  const classOf = async (zoom: ReturnType<typeof zoomClient>, live: string) => {
+    const picked = pickZoomSession((await zoom.sessionsOn('81234567890', Date.parse(live))).map(visitsFromApi), live, 120)
+    if (!picked.ok) throw new Error('no class that day')
+    return picked.session
+  }
+  const namesIn = (session: { visits: { name: string }[] }) => new Set(session.visits.map((v) => v.name))
+
   it('when the link was used again later that day, still finds the class: the session over the planned time', async () => {
     // The class ran 11:00-12:30 India (05:30-07:00 UTC); the same link was used for a one-to-one that evening.
     const sessions: Record<string, ReturnType<typeof day>[]> = {
@@ -119,50 +127,98 @@ describe('the Zoom client', () => {
       // Zoom answers the meeting ID with its latest session: the evening one.
       return Response.json({ participants: sessions['evening'] })
     })
-    const all = await zoom.participantsOn('81234567890', at('2026-12-22'))
-    // Both sessions of the day come back, the evening one once; the one rule then takes the class.
-    expect(all).toHaveLength(5)
-    const picked = pickSession(visitsFromApi(all), '2026-12-22T05:30:00.000Z', 120)
-    expect(picked.ok && picked.session.visits.map((v) => v.name).sort()).toEqual(['Asha', 'Host', 'Ravi'])
+    // Both sessions of the day come back, each its own list, the evening one once; the one rule then takes the class.
+    expect((await zoom.sessionsOn('81234567890', at('2026-12-22'))).map((list) => list.length)).toEqual([2, 3])
+    expect(await zoom.participantsOn('81234567890', at('2026-12-22'))).toHaveLength(5)
+    expect([...namesIn(await classOf(zoom, '2026-12-22T05:30:00.000Z'))].sort()).toEqual(['Asha', 'Host', 'Ravi'])
   })
 
-  /** Zoom for one meeting ID opened twice in a day: the ID alone answers with the second session, each session answers by its own id. */
-  const openedTwice = (first: ReturnType<typeof day>[], second: ReturnType<typeof day>[], startOfSecond: string) => {
+  interface Opening {
+    uuid: string
+    /** When Zoom says it started, "14:29" UTC. */
+    start: string
+    people: ReturnType<typeof day>[]
+  }
+  /** Zoom for one meeting ID opened several times in a day: the ID alone answers with the last session, each session answers by its own id. */
+  const opened = (...sessions: Opening[]) => {
     const calls: string[] = []
     const zoom = zoomClient(KEYS, async (url) => {
       calls.push(url)
       if (url.includes('oauth')) return Response.json({ access_token: 't' })
-      if (url.includes('/instances'))
-        return Response.json({ meetings: [{ uuid: 'first', start_time: '2026-12-22T14:29:00Z' }, { uuid: 'second', start_time: startOfSecond }] })
-      if (url.includes('/report/meetings/first/')) return Response.json({ participants: first })
-      return Response.json({ participants: second })
+      if (url.includes('/instances')) return Response.json({ meetings: sessions.map((s) => ({ uuid: s.uuid, start_time: `2026-12-22T${s.start}:00Z` })) })
+      const one = sessions.find((s) => url.includes(`/report/meetings/${s.uuid}/`))
+      return Response.json({ participants: (one ?? sessions.at(-1)!).people })
     })
     return { zoom, calls }
   }
   // Mission at 8 pm India (14:30 UTC), two hours.
   const LIVE = '2026-12-22T14:30:00.000Z'
-  const people = (n: number, from: string, to: string) => Array.from({ length: n }, (_, i) => day('2026-12-22', `Student ${i + 1}`, from, to))
+  const people = (n: number, from: string, to: string, prefix = 'Student') => Array.from({ length: n }, (_, i) => day('2026-12-22', `${prefix} ${i + 1}`, from, to))
+  /** The session as it is scored: its window in India time, whether it reads as held at another time, and how many of its people stayed. */
+  const scored = (session: Awaited<ReturnType<typeof classOf>>, live = LIVE) => {
+    const w = sessionWindow(live, 120, session.visits)!
+    const clock = (t: number) => new Date(t + 330 * 60_000).toISOString().slice(11, 16)
+    const stayed = session.visits.filter((v) => stayedTillEnd([v], w, DEFAULT_SUCCESS_SETTINGS.stayed)).length
+    return { ran: `${clock(w.start)}-${clock(w.end)}`, moved: !!w.moved, stayed }
+  }
 
   it('a student who opens the link again after class does not become the whole class', async () => {
     // The class ran 8:00-9:30 pm with 41 in the room; one of them came back in at 9:45 for three minutes.
-    const { zoom, calls } = openedTwice(people(41, '14:30', '16:00'), [day('2026-12-22', 'Student 7', '16:15', '16:18')], '2026-12-22T16:15:00Z')
-    const all = await zoom.participantsOn('81234567890', Date.parse(LIVE))
-    expect(all).toHaveLength(42)
+    const { zoom, calls } = opened(
+      { uuid: 'first', start: '14:29', people: people(41, '14:30', '16:00') },
+      { uuid: 'second', start: '16:15', people: [day('2026-12-22', 'Student 7', '16:15', '16:18')] },
+    )
+    const session = await classOf(zoom, LIVE)
+    expect(session.visits).toHaveLength(42)
     expect(calls.filter((u) => u.includes('/report/meetings/'))).toHaveLength(3)
-    const picked = pickSession(visitsFromApi(all), LIVE, 120)
-    expect(picked.ok && new Set(picked.session.visits.map((v) => v.name)).size).toBe(41)
+    expect(namesIn(session).size).toBe(41)
+    expect(scored(session)).toEqual({ ran: '20:00-21:30', moved: false, stayed: 41 })
   })
 
   it('a class that restarted after the host dropped is read whole', async () => {
     // 40 students from 8:00; the host's connection drops at 8:40 and the class restarts at 8:45 with 30 of them.
-    const { zoom } = openedTwice(people(40, '14:30', '15:10'), people(30, '15:15', '16:30'), '2026-12-22T15:15:00Z')
-    const all = await zoom.participantsOn('81234567890', Date.parse(LIVE))
-    const picked = pickSession(visitsFromApi(all), LIVE, 120)
-    expect(picked.ok && new Set(picked.session.visits.map((v) => v.name)).size).toBe(40)
+    const { zoom } = opened(
+      { uuid: 'first', start: '14:29', people: people(40, '14:30', '15:10') },
+      { uuid: 'second', start: '15:15', people: people(30, '15:15', '16:30') },
+    )
+    const session = await classOf(zoom, LIVE)
+    expect(namesIn(session).size).toBe(40)
     // The ten who were only in the first part are in it, from 8:00 to 8:40.
-    expect(picked.ok && picked.session.visits.filter((v) => v.name === 'Student 40')).toEqual([
+    expect(session.visits.filter((v) => v.name === 'Student 40')).toEqual([
       { name: 'Student 40', email: null, joined_at: '2026-12-22T14:30:00.000Z', left_at: '2026-12-22T15:10:00.000Z' },
     ])
+    expect(scored(session).ran).toBe('20:00-22:00')
+  })
+
+  it('a doubts session on the same link that ended before class is not read as part of the class', async () => {
+    // 7:00-7:40 pm, seven of the fourteen came for doubts. The class ran 8:00-9:30 pm.
+    const { zoom } = opened(
+      { uuid: 'doubts', start: '13:29', people: people(7, '13:30', '14:10') },
+      { uuid: 'class', start: '14:29', people: people(14, '14:30', '16:00') },
+    )
+    // Zoom is asked for both, and hands them on apart.
+    expect((await zoom.sessionsOn('81234567890', Date.parse(LIVE))).map((list) => list.length).sort()).toEqual([14, 7])
+    const session = await classOf(zoom, LIVE)
+    expect(session.visits).toHaveLength(14)
+    // On its planned clock, and everyone who was in class for all of it stayed: also the seven who came only to the class.
+    expect(scored(session)).toEqual({ ran: '20:00-21:30', moved: false, stayed: 14 })
+  })
+
+  it('two batches on one link the same evening each get their own class', async () => {
+    // 6:00-7:30 pm another batch's 25; 8:00-9:30 pm this batch's 30. The later batch's room opens five minutes early.
+    const { zoom } = opened(
+      { uuid: 'six', start: '12:29', people: people(25, '12:30', '14:00', 'Other') },
+      { uuid: 'eight', start: '14:24', people: people(30, '14:25', '16:00') },
+    )
+    const eight = await classOf(zoom, LIVE)
+    expect([...namesIn(eight)].every((n) => n.startsWith('Student '))).toBe(true)
+    expect(namesIn(eight).size).toBe(30)
+    expect(scored(eight)).toEqual({ ran: '20:00-21:30', moved: false, stayed: 30 })
+    // The 6 pm mission, planned till 8: the 8 pm batch came into the room before that, and is still not its class.
+    const SIX = '2026-12-22T12:30:00.000Z'
+    const six = await classOf(zoom, SIX)
+    expect([...namesIn(six)].every((n) => n.startsWith('Other '))).toBe(true)
+    expect(scored(six, SIX)).toEqual({ ran: '18:00-19:30', moved: false, stayed: 25 })
   })
 
   it('says so when Zoom has nobody listed yet', async () => {

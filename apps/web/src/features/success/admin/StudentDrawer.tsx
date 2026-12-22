@@ -13,7 +13,7 @@ import { cn } from '@/shared/ui/cn'
 import { afterWrite } from '../api'
 import { useAssignments } from '../api-work'
 import { useBatchSends, useEditStudent } from '../api-graduation'
-import { ago } from '../format'
+import { ago, callName } from '../format'
 import { sayError } from './settings/kit'
 import { StudentCertificate } from './StudentCertificate'
 import { StudentDialog } from './StudentDialogs'
@@ -56,6 +56,7 @@ export function StudentDrawer({
   fresh,
   of,
   onClose,
+  onRemoved,
 }: {
   member: StMember | null
   batch: StBatch
@@ -65,21 +66,23 @@ export function StudentDrawer({
   /** How many students the batch has, for "rank 3 of 14". */
   of: number
   onClose: () => void
+  /** A student was removed, said once the lists have re-read: close their drawer, and only theirs. */
+  onRemoved: (id: string) => void
 }) {
   return (
     <Sheet open={!!member} onOpenChange={(o) => !o && onClose()}>
       <SheetContent title={member?.name ?? 'Student'} className="sm:max-w-lg">
-        {member && <Body member={member} batch={batch} overview={overview} fresh={fresh} of={of} onClose={onClose} />}
+        {member && <Body member={member} batch={batch} overview={overview} fresh={fresh} of={of} onRemoved={onRemoved} />}
       </SheetContent>
     </Sheet>
   )
 }
 
-function Body({ member: m, batch, overview, fresh, of, onClose }: { member: StMember; batch: StBatch; overview: StOverview | null; fresh: boolean; of: number; onClose: () => void }) {
+function Body({ member: m, batch, overview, fresh, of, onRemoved }: { member: StMember; batch: StBatch; overview: StOverview | null; fresh: boolean; of: number; onRemoved: (id: string) => void }) {
   const confirm = useConfirm()
   const edit = useEditStudent()
   const [editing, setEditing] = useState(false)
-  const first = m.name.trim().split(/\s+/)[0] ?? m.name
+  const first = callName(m.name)
   const chip = stageChip(m)
   const held = m.certificate && !m.certificate.revoked_at ? m.certificate : null
 
@@ -110,11 +113,12 @@ function Body({ member: m, batch, overview, fresh, of, onClose }: { member: StMe
     })
     if (!ok) return
     // The list re-reads without them and this drawer goes with them: the answer is taken from the promise.
+    // By then another student's drawer may be the open one: only this student's is closed.
     afterWrite(
       edit.mutateAsync({ id: m.id, archived: true }),
       () => {
         toast.success(`${m.name} removed.`)
-        onClose()
+        onRemoved(m.id)
       },
       (e) => toast.error(sayError(e, 'We could not remove the student.')),
     )

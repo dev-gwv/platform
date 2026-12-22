@@ -68,8 +68,14 @@ export const W = {
     joining: (batch: string) => `You are joining ${batch}.`,
     /** Under "What is your name?" for a student already on the list, whose name it did not have. */
     knownWhy: 'So your coach knows who you are.',
-    oldLink: 'This link is old. Ask your coach for the new one.',
+    /** The whole screen of a join link that is no batch's any more (archived, replaced by a new link, cut short). */
+    oldLink: 'This link no longer works.',
+    oldLinkAsk: 'Ask your coach for the new one.',
+    /** Its one button, for someone who is a student already: on to the plain address, where their number signs them in. */
+    alreadyStudent: 'Already a student? Sign in',
     unknown: 'We could not find this number. Open the join link your coach sent you.',
+    /** The same for someone who came from a link that no longer works: that link is the one they opened. */
+    unknownOldLink: 'We could not find this number. Ask your coach for the new link.',
     notInBatch: (batch: string) => `We could not find this number in ${batch}. Use the number you gave your coach.`,
   },
 
@@ -82,6 +88,8 @@ export const W = {
     /** Where an assignment counts once it has passed: what is still theirs to send, and what is sent and with the coach. */
     toSendChecked: (toSend: number, checked: number) => `${toSend} to send · ${checked} being checked`,
     allSent: 'All sent',
+    /** The same headline where an assignment they may miss is still open and unsent. */
+    enoughSent: 'Enough sent',
     graduated: 'You graduated',
     points: 'Points',
     lives: 'Live classes',
@@ -114,11 +122,24 @@ export const W = {
     checking: 'Checking your last assignment. Your certificate comes right after.',
     /** Where an assignment counts once it has passed: all are sent, and this many still wait for their check. */
     sentAll: (left: number) => `All sent. ${many(left, 'assignment')} ${left === 1 ? 'is' : 'are'} being checked.`,
+    /** The same while an assignment they may miss is still open and unsent: "All sent" would be untrue. */
+    beingChecked: (left: number) => `${many(left, 'assignment')} ${left === 1 ? 'is' : 'are'} being checked.`,
     coach: 'You have sent everything. Your coach is confirming your certificate.',
     attendance: (came: number, of: number, need: number) =>
       `All sent. You joined ${came} of ${many(of, 'live class', 'live classes')}. The certificate needs ${need}.`,
     soon: 'Your certificate is being made. Look again in a little while.',
     takenBack: 'Your coach has taken back your certificate.',
+    /**
+     * Where the batch lets an assignment be missed and one is still open and unsent: enough is sent for the
+     * certificate, and "all sent" would stand right above "Send Mission 3's assignment".
+     */
+    enough: {
+      course: 'You have sent enough. Your certificate comes after the last live class.',
+      counting: "You have sent enough. Your certificate comes once the last class's attendance is counted.",
+      coach: 'You have sent enough. Your coach is confirming your certificate.',
+      attendance: (came: number, of: number, need: number) =>
+        `You have sent enough. You joined ${came} of ${many(of, 'live class', 'live classes')}. The certificate needs ${need}.`,
+    },
   },
 
   next: {
@@ -356,7 +377,8 @@ export const W = {
     meRow: 'Certificate',
     meView: 'View',
     meToGo: (left: number) => `${left} to go`,
-    alt: (name: string) => `Certificate of ${name}`,
+    /** The picture's label. With no name that is a person's (the list's stand-in), it is "Certificate" alone. */
+    alt: (name: string | null) => (name ? `Certificate of ${name}` : 'Certificate'),
   },
 
   moment: {

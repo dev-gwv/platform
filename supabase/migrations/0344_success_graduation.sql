@@ -5,7 +5,8 @@
 --
 --   * Graduation and certificates: st_certificates (one per student, a number
 --     per studio, a random code anyone can check), given once and kept --
---     later edits to missions or assignments never take one back.
+--     later edits to missions or assignments never take one back. None is
+--     made under the stand-in a list writes for a missing name.
 --   * Files: a send's photos are removed N days after it is checked (the
 --     batch's keep_files_days, 7 by default); the send, its result and its
 --     points stay, with what was sent recorded on the row. A send that goes
@@ -341,7 +342,11 @@ grant select, insert, update on st_certificate_counters to service_role;
 -- Give a student their certificate. One that exists already (taken back or
 -- not) is returned as it is: a sweep never undoes an admin's decision.
 -- p_name: as it should be printed, else the student's name. p_by: the admin
--- who pressed Issue, null when the rule gave it.
+-- who pressed Issue, null when the rule gave it. Nothing is made, and no
+-- number used, when the name to print is the stand-in a list wrote for a
+-- missing one (st_placeholder_name, "Student 2210"): the check page anyone
+-- can open would call that a real certificate. Null then, as for a removed
+-- student; the student is named first.
 create or replace function st_issue_certificate(p_member uuid, p_name text default null, p_by uuid default null)
 returns st_certificates
 language plpgsql
@@ -366,6 +371,9 @@ begin
    where mb.id = p_member and mb.archived_at is null;
   if not found then return null; end if;
 
+  v_name := left(coalesce(v_name, nullif(trim(regexp_replace(m.name, '\s+', ' ', 'g')), ''), m.name), 120);
+  if st_placeholder_name(v_name) then return null; end if;
+
   -- The program's initials, four at most: "Wedding Photography Mastery" -> WPM.
   select left(coalesce(string_agg(upper(left(t.w, 1)), '' order by t.n), ''), 4) into v_prefix
     from regexp_split_to_table(m.program_name, '[^A-Za-z0-9]+') with ordinality as t(w, n)
@@ -380,8 +388,7 @@ begin
       insert into st_certificates (company_id, batch_id, member_id, number, code, name, program_name, batch_name, issued_by)
       values (m.company_id, m.batch_id, m.id,
               v_prefix || '-' || case when v_seq < 10000 then lpad(v_seq::text, 4, '0') else v_seq::text end, st_code(10),
-              left(coalesce(v_name, nullif(trim(regexp_replace(m.name, '\s+', ' ', 'g')), ''), m.name), 120),
-              m.program_name, m.batch_name, p_by)
+              v_name, m.program_name, m.batch_name, p_by)
       on conflict (member_id) do nothing
       returning * into v;
       if v.id is null then
@@ -515,7 +522,10 @@ grant execute on function st_placeholder_name(text) to authenticated, service_ro
 -- student of a list that holds only numbers stayed "Student 3210", and Zoom
 -- could match none of them by name. The name they send goes over the list's
 -- stand-in only, never over a name a person has typed; 'ok' then carries
--- named:true.
+-- named:true. A certificate of theirs that still reads a stand-in (printed
+-- before anyone asked them) gets the name too, taken back or not, without
+-- using up their one correction: the check page must not go on saying
+-- "Student 2210" once the student has said who they are.
 drop function if exists st_sign_in(text, uuid, text, text);
 create or replace function st_sign_in(p_phone text, p_batch uuid, p_token_hash text, p_name text, p_join text default null)
 returns jsonb
@@ -608,6 +618,9 @@ begin
       -- Only over the stand-in: a name typed meanwhile (by the coach, or on another phone) stays.
       update st_members set name = v_name where id = v_member and st_placeholder_name(name);
       v_named := found;
+      if v_named then
+        update st_certificates set name = v_name where member_id = v_member and st_placeholder_name(name);
+      end if;
     end if;
   else
     -- Not in the batch asked for (or in none at all): an open batch takes it.

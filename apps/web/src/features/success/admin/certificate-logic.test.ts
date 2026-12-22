@@ -13,6 +13,7 @@ import {
   PRINTED_NAME_RULE,
   sampleDoc,
   SIGNATURE_RULE,
+  takenBackWords,
   typedCertificateName,
   widthSteps,
 } from './certificate-logic'
@@ -121,5 +122,24 @@ describe('making an uploaded picture small', () => {
     expect(LOGO_RULE.maxChars).toBeLessThan(115_000)
     expect(kbOf(`data:image/png;base64,${'A'.repeat(54_000)}`)).toBeLessThanOrEqual(40)
     expect(kbOf(`data:image/png;base64,${'A'.repeat(108_000)}`)).toBeLessThanOrEqual(80)
+  })
+})
+
+describe('a certificate that was taken back', () => {
+  // 21 Dec, 8 pm UTC is 22 Dec in India.
+  const cert = { number: 'ZVOP-0029', revoked_at: '2026-12-21T20:00:00.000Z' }
+
+  it('says when, by whom and why, so the next admin can read it before giving it back', () => {
+    expect(takenBackWords(cert, { revoke_reason: ' Given by mistake, fee is pending ', revoked_by_name: 'Asha' })).toEqual({
+      line: 'ZVOP-0029 was taken back on 22 December 2026 by Asha. Its check page says it is no longer valid.',
+      why: 'Given by mistake, fee is pending',
+    })
+  })
+
+  it('says only the day when the server sends neither, or the list has not loaded', () => {
+    const plain = { line: 'ZVOP-0029 was taken back on 22 December 2026. Its check page says it is no longer valid.', why: null }
+    expect(takenBackWords(cert, { revoke_reason: null, revoked_by_name: null })).toEqual(plain)
+    expect(takenBackWords(cert, undefined)).toEqual(plain)
+    expect(takenBackWords(cert, { revoke_reason: '  ', revoked_by_name: '' })).toEqual(plain)
   })
 })

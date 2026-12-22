@@ -57,6 +57,11 @@ describe('the one next step on Home', () => {
       ],
     })
     expect(nextStep(s, NOW)).toMatchObject({ kind: 'again', a: { mission_number: 5 }, note: 'Photo 2 is blurry.', graduated: false })
+    // With no note from the coach it is what the check found, and never the server's line for a send no check looked at.
+    const again = (ai_summary: string | null) => nextStep(state({ assignments: [work(5, { submission: sub('needs_redo', { ai_summary }) })] }), NOW)
+    expect(again('Two of the five photos are missing.')).toMatchObject({ kind: 'again', note: 'Two of the five photos are missing.' })
+    expect(again('Your coach will check this one.')).toMatchObject({ kind: 'again', note: null })
+    expect(again(null)).toMatchObject({ kind: 'again', note: null })
   })
 
   it('2: without a coach’s note the AI’s words are used; after graduating it is marked so', () => {

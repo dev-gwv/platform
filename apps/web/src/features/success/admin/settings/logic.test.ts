@@ -7,14 +7,17 @@ import {
   clampNumber,
   copySource,
   deadlineWords,
+  draftKey,
   dryRunAsk,
+  followServer,
   indiaWeekday,
   ingestAddress,
   ingestWords,
   joinOffAsk,
   keepOptions,
-  LEAVE_SETTINGS_ASK,
+  leaveSettingsAsk,
   missionRange,
+  nothingTyped,
   PABBLY_STEPS,
   paidOnlyLabel,
   pickSheetMap,
@@ -24,12 +27,15 @@ import {
   sectionOf,
   sectionsFor,
   sheetShareWords,
+  startProgram,
   statusAsk,
   statusWords,
   stayedWords,
   storedWords,
+  typedFields,
   unsavedBook,
   whoSentence,
+  withTyped,
   zoomIdFromLink,
   zoomIdWords,
   zoomToSave,
@@ -166,28 +172,83 @@ describe('the Pabbly steps beside the address', () => {
 })
 
 describe('leaving Settings with something unsaved', () => {
-  it('knows whether any section holds something typed and not saved', () => {
+  it('knows which sections hold something typed and not saved', () => {
     const heard = vi.fn()
     const book = unsavedBook(heard)
     expect(book.any()).toBe(false)
     book.report('Certificate', true)
     book.report('Batch', true)
-    // Told once, when the first section became unsaved.
-    expect(heard.mock.calls).toEqual([[true]])
+    expect(heard.mock.calls).toEqual([[['Certificate']], [['Certificate', 'Batch']]])
     // One of the two is saved: the other still holds work.
     book.report('Certificate', false)
     expect(book.any()).toBe(true)
-    expect(heard).toHaveBeenCalledTimes(1)
+    expect(heard).toHaveBeenLastCalledWith(['Batch'])
     book.report('Batch', false)
     expect(book.any()).toBe(false)
-    expect(heard.mock.calls).toEqual([[true], [false]])
+    expect(heard).toHaveBeenLastCalledWith([])
     // A section that was never unsaved, or says so twice, changes nothing.
     book.report('Batch', false)
-    expect(heard).toHaveBeenCalledTimes(2)
+    book.report('Batch', false)
+    expect(heard).toHaveBeenCalledTimes(4)
   })
 
-  it('asks in plain words, and staying is the safe button', () => {
-    expect(LEAVE_SETTINGS_ASK).toMatchObject({ title: 'Leave without saving?', description: 'Your changes in Settings are not saved yet.', confirmLabel: 'Leave', cancelLabel: 'Stay' })
+  it('asks in plain words, naming the sections, and says nothing is lost', () => {
+    expect(leaveSettingsAsk(['Batch'])).toEqual({
+      title: 'Leave without saving?',
+      description: 'Your changes in Batch are not saved yet. They are kept on this device, so you can come back and save them.',
+      confirmLabel: 'Leave',
+      cancelLabel: 'Stay',
+    })
+    expect(leaveSettingsAsk(['Batch', 'Certificate', 'Student list']).description).toContain('Your changes in Batch, Certificate and Student list are not saved yet.')
+    // Leaving destroys nothing now, so the button is not the red one.
+    expect(leaveSettingsAsk(['Batch']).destructive).toBeUndefined()
+  })
+})
+
+describe('what is typed in a section and not saved', () => {
+  const server = { name: 'Batch 7', status: 'active', open_signin: true, help_email: '' }
+
+  it('follows the server box by box: a typed box stays, the rest move with the server', () => {
+    const typed = { ...server, name: 'Batch 7 (evening)' }
+    // Meanwhile someone else marked the batch finished.
+    const moved = { ...server, status: 'finished' }
+    expect(followServer(moved, server, typed)).toEqual({ name: 'Batch 7 (evening)', status: 'finished', open_signin: true, help_email: '' })
+    // Nothing typed: the form is the server's.
+    expect(followServer(moved, server, server)).toEqual(moved)
+    // The same box changed on both sides: what was typed here stays until this section is saved.
+    expect(followServer({ ...server, name: 'Batch 7B' }, server, typed).name).toBe('Batch 7 (evening)')
+    // A form that is not a set of boxes is kept or followed whole.
+    expect(followServer('new', 'old', 'old')).toBe('new')
+    expect(followServer('new', 'old', 'typed')).toBe('typed')
+  })
+
+  it('keeps only the boxes that were typed', () => {
+    expect(typedFields({ ...server, name: 'Batch 8', open_signin: false }, server)).toEqual({ name: 'Batch 8', open_signin: false })
+    expect(typedFields(server, server)).toEqual({})
+    expect([nothingTyped({}), nothingTyped({ name: 'Batch 8' })]).toEqual([true, false])
+  })
+
+  it('puts them back over the form as the server has it now', () => {
+    // Typed on Monday: a new name. Since then the batch was marked finished elsewhere.
+    const now = { ...server, status: 'finished' }
+    expect(withTyped(now, { name: 'Batch 8' })).toEqual({ name: 'Batch 8', status: 'finished', open_signin: true, help_email: '' })
+    // Saving it writes the name only: the status is the server's, so nothing is put back to "active".
+    expect(typedFields(withTyped(now, { name: 'Batch 8' }), now)).toEqual({ name: 'Batch 8' })
+  })
+
+  it('takes nothing from a kept copy that does not fit the form', () => {
+    // A box the form no longer has, a box holding another kind of thing, and a copy that is no form at all.
+    expect(withTyped(server, { gone: 'x', open_signin: 'yes', name: 'Batch 8' })).toEqual({ ...server, name: 'Batch 8' })
+    expect(withTyped(server, 'Batch 8')).toBe(server)
+    expect(withTyped(server, null)).toBe(server)
+    // A box that may be empty takes a value, and a filled one may be emptied.
+    const design = { accent: null as string | null, logo: 'data:image/png;base64,AAAA' as string | null }
+    expect(withTyped(design, { accent: '#112233', logo: null })).toEqual({ accent: '#112233', logo: null })
+  })
+
+  it('is kept by batch and section', () => {
+    expect(draftKey('b7', 'points')).toBe('success-settings:b7:points')
+    expect(draftKey('b7', 'certificate')).not.toBe(draftKey('b8', 'certificate'))
   })
 })
 
@@ -283,6 +344,17 @@ describe('a new batch', () => {
     expect(copySource(batches, 'films')?.name).toBe('Films 2')
     expect(copySource(batches, 'a-new-program')?.name).toBe('Batch 7')
     expect(copySource([], 'wpm')).toBeNull()
+  })
+
+  it('starts a new batch on the program of the batch that is open', () => {
+    const programs = [{ id: 'wpm' }, { id: 'films' }]
+    // Opened from a Films batch: the new one is a Films batch, copying Films' settings, not the first program's.
+    expect(startProgram(programs, 'films', '__new__')).toBe('films')
+    expect(copySource(batches, startProgram(programs, 'films', '__new__'))?.name).toBe('Films 2')
+    // A program that is gone, or no batch open: the first; no program at all: a new one.
+    expect(startProgram(programs, 'gone', '__new__')).toBe('wpm')
+    expect(startProgram(programs, null, '__new__')).toBe('wpm')
+    expect(startProgram([], 'films', '__new__')).toBe('__new__')
   })
 
   it('reads "from mission 8 to 12"', () => {

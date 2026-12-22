@@ -9,6 +9,7 @@ import {
   joinCode,
   keepSignIn,
   lastAppTitle,
+  linkBatch,
   rememberJoinCode,
   setSignedInWith,
   setStudentToken,
@@ -21,7 +22,7 @@ import {
 } from '@/features/success/student-api'
 import { SignInSteps } from '@/features/success/student/SignInSteps'
 import { TrackerTitle, useStudentManifest } from '@/features/success/student/StudentShell'
-import { joinCodeOf, safeNext, SIGN_IN_START, signInScreen } from '@/features/success/student/sign-in'
+import { joinCodeOf, offersAnotherBatch, openedLink, safeNext, SIGN_IN_START, signInScreen } from '@/features/success/student/sign-in'
 import { W } from '@/features/success/student/words'
 
 /**
@@ -32,14 +33,16 @@ import { W } from '@/features/success/student/words'
  * them is asked for it once. The link's code is kept on the phone only
  * once a sign-in made with it has worked, and is forgotten on sign-out: a
  * link that was merely opened must not turn the plain address into "you are
- * joining" another batch. After sign-in the student goes where their link
+ * joining" another batch. A link that is no batch's any more (archived,
+ * replaced, cut short) says so and takes no number: it is never the plain
+ * address by another name. After sign-in the student goes where their link
  * was heading (`?next=`).
  */
 export function SuccessSignInPage() {
   useStudentManifest()
   const navigate = useNavigate()
   const qc = useQueryClient()
-  const [jParam] = useUrlParam('j')
+  const [jParam, setJ] = useUrlParam('j')
   const [nextParam] = useUrlParam('next')
   const linkCode = joinCodeOf(jParam)
   // Where the link was heading, as this page first read it: once the router has moved on, the address no longer says.
@@ -53,15 +56,21 @@ export function SuccessSignInPage() {
   const [remembered, setRemembered] = useState(() => joinCodeOf(joinCode()))
   const asked = linkCode ?? remembered
   const info = useJoinInfo(asked)
-  const oldLink = info.error instanceof ApiError && info.error.status === 404
-  // A code no batch has counts as no code.
-  const code = oldLink ? null : asked
+  const noBatch = info.error instanceof ApiError && info.error.status === 404
+  // The link that was opened is nobody's: the screen says so, and no number is taken under it.
+  const deadLink = openedLink(jParam, !!linkCode && noBatch) === 'dead'
+  // A code no batch has counts as no code (the one this phone remembers; a dead link sends nothing at all).
+  const code = noBatch ? null : asked
 
   const [form, tell] = useReducer(signInScreen, SIGN_IN_START)
   const [busy, setBusy] = useState<string | null>(null)
+  // They came by a link that no longer works and pressed "Already a student? Sign in": at the plain address
+  // their number signs them in, and is never offered a batch to join. A good link opened later is itself again.
+  const [cameByOldLink, setCameByOldLink] = useState(false)
+  const fromOldLink = cameByOldLink && !linkCode
 
   // The code this phone remembers is no batch's any more: forgotten. (An old link that was only opened was never kept.)
-  const staleCode = oldLink && asked === remembered
+  const staleCode = noBatch && asked === remembered
   useEffect(() => {
     if (!staleCode) return
     rememberJoinCode(null)
@@ -93,7 +102,20 @@ export function SuccessSignInPage() {
   async function go(batchId?: string, withName?: string) {
     setBusy(batchId ?? 'go')
     tell({ type: 'sending' })
+    // The batch the sentences name: the link's, or the one this phone remembers.
+    let batch = info.data
     try {
+      if (linkCode) {
+        // Under a link, the number goes out only once the link's batch has been read (see `linkBatch`).
+        const link = await linkBatch(info.data, () => info.refetch({ cancelRefetch: false }))
+        // Nobody's link: the screen says so by now, and nothing is sent.
+        if ('dead' in link) return
+        if ('failed' in link) {
+          tell({ type: 'failed', message: link.failed })
+          return
+        }
+        batch = link.batch
+      }
       let used = code
       const r = await signInWithCode(
         (join) => studentSignIn({ phone: form.digits, batchId, name: withName, join }),
@@ -105,11 +127,15 @@ export function SuccessSignInPage() {
           setRemembered(null)
         },
         // A link opened just now is about its batch alone: never a second try somewhere else.
-        // (An old link is no code to the server either, so nothing is lost by not trying again.)
         !!linkCode,
       )
       if (r.status === 'pick') {
         tell({ type: 'which', batches: r.batches })
+        return
+      }
+      if (offersAnotherBatch(r, fromOldLink)) {
+        // Nobody's number, and they did not come to join this batch: said plainly, with nothing to join.
+        tell({ type: 'failed', message: W.signIn.unknownOldLink })
         return
       }
       if (r.status === 'name') {
@@ -126,9 +152,8 @@ export function SuccessSignInPage() {
         rememberJoinCode(null)
         setRemembered(null)
       }
-      // On a slow network the link's batch may not have been read yet: its name is waited for, so the sentence can say it.
-      const batch = info.data ?? (unknown && linkCode ? (await info.refetch({ cancelRefetch: false })).data : undefined)
-      tell({ type: 'failed', message: unknown ? (batch ? W.signIn.notInBatch(batch.batch_name) : W.signIn.unknown) : e instanceof ApiError ? e.message : W.common.wrong })
+      const nobody = batch ? W.signIn.notInBatch(batch.batch_name) : fromOldLink ? W.signIn.unknownOldLink : W.signIn.unknown
+      tell({ type: 'failed', message: unknown ? nobody : e instanceof ApiError ? e.message : W.common.wrong })
     } finally {
       setBusy(null)
     }
@@ -150,11 +175,17 @@ export function SuccessSignInPage() {
             form={form}
             busy={busy}
             batch={info.data ?? null}
-            oldLink={oldLink && !!linkCode}
+            oldLink={deadLink}
             onNumber={(raw) => tell({ type: 'number', raw })}
             onName={(raw) => tell({ type: 'name', raw })}
             onGo={(batchId, name) => void go(batchId, name)}
             onAnother={() => tell({ type: 'another' })}
+            onPlain={() => {
+              // The plain address, with nothing of the link left: not its code, and not a number typed under it.
+              tell({ type: 'another' })
+              setCameByOldLink(true)
+              setJ('')
+            }}
           />
         )}
       </div>

@@ -99,6 +99,8 @@ export function overviewOf(d: BatchData, now: number, zoomConfigured: boolean, s
       close: stages.filter((x) => x === 'close').length,
       behind: stages.filter((x) => x === 'behind').length,
       rule: graduationWords(d.settings.graduation),
+      // Nothing left to send: their certificates come once the last class's attendance is counted.
+      counting: scored.filter((s) => s.counting).length,
     },
     files_bytes: bytesOf(d.submissions.filter((x) => x.files.length > 0)),
     files_waiting_bytes: bytesOf(d.submissions.filter((x) => x.files.length > 0 && x.status !== 'passed')),

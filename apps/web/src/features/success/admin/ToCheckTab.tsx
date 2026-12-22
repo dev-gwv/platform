@@ -30,9 +30,9 @@ import { cn } from '@/shared/ui/cn'
 import { afterWrite, useOverview } from '../api'
 import { queueItems, useQueue, useRecheck, useReview, workKeys, type QueuePage, type QueueWhich } from '../api-work'
 import { usePhotoUrl } from '../photo'
-import { istDay, sentWords } from '../format'
+import { callName, sentWords } from '../format'
 import { Panel, Pill } from './parts'
-import { canRecheck, coachSummary, missionOfChip, photosGoSoon, queueChips, removedWords } from './sends'
+import { canRecheck, coachSummary, decidedWords, missionOfChip, photosGoSoon, queueChips, removedWords, scoreBy, waitingNote } from './sends'
 
 /**
  * "To check" (0326, 0344): the sends that wait for a mentor, thirty at a
@@ -208,10 +208,15 @@ function SendCard({ x, keepDays, onDecided, onStale }: { x: StQueueItem; keepDay
   const [ref, seen] = useSeen<HTMLElement>()
   const mine = picked && picked.at === x.ai_checked_at ? picked.score : null
   const busy = review.isPending || recheck.isPending
-  const first = x.member_name.split(' ')[0] ?? x.member_name
+  // "Student 0006 will see you confirmed it": a student with no name yet is called by the whole stand-in, as the list shows them.
+  const first = callName(x.member_name)
   const checking = x.status === 'ai_checking'
   const goSoon = photosGoSoon(x, keepDays)
   const summary = coachSummary(x.ai_summary)
+  // The AI's box holds only what the AI said: its own score, and why it left the send to the coach while it still waits.
+  const whose = scoreBy(x)
+  const waiting = waitingNote(x)
+  const decided = decidedWords(x)
 
   const failed = (e: unknown, fallback: string) => {
     toast.error(e instanceof ApiError ? e.message : fallback)
@@ -264,8 +269,9 @@ function SendCard({ x, keepDays, onDecided, onStale }: { x: StQueueItem; keepDay
         {x.attempts > 1 ? ` · sent ${x.attempts} times` : ''}
       </p>
 
-      <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-        <div className="space-y-3">
+      {/* One column on a phone, and it may shrink: a long link is cut short, it never pushes the card off the screen. */}
+      <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-3">
           {x.files_removed ? (
             <p className="flex items-center gap-2 rounded-xl border border-border bg-muted px-4 py-3 text-sm text-muted-foreground">
               <ImageOff className="size-4 shrink-0" aria-hidden /> {removedWords(x.files_removed)}
@@ -285,15 +291,15 @@ function SendCard({ x, keepDays, onDecided, onStale }: { x: StQueueItem; keepDay
           {!x.files.length && !x.files_removed && !x.links.length && !x.note && <p className="text-sm text-muted-foreground">Nothing attached.</p>}
         </div>
 
-        <div className="space-y-3">
+        <div className="min-w-0 space-y-3">
           <section className="rounded-xl border border-border bg-muted/40 p-4">
             <div className="flex items-center gap-2">
               <Sparkles className="size-4 text-tone-violet" aria-hidden />
               <p className="flex-1 font-semibold">AI check</p>
-              {x.ai_score !== null && <Pill>{x.ai_score}/10</Pill>}
+              {whose === 'ai' && !checking && <Pill>{x.ai_score}/10</Pill>}
             </div>
             {checking && <p className="mt-1.5 text-sm text-muted-foreground">The AI is checking it now.</p>}
-            {x.ai_error && <p className="mt-1.5 text-sm text-muted-foreground">{x.ai_error}</p>}
+            {waiting && <p className="mt-1.5 text-sm text-muted-foreground">{waiting}</p>}
             {x.ai_checks.length > 0 && (
               <ul className="mt-2 space-y-1.5 text-sm">
                 {x.ai_checks.map((c) => (
@@ -319,17 +325,14 @@ function SendCard({ x, keepDays, onDecided, onStale }: { x: StQueueItem; keepDay
               </ul>
             )}
             {summary && <p className="mt-2 text-sm">{summary}</p>}
-            {!checking && !x.ai_error && !x.ai_checks.length && !x.criteria.length && !summary && (
-              <p className="mt-1.5 text-sm text-muted-foreground">The AI has not checked this one.</p>
-            )}
+            {!checking && !waiting && !x.ai_checks.length && !summary && <p className="mt-1.5 text-sm text-muted-foreground">The AI has not checked this one.</p>}
           </section>
 
-          {x.reviewed_at ? (
-            <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-              <UserCheck className="size-4" aria-hidden /> {x.reviewed_by_name} decided on {istDay(x.reviewed_at)}
-              {x.review_note ? `: “${x.review_note}”` : ''}
+          {decided && (
+            <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
+              <UserCheck className="mt-0.5 size-4 shrink-0" aria-hidden /> <span className="min-w-0 break-words">{decided}</span>
             </p>
-          ) : null}
+          )}
 
           {redo ? (
             <div className="space-y-2">
@@ -372,7 +375,7 @@ function SendCard({ x, keepDays, onDecided, onStale }: { x: StQueueItem; keepDay
                     disabled={checking}
                   >
                     {/* Left alone, a pass keeps the AI's newest score. */}
-                    <option value="">{x.ai_score !== null ? `The AI’s ${x.ai_score}/10` : 'No score'}</option>
+                    <option value="">{whose === 'ai' ? `The AI’s ${x.ai_score}/10` : whose === 'coach' ? `Keep ${x.ai_score}/10` : 'No score'}</option>
                     {Array.from({ length: 11 }, (_, i) => 10 - i).map((n) => (
                       <option key={n} value={n}>
                         {n}/10

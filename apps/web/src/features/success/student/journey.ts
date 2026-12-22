@@ -1,4 +1,4 @@
-import { isPlaceholderName, validPrintedName } from '@ipc/domain'
+import { isPlaceholderName } from '@ipc/domain'
 import type { StStudentAssignment, StStudentMission, StStudentState } from '@ipc/contracts'
 import { dayGap, isOver, sameMonth } from './when'
 import { W } from './words'
@@ -37,14 +37,17 @@ export const isRealName = (name: string): boolean => !!name.trim() && !isPlaceho
 export const ownName = (me: Pick<StStudentState['me'], 'name'>): string | null => (isRealName(me.name) ? me.name : null)
 
 /**
- * The name to draw on a small certificate: the printed one, or nothing while
- * it is not a name that may be printed (the certificate's own page asks for
- * it first, by the same test).
+ * The name a certificate was printed with, or null while that is the list's
+ * stand-in: the one test for "this certificate has no name yet". Its own page
+ * then asks for the name before anything is drawn, and no screen shows or
+ * reads out the stand-in. Any other name is the one on it, also one that
+ * could not be typed today (a coach's "Ravi Kumar 2"): the student is asked
+ * whether it is right, like everyone else.
  */
-export const certificateName = (s: Pick<StStudentState, 'graduation' | 'me'>): string => {
-  const name = s.graduation.certificate?.name ?? s.me.name
-  return validPrintedName(name) ? name : ''
-}
+export const printedAs = (name: string): string | null => (isRealName(name) ? name : null)
+
+/** The name to draw on a small certificate: the printed one, or nothing while it is the stand-in. */
+export const certificateName = (s: Pick<StStudentState, 'graduation' | 'me'>): string => printedAs(s.graduation.certificate?.name ?? s.me.name) ?? ''
 
 export interface Journey {
   /**
@@ -76,6 +79,14 @@ export function leftOf(g: Pick<StStudentState['graduation'], 'total' | 'done' | 
   return { toSend: left - checked, checked }
 }
 
+/**
+ * Is something open still theirs to send? Where the batch lets an assignment
+ * be missed, the count can be met (or all that counts can be with the coach)
+ * while one is: "All sent" is then never said, since Home's next step right
+ * under it reads "Send Mission 3's assignment".
+ */
+const openToSend = (g: Pick<StStudentState['graduation'], 'missing'>): boolean => g.missing.some((m) => m.open)
+
 export function journeyOf(s: Pick<StStudentState, 'graduation'>): Journey {
   const g = s.graduation
   const plain: Journey = { kind: 'plain', ring: null, headline: null, line: null, coach: null }
@@ -91,25 +102,31 @@ export function journeyOf(s: Pick<StStudentState, 'graduation'>): Journey {
     const { toSend, checked } = leftOf(g)
     // Where an assignment counts once it has passed: everything is sent and some still wait for their check.
     // Nothing is left for the student to do, so it is never "2 assignments to graduate". The ring stays where it truly is.
-    if (g.blocked === 'checking' || toSend === 0) return { kind: 'waiting', ring, headline: null, line: W.waiting.sentAll(g.left), coach: null }
+    const checking = (line: string): Journey => ({ kind: 'waiting', ring, headline: null, line, coach: null })
+    if (g.blocked === 'checking') return checking(W.waiting.sentAll(g.left))
+    // Enough is with the coach, and one they may miss is still open: what is being checked is said, "All sent" is not.
+    if (toSend === 0) return checking(openToSend(g) ? W.waiting.beingChecked(g.left) : W.waiting.sentAll(g.left))
     // Some are sent and waiting, some still theirs to send: each is said, so a send is never read as having done nothing.
     return { kind: 'going', ring, headline: checked > 0 ? W.home.toSendChecked(toSend, checked) : W.home.toGo(g.left), line: null, coach: null }
   }
-  // The sentence is the whole message: it already starts "All sent" where that is the news.
+  // The sentence is the whole message: it already starts "All sent" where that is the news,
+  // and "You have sent enough" where an assignment they may miss is still open.
   const waiting = (line: string, coach: Journey['coach'] = null): Journey => ({ kind: 'waiting', ring: { ...ring, pct: 100 }, headline: null, line, coach })
+  const all = !openToSend(g)
+  const said = all ? W.waiting : W.waiting.enough
   switch (g.blocked) {
     case 'course':
       // Every class has run and the last one's attendance is still being counted: no class is left to wait for.
-      return waiting(g.counting ? W.waiting.counting : W.waiting.course)
+      return waiting(g.counting ? said.counting : said.course)
     case 'checking':
       return waiting(W.waiting.checking)
     case 'attendance':
-      return g.attendance ? waiting(W.waiting.attendance(g.attendance.came, g.attendance.of, g.attendance.need), 'attendance') : waiting(W.waiting.coach, 'confirm')
+      return g.attendance ? waiting(said.attendance(g.attendance.came, g.attendance.of, g.attendance.need), 'attendance') : waiting(said.coach, 'confirm')
     case 'coach':
-      return waiting(W.waiting.coach, 'confirm')
+      return waiting(said.coach, 'confirm')
     default:
       // Everything is met and the certificate is minutes away (it is given on the server's next pass).
-      return { ...waiting(W.waiting.soon), headline: W.home.allSent }
+      return { ...waiting(W.waiting.soon), headline: all ? W.home.allSent : W.home.enoughSent }
   }
 }
 

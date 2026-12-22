@@ -9,7 +9,7 @@ import {
   stIssueReadyRequest,
   stIssueReadyResult,
 } from '@ipc/contracts'
-import { printedName, validPrintedName } from '@ipc/domain'
+import { isPlaceholderName, printedName, validPrintedName } from '@ipc/domain'
 import type { AppEnv } from '../../context'
 import { requireAction } from '../../middleware/permissions'
 import { fail } from '../../middleware/errors'
@@ -43,6 +43,20 @@ export const PRINTED_NAME = 'Type the student’s own name, in letters only: no 
 export function typedName(raw: string): string | null {
   const name = tidyName(raw.normalize('NFC'))
   return validPrintedName(name) ? name : null
+}
+
+/** Said when a certificate is asked for a student the list gave no name, and none was typed. */
+export const NO_NAME = 'This student has no name yet. Type the name to print on the certificate.'
+
+/**
+ * A student's name on the list as a certificate prints it when no other is
+ * asked for; null when the list had none for them and wrote its stand-in
+ * ("Student 2210"). That is never printed: the public check page would say
+ * "This certificate is real · Student 2210".
+ */
+export function ownName(listName: string): string | null {
+  const name = printedName(tidyName(listName))
+  return name && !isPlaceholderName(name) ? name : null
 }
 
 /**
@@ -94,7 +108,11 @@ export const certificatesRoutes = new Hono<AppEnv>()
     )
   })
 
-  /** "Give their certificates": everyone who has finished and is waiting -- all of them, or only those marked paid. */
+  /**
+   * "Give their certificates": everyone who has finished and is waiting -- all
+   * of them, or only those marked paid. A student with no name yet is passed
+   * over (`giveCertificates`) and stays waiting.
+   */
   .post('/batches/:id/certificates/issue-ready', edit, async (c) => {
     const id = uuidParam(c)
     const body = stIssueReadyRequest.safeParse(await c.req.json().catch(() => ({})))
@@ -116,7 +134,9 @@ export const certificatesRoutes = new Hono<AppEnv>()
   /**
    * Give one student their certificate by hand, whatever the rule says. One
    * they already hold is answered as it is; one that was taken back is given
-   * back, with the name as asked.
+   * back, with the name as asked. With no name asked it prints the student's
+   * own from the list -- and when the list had none, nothing is given until
+   * one is typed.
    */
   .post('/members/:id/certificate', edit, async (c) => {
     const id = uuidParam(c)
@@ -130,31 +150,34 @@ export const certificatesRoutes = new Hono<AppEnv>()
         const [m] = await sql<{ name: string; archived_at: string | null }[]>`
           select name, archived_at from st_members where id = ${id} and company_id = ${auth.companyId}`
         if (!m) return 'missing' as const
-        const [cert] = await sql<{ id: string; revoked_at: string | null }[]>`
-          select id, revoked_at from st_certificates where member_id = ${id} and company_id = ${auth.companyId} for update`
-        if (cert && !cert.revoked_at) return { made: false, name: m.name }
+        const [cert] = await sql<{ id: string; name: string; revoked_at: string | null }[]>`
+          select id, name, revoked_at from st_certificates where member_id = ${id} and company_id = ${auth.companyId} for update`
+        if (cert && !cert.revoked_at) return { made: false as const }
         if (m.archived_at) return 'removed' as const
         if (cert) {
+          // Given back as it read, unless a name is asked -- or it still read the list's stand-in, which the student's own replaces.
+          const name = asked ?? (isPlaceholderName(cert.name) ? ownName(m.name) : cert.name)
+          if (name === null) return 'unnamed' as const
           await sql`
             update st_certificates
                set revoked_at = null, revoked_by = null, revoke_reason = null,
-                   name = ${asked === null ? sql`name` : asked}, name_before = ${asked === null ? sql`name_before` : null}
+                   name = ${name}, name_before = ${asked === null && name === cert.name ? sql`name_before` : null}
              where id = ${cert.id}`
-          return { made: false, name: m.name }
+          return { made: false as const }
         }
-        return { made: true, name: m.name }
+        const name = asked ?? ownName(m.name)
+        return name === null ? ('unnamed' as const) : { made: true as const, name }
       }),
     )
     if (!before) fail(400, 'We could not give the certificate.')
     if (before === 'missing') fail(404, 'We could not find that student.')
     if (before === 'removed') fail(409, 'Bring this student back first.')
+    if (before === 'unnamed') fail(422, NO_NAME)
     let fresh = false
     if (before.made) {
       // The student is this studio's (checked above as the signed-in person); making the certificate is the server's.
       const made = await attempt(c, 'success.certificate_make', () =>
-        withService(c.env, async (sql) => ({
-          cert: await issueCertificate(sql, id, asked ?? (printedName(tidyName(before.name)) || null), auth.userId),
-        })),
+        withService(c.env, async (sql) => ({ cert: await issueCertificate(sql, id, before.name, auth.userId) })),
       )
       if (!made) fail(400, 'We could not give the certificate.')
       if (!made.cert) fail(409, 'Bring this student back first.')
@@ -185,9 +208,18 @@ export const certificatesRoutes = new Hono<AppEnv>()
         const [cur] = await sql<{ id: string; name: string; revoked_at: string | null }[]>`
           select id, name, revoked_at from st_certificates where id = ${id} and company_id = ${auth.companyId} for update`
         if (!cur) return 'missing' as const
+        // Given back, it is printed again: one that still reads the list's stand-in takes the student's own
+        // name from their row, and waits for one when the row has none either.
+        let print = name
+        if (v.revoked === false && cur.revoked_at && print === null && isPlaceholderName(cur.name)) {
+          const [m] = await sql<{ name: string }[]>`
+            select m.name from st_members m join st_certificates c on c.member_id = m.id where c.id = ${id}`
+          print = m ? ownName(m.name) : null
+          if (print === null) return 'unnamed' as const
+        }
         // A name the admin sets is the name: what the student's own correction replaced is no longer of interest.
-        if (name !== null && name !== cur.name)
-          await sql`update st_certificates set name = ${name}, name_before = null where id = ${id}`
+        if (print !== null && print !== cur.name)
+          await sql`update st_certificates set name = ${print}, name_before = null where id = ${id}`
         // Taken back keeps its first day and reason when pressed twice; given back clears all three.
         if (v.revoked === true && !cur.revoked_at)
           await sql`update st_certificates set revoked_at = now(), revoked_by = ${auth.userId}, revoke_reason = ${reason} where id = ${id}`
@@ -198,6 +230,7 @@ export const certificatesRoutes = new Hono<AppEnv>()
     )
     if (!row) fail(400, 'We could not save that.')
     if (row === 'missing') fail(404, 'We could not find that certificate.')
+    if (row === 'unnamed') fail(422, NO_NAME)
     return c.json(stCertificateRow.parse(certificateRow(row)))
   })
 

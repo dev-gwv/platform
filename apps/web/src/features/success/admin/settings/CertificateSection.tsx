@@ -5,7 +5,7 @@ import { IconTile } from '@/shared/ui/icon-tile'
 import { CertificateDesigner } from '../CertificateDesigner'
 import { SectionFrame, useCarefulSave, useDraft } from './frame'
 import { useStudioName } from './kit'
-import type { Ask } from './logic'
+import { draftKey, type Ask } from './logic'
 
 const TOLD = 'success-certificate-told'
 const told = (): boolean => {
@@ -29,7 +29,8 @@ const EVERY = 'Changes show on every certificate of this batch, including ones a
 export function CertificateSection({ batch, overview, active }: { batch: StBatch; overview: StOverview | null; active: boolean }) {
   const careful = useCarefulSave(batch, true)
   const studio = useStudioName()
-  const { value: design, set, dirty, reset } = useDraft(batch.certificate)
+  // The uploaded logo and signature are boxes of the design like any other: they are kept with it.
+  const { value: design, set, dirty, reset, kept } = useDraft(batch.certificate, draftKey(batch.id, 'certificate'))
   const sample = useMemo(() => ({ program: batch.program_name, batch: batch.name, studio }), [batch.program_name, batch.name, studio])
   const first = !batch.certificate_saved
   const given = overview?.graduation.graduated ?? 0
@@ -52,7 +53,7 @@ export function CertificateSection({ batch, overview, active }: { batch: StBatch
 
   return (
     // Save is offered before anything is typed (the first look), but only a change is work that could be lost.
-    <SectionFrame title="Certificate" dirty={dirty || first} unsaved={dirty} busy={careful.busy} onSave={() => void save()} saveLabel={first && !dirty ? 'Save the certificate' : 'Save'}>
+    <SectionFrame title="Certificate" dirty={dirty || first} unsaved={dirty} kept={kept} busy={careful.busy} onSave={() => void save()} saveLabel={first && !dirty ? 'Save the certificate' : 'Save'}>
       {first && (
         <div className="flex items-center gap-3 rounded-xl border border-tone-amber/40 bg-tone-amber-soft px-4 py-3">
           <IconTile icon={Award} tone="amber" />

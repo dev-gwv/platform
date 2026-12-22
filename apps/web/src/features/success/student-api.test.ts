@@ -6,6 +6,7 @@ import {
   currentToken,
   joinCode,
   keepSignIn,
+  linkBatch,
   nextLook,
   plainPath,
   rememberJoinCode,
@@ -46,6 +47,37 @@ describe('a sign-in with a join code', () => {
     await expect(signInWithCode(() => (n++, Promise.reject(new ApiError(404, 'none'))), 'AB12CD34', forget, true)).rejects.toMatchObject({ status: 404 })
     expect(n).toBe(1)
     expect(forget).not.toHaveBeenCalled()
+  })
+})
+
+describe('a number typed under a join link', () => {
+  const b7 = { app_title: 'Success Tracker', program_name: 'Wedding Photography Mastery', batch_name: 'Batch 7', open: true }
+
+  it('goes out once the link’s batch is known, without asking twice', async () => {
+    const read = vi.fn()
+    await expect(linkBatch(b7, read)).resolves.toEqual({ batch: b7 })
+    expect(read).not.toHaveBeenCalled()
+  })
+
+  it('waits for the link’s batch when it has not been read yet', async () => {
+    const read = vi.fn(() => Promise.resolve({ data: b7, error: null }))
+    await expect(linkBatch(undefined, read)).resolves.toEqual({ batch: b7 })
+    expect(read).toHaveBeenCalledOnce()
+  })
+
+  it('is not sent under a link that is no batch’s any more', async () => {
+    // Archived, or replaced by New link. To the server such a code is no code: the number would be
+    // answered as at the plain address ("You are joining" another batch).
+    const gone = () => Promise.resolve({ data: undefined, error: new ApiError(404, 'This link is old. Ask your coach for the new one.') })
+    await expect(linkBatch(undefined, gone)).resolves.toEqual({ dead: true })
+  })
+
+  it('is not sent while the link could not be read, and says why', async () => {
+    const down = () => Promise.resolve({ data: undefined, error: new ApiError(503, 'We could not open this link just now. Try again in a moment.') })
+    await expect(linkBatch(undefined, down)).resolves.toEqual({ failed: 'We could not open this link just now. Try again in a moment.' })
+    const offline = () => Promise.resolve({ data: undefined, error: new ApiError(0, 'Could not reach the server. Check your internet and try again.') })
+    await expect(linkBatch(undefined, offline)).resolves.toEqual({ failed: 'Could not reach the server. Check your internet and try again.' })
+    await expect(linkBatch(undefined, () => Promise.resolve({ data: undefined, error: new Error('x') }))).resolves.toEqual({ failed: 'Something went wrong. Please try again.' })
   })
 })
 

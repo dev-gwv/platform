@@ -31,6 +31,15 @@ export function mobileState(digits: string): 'empty' | 'typing' | 'ready' | 'bad
   return /^[6-9]\d{9}$/.test(digits) ? 'ready' : 'bad'
 }
 
+/**
+ * Is the one line under the box due? For ten digits that are not an Indian
+ * mobile, and for eleven. Eleven is "91" and nine of the ten for someone
+ * typing the country code (the line is gone at their next key), and one key
+ * too many for a number that itself begins with 91: there Continue stays
+ * off, and without the line nothing on the screen said why.
+ */
+export const mobileHint = (digits: string): boolean => mobileState(digits) === 'bad' || digits.length > 10
+
 /** A batch as the sign-in names it. */
 export interface SignInBatch {
   batch_id: string
@@ -93,6 +102,35 @@ export function joinCodeOf(raw: string | null | undefined): string | null {
   const code = (raw ?? '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
   return code.length >= 4 && code.length <= 40 ? code : null
 }
+
+/**
+ * What the `?j=` of the address is. `none`: the plain address. `batch`: a
+ * batch's link (or one whose batch is still being read). `dead`: a link that
+ * is no batch's any more -- its batch was archived, **New link** replaced
+ * it, or what is left of it is not a code at all. A dead link is never the
+ * plain address by another name: to the server a code no batch has is no
+ * code, so a number typed under it would be offered whatever batch the plain
+ * address takes ("You are joining Batch 7"), on a link that was sent for
+ * another one. The screen says the link no longer works, and stops.
+ *
+ * `noBatch`: the server was asked whose link this is and answered "nobody's".
+ */
+export function openedLink(jParam: string | null | undefined, noBatch: boolean): 'none' | 'batch' | 'dead' {
+  if (!(jParam ?? '').trim()) return 'none'
+  return noBatch || joinCodeOf(jParam) === null ? 'dead' : 'batch'
+}
+
+/**
+ * "Already a student? Sign in", pressed on a link that no longer works, is a
+ * sign-in and nothing more. A number no batch knows is answered there with
+ * "What is your name?" to join whatever batch the plain address takes: that
+ * is not offered to someone who came for another batch and said they are a
+ * student already (a graduate of an archived batch is the usual one). They
+ * are told the number was not found. `known`: a student already, whose list
+ * had no name for them -- that question is theirs to answer.
+ */
+export const offersAnotherBatch = (answer: { status: string; known?: boolean }, fromOldLink: boolean): boolean =>
+  fromOldLink && answer.status === 'name' && answer.known !== true
 
 /** Where a link was heading before it met the sign-in page: only ever a page of the student app. */
 export function safeNext(raw: string | null | undefined): string | null {

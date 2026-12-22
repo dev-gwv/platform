@@ -15,6 +15,7 @@ import {
   pasteRoster,
   personKey,
   pickSession,
+  pickZoomSession,
   placeholderName,
   rosterFromPaste,
   rosterFromSheet,
@@ -207,6 +208,77 @@ describe('which session is this live’s', () => {
   })
 })
 
+describe('Zoom’s own sessions of one link (the link opened more than once that day)', () => {
+  const group = (n: number, from: string, to: string, prefix = 'Student') => Array.from({ length: n }, (_, i) => visit(`${prefix} ${i + 1}`, from, to))
+  const who = (picked: ReturnType<typeof pickZoomSession>) => (picked.ok ? [...new Set(picked.session.visits.map((v) => v.name))].sort() : null)
+  const span = (picked: ReturnType<typeof pickZoomSession>) =>
+    picked.ok ? [picked.session.first, picked.session.last].map((t) => new Date(t + 330 * 60_000).toISOString().slice(11, 16)).join('-') : null
+  const names = (n: number, prefix = 'Student') => Array.from({ length: n }, (_, i) => `${prefix} ${i + 1}`).sort()
+
+  it('a session that ended before the planned start is not the class, however close and whoever was in it', () => {
+    // A doubts session 10:00-10:40 that seven of the fourteen came to, then the class 11:00-12:30.
+    const doubts = group(7, '10:00', '10:40')
+    const theClass = group(14, '11:00', '12:30')
+    const picked = pickZoomSession([doubts, theClass], LIVE, 120)
+    expect(span(picked)).toBe('11:00-12:30')
+    expect(picked.ok && picked.session.visits).toHaveLength(14)
+    expect(picked.ok && picked.others).toBe(1)
+    // The same visits as one list (a Zoom file never holds two sessions) would be one session from 10:00.
+    expect(sessionsIn([...doubts, ...theClass])).toHaveLength(1)
+    // Even when nearly all of the class came to it: it was over before the class was due to begin.
+    expect(span(pickZoomSession([group(12, '10:00', '10:40'), theClass], LIVE, 120))).toBe('11:00-12:30')
+    // One that ran past the planned start with the same people is the class's first part.
+    expect(span(pickZoomSession([group(12, '10:40', '11:10'), group(14, '11:15', '12:30')], LIVE, 120))).toBe('10:40-12:30')
+    // Another batch's class on the same link, 9:00-10:30: its people are not this class's.
+    const other = pickZoomSession([group(25, '09:00', '10:30', 'Other'), group(30, '11:00', '12:30')], LIVE, 120)
+    expect(span(other)).toBe('11:00-12:30')
+    expect(who(other)).toEqual(names(30))
+  })
+
+  it('nor is another batch’s class that follows on the same link, even when its room opens before this class’s planned end', () => {
+    // This class 11:00-12:30, planned till 1 pm. The next batch's people are in from 12:55 for their 1 pm class.
+    const picked = pickZoomSession([group(25, '11:00', '12:30'), group(30, '12:55', '14:30', 'Other')], LIVE, 120)
+    expect(span(picked)).toBe('11:00-12:30')
+    expect(who(picked)).toEqual(names(25))
+    // Seen from the later class (1 pm), the earlier one ended before its start.
+    const later = pickZoomSession([group(25, '11:00', '12:30'), group(30, '12:55', '14:30', 'Other')], '2026-12-05T07:30:00.000Z', 120)
+    expect(who(later)).toEqual(names(30, 'Other'))
+  })
+
+  it('a class that began again inside its slot is one class, and so is a link opened again by someone who was in it', () => {
+    // The host's connection drops at 11:40; 30 of the 40 are back from 11:45.
+    const restarted = pickZoomSession([group(40, '11:00', '11:40'), group(30, '11:45', '13:00')], LIVE, 120)
+    expect(span(restarted)).toBe('11:00-13:00')
+    expect(who(restarted)).toEqual(names(40))
+    expect(restarted.ok && restarted.others).toBe(0)
+    // Whichever part Zoom lists first.
+    expect(span(pickZoomSession([group(30, '11:45', '13:00'), group(40, '11:00', '11:40')], LIVE, 120))).toBe('11:00-13:00')
+    // One student back in at 12:45, after the class ended at 12:30.
+    const again = pickZoomSession([group(41, '11:00', '12:30'), [visit('Student 7', '12:45', '12:48')]], LIVE, 120)
+    expect(again.ok && again.session.visits).toHaveLength(42)
+    expect(who(again)).toEqual(names(41))
+    // A stranger on the link after class is no part of it; nor is a session that begins after the planned end.
+    expect(who(pickZoomSession([group(41, '11:00', '12:30'), [visit('Someone', '12:45', '12:48')]], LIVE, 120))).toEqual(names(41))
+    expect(span(pickZoomSession([group(41, '11:00', '12:50'), group(41, '13:05', '13:30')], LIVE, 120))).toBe('11:00-12:50')
+  })
+
+  it('a class held at another time is the longest session, with what is the same class picked up again', () => {
+    // Set for 11 am, held 3:05 to 5:10 pm with a restart at 4:00; a test call in the morning.
+    const moved = pickZoomSession([group(2, '07:00', '07:10', 'Host'), group(6, '15:05', '16:00'), group(6, '16:04', '17:10')], LIVE, 120)
+    expect(span(moved)).toBe('15:05-17:10')
+    expect(moved.ok && moved.others).toBe(1)
+    // A doubts session before it that half the class came to is not its first part: most of the class was not there.
+    expect(span(pickZoomSession([group(7, '14:00', '14:40'), group(14, '15:00', '16:30')], LIVE, 120))).toBe('15:00-16:30')
+    // Nor is another batch's class that follows it.
+    expect(span(pickZoomSession([group(14, '15:00', '16:30'), group(20, '16:50', '18:20', 'Other')], LIVE, 120))).toBe('15:00-16:30')
+    // No session that day, a session with no times, and a mission with no time yet.
+    expect(pickZoomSession([group(3, '11:00', '13:00')], '2026-12-12T05:30:00.000Z', 120)).toEqual({ ok: false, first: new Date('2026-12-05T11:00:00+05:30').getTime() })
+    expect(pickZoomSession([[], [{ name: 'A', email: null, joined_at: 'x', left_at: 'y' }]], LIVE, 120)).toEqual({ ok: false, first: null })
+    const all = pickZoomSession([group(2, '07:00', '07:10'), group(2, '11:00', '13:00')], null, 120)
+    expect(all.ok && all.session.visits).toHaveLength(4)
+  })
+})
+
 describe('a device’s name is not a person’s', () => {
   it('knows a device, a model number and "Zoom user" from a name', () => {
     for (const device of ['iPhone', 'iPad', 'Galaxy S21', 'Redmi Note 9 Pro', 'vivo 1904', 'OPPO A54', 'realme narzo 50', 'OnePlus Nord', 'Samsung SM-A515F', 'Pixel 7', 'POCO X3 Pro', 'Zoom user', 'User', 'phone', 'CPH2239', 'android', ''])
@@ -301,6 +373,17 @@ describe('matching Zoom people to students', () => {
     expect(attendanceRows(two.slice(0, 1), { live_at: '2026-12-05T05:30:00Z', duration_min: 120 }, DEFAULT_SUCCESS_SETTINGS.stayed)[0]!.parts).toBeUndefined()
     expect(rowPersonKeys('Priya phone + Priya laptop', null)).toEqual(expect.arrayContaining(['name:priya phone', 'name:priya laptop']))
     expect(rowPersonKeys('Priya Shah + iPhone (2)', 'P@mail.test')).toEqual(expect.arrayContaining(['p@mail.test', 'name:priya shah', 'name:iphone#2']))
+  })
+
+  it('knows a stored row of one name by the key a fresh read gives that person, and by no other', () => {
+    // With an email it is the email alone: the name "iPhone" may be someone else's in the same class.
+    expect(rowPersonKeys('iPhone', 'Asha@Mail.test')).toEqual(['asha@mail.test'])
+    expect(rowPersonKeys('iPhone', 'Asha@Mail.test')).toEqual([personKey('iPhone', 'asha@mail.test')])
+    expect(rowPersonKeys('iPhone (2)', null)).toEqual(['name:iphone#2'])
+    expect(rowPersonKeys('Priya S (Priya Shah)', ' ')).toEqual(['name:priya shah'])
+    // A mark made by hand for someone Zoom never saw stands for no Zoom person at all.
+    expect(rowPersonKeys(null, null)).toEqual([])
+    expect(rowPersonKeys(' ', '')).toEqual([])
   })
 })
 
@@ -452,13 +535,41 @@ describe('a buyer pushed by TagMango / Pabbly', () => {
     expect(paid({ status: 'success', data: { ...buyer, payment_status: 'failed' } })).toBe(false)
     expect(paid({ status: 200, data: { ...buyer, payment_status: 'failed' } })).toBe(false)
     expect(paid({ status: 'ok', data: { ...buyer, payment_status: 'captured' } })).toBe(true)
-    // Every payment field sent must be a yes.
-    expect(paid({ ...buyer, payment_status: 'success', order_status: 'cancelled' })).toBe(false)
+    // Every one of the payment's own fields that is sent must be a yes.
     expect(paid({ ...buyer, payment_status: 'success', transaction_status: 'captured' })).toBe(true)
+    expect(paid({ ...buyer, payment_status: 'success', transaction_status: 'failed' })).toBe(false)
+    expect(paid({ ...buyer, payment_status: 'processing', order_status: 'completed' })).toBe(false)
     // A bare number above 1 is a code, never an amount paid: it says nothing either way.
     expect(paid({ status: 200, data: buyer })).toBe(true)
     expect(paid({ ...buyer, status: 0 })).toBe(false)
     expect(paid({ ...buyer, status: 1 })).toBe(true)
+  })
+
+  it('does not take an order’s stage for the payment’s result', () => {
+    const paid = (body: Record<string, unknown>) => {
+      const r = buyerFromPush({ name: 'A B', phone: '9876543210', ...body })
+      return r.ok ? r.student.paid : null
+    }
+    // Paid, and the order is somewhere on its way: paid.
+    expect(paid({ payment_status: 'paid', order_status: 'confirmed' })).toBe(true)
+    expect(paid({ payment_status: 'success', order_status: 'active' })).toBe(true)
+    expect(paid({ payment_status: 'captured', order_status: 'processing' })).toBe(true)
+    expect(paid({ transaction_status: 'success', order_status: 'placed' })).toBe(true)
+    expect(paid({ status: 'paid', order_status: 'new' })).toBe(true)
+    // The order's stage counts against the buyer only when it is a known no.
+    for (const no of ['cancelled', 'Canceled', 'refunded', 'partially_refunded', 'pending', 'failed', 'payment-failed', 'on hold', 'Awaiting payment', 'not paid', 'unpaid']) {
+      expect(paid({ payment_status: 'success', order_status: no }), no).toBe(false)
+    }
+    expect(paid({ status: 'success', data: { order_status: 'cancelled' } })).toBe(false)
+    // "Not shipped" is about the parcel.
+    expect(paid({ payment_status: 'paid', order_status: 'not shipped' })).toBe(true)
+    // With nothing else sent, the order's stage is all there is: only a yes is a yes.
+    expect(paid({ order_status: 'completed' })).toBe(true)
+    expect(paid({ order_status: 'paid' })).toBe(true)
+    expect(paid({ order_status: 'confirmed' })).toBe(false)
+    expect(paid({ order_status: 'failed' })).toBe(false)
+    // The payment's own "no" is never covered by an order that went through.
+    expect(paid({ payment_status: 'failed', order_status: 'completed' })).toBe(false)
   })
 
   it('says so when no field holds a mobile, and cleans a name', () => {

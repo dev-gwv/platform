@@ -1,6 +1,7 @@
-import type { StCertificateDesign, StCertificateDoc } from '@ipc/contracts'
+import type { StCertificateBrief, StCertificateDesign, StCertificateDoc, StCertificateRow } from '@ipc/contracts'
 import { certificateNumber, isPlaceholderName, printedName, tidyName, validPrintedName } from '@ipc/domain'
-import { CERT_LOOKS } from '../certificate/draw'
+import { CERT_LOOKS, certDate } from '../certificate/draw'
+import { indiaDay } from '../certificate/render'
 
 /**
  * The certificate designer's own sums, apart from the screen so they can be
@@ -81,6 +82,22 @@ export function typedCertificateName(typed: string): { name: string; ok: boolean
  * name for them ("Student 2210" is never offered as the name to print).
  */
 export const firstCertificateName = (memberName: string): string => (isPlaceholderName(memberName.trim()) ? '' : printedName(memberName))
+
+/**
+ * A certificate that was taken back, in the student's drawer: when, by whom,
+ * and the reason that was typed. Taking one back asks for a reason, and the
+ * next admin has to be able to read it before pressing Give back. `row` is
+ * the certificate in the batch's list, which carries both (an older server,
+ * or a list still loading, has neither: then only the day is said).
+ */
+export function takenBackWords(
+  cert: Pick<StCertificateBrief, 'number' | 'revoked_at'>,
+  row: Pick<StCertificateRow, 'revoke_reason' | 'revoked_by_name'> | null | undefined,
+): { line: string; why: string | null } {
+  const on = cert.revoked_at ? ` on ${certDate(indiaDay(cert.revoked_at))}` : ''
+  const by = row?.revoked_by_name?.trim() ? ` by ${row.revoked_by_name.trim()}` : ''
+  return { line: `${cert.number} was taken back${on}${by}. Its check page says it is no longer valid.`, why: row?.revoke_reason?.trim() || null }
+}
 
 // ── Making an uploaded picture small ────────────────────────────────────
 export interface PictureRule {

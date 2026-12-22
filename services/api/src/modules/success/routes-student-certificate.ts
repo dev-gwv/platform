@@ -1,5 +1,5 @@
 import { Hono } from 'hono'
-import { normalCertCode, printedName, validPrintedName } from '@ipc/domain'
+import { isPlaceholderName, normalCertCode, printedName, validPrintedName } from '@ipc/domain'
 import { stCertificateDoc, stCertificateNameRequest, stJoinInfo, stVerify } from '@ipc/contracts'
 import type { AppEnv } from '../../context'
 import { fail } from '../../middleware/errors'
@@ -43,10 +43,12 @@ export const studentCertificateRoutes = new Hono<AppEnv>()
 
   /**
    * The student corrects the spelling of their own name, once. What it read
-   * before is kept for the coach. A certificate printed with no name at all --
-   * a list row or a push that had none is stored as "Student 2210" -- is
-   * given its name here first: that is not a correction, so it uses nothing
-   * up and the placeholder is not kept.
+   * before is kept for the coach. A certificate that carries the list's
+   * stand-in for a missing name ("Student 2210") is given its name here
+   * first: that is not a correction, so it uses nothing up and the stand-in
+   * is not kept. Only that stand-in: any other name is one a person wrote --
+   * also one that could not be typed here ("Ravi Kumar 2", "Kiran (Pune)") --
+   * and replacing it is the one correction, with the old one kept.
    */
   .post('/success/certificate/name', async (c) => {
     const memberId = await studentMember(c)
@@ -61,11 +63,11 @@ export const studentCertificateRoutes = new Hono<AppEnv>()
           select id, name, name_fixes, revoked_at from st_certificates where member_id = ${memberId} for update`
         if (!cur) return 'none' as const
         if (cur.revoked_at) return 'taken_back' as const
-        if (!validPrintedName(cur.name)) {
+        if (isPlaceholderName(cur.name)) {
           await sql`update st_certificates set name = ${name} where id = ${cur.id}`
-          // The same placeholder on the student's own row goes too, so Home, the coach's list and Zoom's
-          // matching by name have the real one. A name the coach has since typed there is left alone.
-          await sql`update st_members set name = ${name} where id = ${memberId} and name = ${cur.name}`
+          // The stand-in on the student's own row goes too, so Home, the coach's list and Zoom's matching
+          // by name have the real one. A name the coach has typed there is never touched from the phone.
+          await sql`update st_members set name = ${name} where id = ${memberId} and st_placeholder_name(name)`
         } else if (cur.name !== name) {
           // The same spelling again uses nothing up.
           if (cur.name_fixes >= 1) return 'used' as const

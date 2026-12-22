@@ -6,6 +6,7 @@ import type { StLinkCheck, StStudentAssignment, StStudentState, StStudentSubmiss
 import { cn } from '@/shared/ui/cn'
 import { CHECK_WATCH_MS } from '../student-api'
 import { usePhotoUrl } from '../photo'
+import { checkSaid, whatToChange } from './check-note'
 import { CARD, CoachButton, EYEBROW, PRIMARY, QUIET } from './ui'
 import { isOver } from './when'
 import { W } from './words'
@@ -193,7 +194,8 @@ export function CheckBlock({ sub, now, className }: { sub: StStudentSubmission; 
   const again = sub.status === 'needs_redo'
   const passed = sub.status === 'passed'
   const aiRan = !!sub.ai_checked_at && sub.ai_checks.length > 0
-  const change = again ? (sub.review_note ?? sub.ai_summary) : null
+  const said = checkSaid(sub)
+  const change = again ? whatToChange(sub) : null
   return (
     <div className={cn('mt-3.5 border-t border-border pt-3.5', className)} aria-live="polite">
       <div className="flex items-center gap-2.5">
@@ -240,8 +242,8 @@ export function CheckBlock({ sub, now, className }: { sub: StStudentSubmission; 
           ))}
         </ul>
       )}
-      {/* Only what a check really said: with no check run, the server's own "your coach will check" would be said twice. */}
-      {!checking && !again && sub.ai_summary && (aiRan || passed) && <p className="mt-3 break-words text-[15px] leading-relaxed">{sub.ai_summary}</p>}
+      {/* Only what a check really said: never the server's line for a send no check looked at. */}
+      {!checking && !again && said && (aiRan || passed) && <p className="mt-3 break-words text-[15px] leading-relaxed">{said}</p>}
       {!again && sub.review_note && (
         <p className="mt-3 whitespace-pre-line break-words rounded-xl bg-muted px-3.5 py-2.5 text-[15px]">
           <span className="font-medium">{W.check.coachSaid(sub.reviewed_by_name)}:</span> {sub.review_note}

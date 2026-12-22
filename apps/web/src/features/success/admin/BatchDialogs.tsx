@@ -11,7 +11,7 @@ import { todayInIndia } from '@/shared/ui/days-left'
 import { useBatches, useCreateBatch, useCreateProgram } from '../api'
 import { istInstant, istWhen } from '../format'
 import { Field, need, sayError, useStudioName } from './settings/kit'
-import { appTitleFor, copySource, missionRange } from './settings/logic'
+import { appTitleFor, copySource, missionRange, startProgram } from './settings/logic'
 
 type Program = { id: string; name: string; app_title: string }
 const NEW = '__new__'
@@ -31,8 +31,9 @@ interface Form {
   copy: boolean
 }
 
-const blank = (programs: Program[], studio: string): Form => ({
-  program: programs[0]?.id ?? NEW,
+/** `programId`: the program of the batch that is open, when there is one. */
+const blank = (programs: Program[], studio: string, programId?: string | null): Form => ({
+  program: startProgram(programs, programId, NEW),
   programName: '',
   appTitle: appTitleFor(studio),
   name: '',
@@ -132,16 +133,29 @@ function useMakeBatch(onMade: (id: string) => void, copyId: string | null) {
 
 const ready = (f: Form) => !!f.name.trim() && !!f.startsOn && !!f.time && (f.program !== NEW || (!!f.programName.trim() && !!f.appTitle.trim()))
 
-export function NewBatchDialog({ open, onOpenChange, programs, onMade }: { open: boolean; onOpenChange: (o: boolean) => void; programs: Program[]; onMade: (id: string) => void }) {
+export function NewBatchDialog({
+  open,
+  onOpenChange,
+  programs,
+  programId,
+  onMade,
+}: {
+  open: boolean
+  onOpenChange: (o: boolean) => void
+  programs: Program[]
+  /** The program of the batch that is open: the new batch starts on it. */
+  programId: string
+  onMade: (id: string) => void
+}) {
   const studio = useStudioName()
   const batches = useBatches().data?.batches ?? []
-  const [f, setF] = useState(() => blank(programs, studio))
+  const [f, setF] = useState(() => blank(programs, studio, programId))
   // The batch whose settings, certificate and Zoom link the new one starts with.
   const source = copySource(batches, f.program)
   const { make, busy } = useMakeBatch(onMade, source?.id ?? null)
   useEffect(() => {
-    if (open) setF(blank(programs, studio))
-  }, [open, programs, studio])
+    if (open) setF(blank(programs, studio, programId))
+  }, [open, programs, studio, programId])
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent title="New batch" className="max-w-xl">

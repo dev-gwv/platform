@@ -3,7 +3,7 @@ import type { StBatch, StOverview } from '@ipc/contracts'
 import { Input } from '@/shared/ui/input'
 import { Segmented } from '@/shared/ui/segmented'
 import { Group, SectionFrame, useCarefulSave, useDraft } from './frame'
-import { clampNumber, deadlineWords, indiaWeekday, keepOptions, storedWords } from './logic'
+import { clampNumber, deadlineWords, draftKey, indiaWeekday, keepOptions, storedWords } from './logic'
 
 interface Form {
   days: string
@@ -15,7 +15,7 @@ export function FilesSection({ batch, overview, fresh }: { batch: StBatch; overv
   const careful = useCarefulSave(batch, fresh)
   const s = batch.settings
   const server = useMemo<Form>(() => ({ days: String(s.deadline_days), keep: s.keep_files_days }), [s.deadline_days, s.keep_files_days])
-  const { value: f, set, dirty, reset } = useDraft(server)
+  const { value: f, set, dirty, reset, kept } = useDraft(server, draftKey(batch.id, 'files'))
 
   const days = clampNumber(f.days, 0, 60, 4)
   const preset = ['3', '4', '5'].includes(f.days) ? (f.days as '3' | '4' | '5') : 'other'
@@ -27,6 +27,7 @@ export function FilesSection({ batch, overview, fresh }: { batch: StBatch; overv
     <SectionFrame
       title={fresh ? 'Assignments and files' : 'Assignments'}
       dirty={dirty}
+      kept={kept}
       busy={careful.busy}
       onSave={() => void careful.save({ settings: { ...s, deadline_days: days, keep_files_days: f.keep } }, { done: 'Saved.' }).then((saved) => saved && reset())}
     >

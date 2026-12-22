@@ -78,6 +78,12 @@ export interface GraduationInput {
   course_done?: boolean
   /** The studio has looked at and saved the certificate's design. Left out = true. */
   design_saved?: boolean
+  /**
+   * The student has a name of their own. False while their row still holds
+   * the stand-in a list wrote for a missing one ("Student 2210"): a
+   * certificate is never printed under that. Left out = true.
+   */
+  named?: boolean
 }
 
 export interface Graduation {
@@ -98,11 +104,11 @@ export interface Graduation {
   checking: number
   /**
    * The work is done but the certificate waits: the course is still running,
-   * a check is still running, attendance is short, the student is not on the
-   * paid list, the certificate has not been designed, or the coach gives them
-   * by hand.
+   * a check is still running, attendance is short, the student has no name
+   * yet, the student is not on the paid list, the certificate has not been
+   * designed, or the coach gives them by hand.
    */
-  blocked: 'course' | 'checking' | 'attendance' | 'unpaid' | 'design' | 'coach' | null
+  blocked: 'course' | 'checking' | 'attendance' | 'name' | 'unpaid' | 'design' | 'coach' | null
   /** 0-100: how far along the way to graduating. */
   pct: number
 }
@@ -131,13 +137,16 @@ export function graduationOf(rule: GraduationRule, input: GraduationInput): Grad
         ? 'checking'
         : !attendance_ok
           ? 'attendance'
-          : rule.paid_only && input.paid === false
-            ? 'unpaid'
-            : input.design_saved === false
-              ? 'design'
-              : !rule.auto_issue
-                ? 'coach'
-                : null
+          : // Who they are comes before the studio's own conditions: marking a nameless student paid must not promise a certificate.
+            input.named === false
+            ? 'name'
+            : rule.paid_only && input.paid === false
+              ? 'unpaid'
+              : input.design_saved === false
+                ? 'design'
+                : !rule.auto_issue
+                  ? 'coach'
+                  : null
   return {
     total,
     done,

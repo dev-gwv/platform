@@ -355,6 +355,19 @@ const certOf = async (member: string) =>
       [member],
     )
   )[0]
+/**
+ * A certificate as one printed before names were asked could read: under the
+ * list's stand-in. Nothing makes one now, so it is written as it would stand.
+ */
+async function printedBefore(member: string, name: string) {
+  await q(
+    `insert into st_certificates (company_id, batch_id, member_id, number, code, name, program_name, batch_name)
+     select m.company_id, m.batch_id, m.id, 'OLD-' || right(m.phone_norm, 4), st_code(10), $2, 'Wedding Photography Mastery', b.name
+       from st_members m join st_batches b on b.id = m.batch_id where m.id = $1`,
+    [member, name],
+  )
+}
+const nameOf = async (member: string) => (await q<{ name: string }>(`select name from st_members where id = $1`, [member]))[0]!.name
 const studioFiles = async () => (await q<{ n: number }>(`select count(*)::int as n from files where company_id = $1`, [STUDIO]))[0]!.n
 /** A student put straight into a batch, with every assignment of it already sent (waiting for the coach). */
 async function finished(batch: string, name: string, phone: string, paid: boolean, only?: number): Promise<string> {
@@ -973,10 +986,18 @@ describe('certificates', () => {
     const back = stCertificateRow.parse((await admin(`/certificates/${id}`, 'PATCH', { revoked: true, reason: 'Sent someone else’s photos' })).body)
     expect(back.revoked_at).not.toBeNull()
     expect((await certOf(PRIYA))!).toMatchObject({ revoke_reason: 'Sent someone else’s photos' })
+    // The next admin to open it reads why, and who took it back, before pressing Give back.
+    const why = { revoke_reason: 'Sent someone else’s photos', revoked_by_name: 'Asha Rao' }
+    expect(back).toMatchObject(why)
+    expect(stCertificateRow.array().parse((await admin(`/batches/${B7}/certificates`)).body).find((r) => r.id === id)).toMatchObject(why)
     expect((await call(`/public/success/verify/${code}`)).body).toEqual({ status: 'revoked', doc: null })
     const mine = await student(priya, '/certificate')
     expect(mine.status).toBe(410)
     expect(mine.body.error).toBe('Your coach has taken back your certificate.')
+    // The student is told that it was taken back, never why or by whom.
+    const told = JSON.stringify([mine.body, (await student(priya, '/me')).body])
+    expect(told).not.toContain('someone else')
+    expect(told).not.toContain('Asha Rao')
     expect((await student(priya, '/certificate/name', 'POST', { name: 'Priya Shah' })).status).toBe(410)
     expect(stCertificateDocs.parse((await admin(`/batches/${B7}/certificates/docs`)).body).docs.map((d) => d.certificate.number)).toEqual(['WPM-0001'])
     // No sweep and no later send gives back what an admin took.
@@ -988,7 +1009,7 @@ describe('certificates', () => {
     expect(me.graduation.name_fix_left).toBe(false)
 
     const given = stCertificateRow.parse((await admin(`/certificates/${id}`, 'PATCH', { revoked: false })).body)
-    expect(given.revoked_at).toBeNull()
+    expect(given).toMatchObject({ revoked_at: null, revoke_reason: null, revoked_by_name: null })
     expect((await certOf(PRIYA))!).toMatchObject({ revoked_at: null, revoke_reason: null })
     expect(stCertificateDocs.parse((await admin(`/batches/${B7}/certificates/docs`)).body).docs.map((d) => d.certificate.number)).toEqual(['WPM-0001', 'WPM-0002'])
   })
@@ -1192,13 +1213,45 @@ describe('the AI check, when a send was not stored or has been sent too often', 
   })
 })
 
-describe('a certificate printed with no name', () => {
-  it('takes the student’s own name without using up their one change, and gives it to their row too', async () => {
-    // A list row or a push with no name is stored as "Student 2210", and that is what the rule printed.
+describe('a student the list gave no name', () => {
+  const NO_NAME = 'This student has no name yet. Type the name to print on the certificate.'
+  const numbersUsed = async () => (await q<{ last: number }>(`select last from st_certificate_counters where company_id = $1`, [STUDIO]))[0]!.last
+
+  it('gets no certificate under "Student 2209": the rule holds it, and by hand a name has to be typed', async () => {
+    // A list row or a push with no name is stored as "Student 2209". Their phone was signed in before a name
+    // was asked on the way in, so they have sent everything without anyone asking who they are.
+    const id = await finished(B7, 'Student 2209', '9000002209', true)
+    const t = await signedInBefore(id)
+    const used = await numbersUsed()
+    await afterChange(env, B7)
+    await sweepGraduations(env)
+    expect(await certOf(id)).toBeUndefined()
+    // The phone hears what it hears for anything that is the studio's to do; nothing is theirs to send.
+    expect(stStudentState.parse((await student(t, '/me')).body).graduation).toMatchObject({ left: 0, blocked: 'coach', certificate: null })
+    // "Give their certificates" passes them over, and by hand the name to print is asked for.
+    expect((await admin(`/batches/${B7}/certificates/issue-ready`, 'POST', { include_unpaid: true })).body).toEqual({ given: 0 })
+    const none = await admin(`/members/${id}/certificate`, 'POST', {})
+    expect(none.status).toBe(422)
+    expect(none.body.error).toBe(NO_NAME)
+    expect((await admin(`/members/${id}/certificate`, 'POST', { name: 'Student 2209' })).status).toBe(422)
+    expect(await certOf(id)).toBeUndefined()
+    expect(await numbersUsed()).toBe(used)
+    // The coach types the name on the student's row: the rule gives the certificate by itself, under it.
+    await q(`update st_members set name = 'meera das' where id = $1`, [id])
+    expect(await afterChange(env, B7)).toBe(1)
+    expect((await certOf(id))!).toMatchObject({ name: 'Meera Das', issued_by: null, name_fixes: 0 })
+    // Or the name is typed as the certificate is given by hand.
+    const other = await finished(B7, 'Student', '9000002208', true)
+    expect(await afterChange(env, B7)).toBe(0)
+    const made = await admin(`/members/${other}/certificate`, 'POST', { name: 'Nikhil Rao' })
+    expect(made.status).toBe(201)
+    expect((await certOf(other))!).toMatchObject({ name: 'Nikhil Rao', issued_by: OWNER })
+  })
+
+  it('names a certificate that still reads the stand-in without using up their one change, and their row too', async () => {
     const id = await finished(B7, 'Student 2210', '9000002210', true)
-    expect(await afterChange(env, B7)).toBeGreaterThanOrEqual(1)
+    await printedBefore(id, 'Student 2210')
     expect((await certOf(id))!).toMatchObject({ name: 'Student 2210', name_fixes: 0 })
-    // Their phone was signed in before a name was asked on the way in, so nobody has asked them yet.
     const t = await signedInBefore(id)
     for (const bad of ['Student 2210', 'Student', 'Rahul 🔥', 'Rahul Bose (Topper), Gold']) expect((await student(t, '/certificate/name', 'POST', { name: bad })).status).toBe(422)
 
@@ -1219,6 +1272,43 @@ describe('a certificate printed with no name', () => {
     // ... which changes what is printed, not who they are on the coach's list.
     expect(await q(`select name from st_members where id = $1`, [id])).toEqual([{ name: 'Rahul Bose' }])
     expect((await student(t, '/certificate/name', 'POST', { name: 'Someone Else' })).status).toBe(409)
+  })
+
+  it('puts the name given at sign-in on a certificate that still read the stand-in, so the check page never says "Student 2216"', async () => {
+    const id = await finished(B7, 'Student 2216', '9000002216', true)
+    await printedBefore(id, 'Student 2216')
+    const code = (await certOf(id))!.code
+    expect((await signIn('9000002216')).body).toMatchObject({ status: 'name', known: true })
+    const named = await signIn('9000002216', { name: 'farah khan' })
+    expect(named.body.status).toBe('ok')
+    expect(await nameOf(id)).toBe('Farah Khan')
+    // Not a correction: nothing is used up, and nothing is kept as "what it read before".
+    expect((await certOf(id))!).toMatchObject({ name: 'Farah Khan', name_fixes: 0, name_before: null })
+    expect(stVerify.parse((await call(`/public/success/verify/${code}`)).body).doc!.certificate.name).toBe('Farah Khan')
+    const me = stStudentState.parse((await student(named.body.token!, '/me')).body)
+    expect(me.graduation.certificate?.name).toBe('Farah Khan')
+    expect(me.graduation.name_fix_left).toBe(true)
+  })
+
+  it('is not given back under the stand-in either: the certificate takes the name on their row, or waits for one', async () => {
+    const id = await finished(B7, 'Student 2217', '9000002217', true)
+    await printedBefore(id, 'Student 2217')
+    const cert = (await certOf(id))!
+    await admin(`/certificates/${cert.id}`, 'PATCH', { revoked: true, reason: 'Printed with no name' })
+    for (const back of [await admin(`/certificates/${cert.id}`, 'PATCH', { revoked: false }), await admin(`/members/${id}/certificate`, 'POST', {})]) {
+      expect(back.status).toBe(422)
+      expect(back.body.error).toBe(NO_NAME)
+    }
+    expect((await certOf(id))!).toMatchObject({ name: 'Student 2217' })
+    expect((await certOf(id))!.revoked_at).not.toBeNull()
+    // With the name on the student's row, Give back prints that.
+    await q(`update st_members set name = 'gita rao' where id = $1`, [id])
+    const given = stCertificateRow.parse((await admin(`/certificates/${cert.id}`, 'PATCH', { revoked: false })).body)
+    expect(given).toMatchObject({ name: 'Gita Rao', revoked_at: null, name_before: null })
+    // By the other button too: taken back again and still reading the stand-in, it comes back under the name on their row.
+    await admin(`/certificates/${cert.id}`, 'PATCH', { revoked: true, reason: 'Again' })
+    await q(`update st_certificates set name = 'Student 2217' where id = $1`, [cert.id])
+    expect(stCertificateRow.parse((await admin(`/members/${id}/certificate`, 'POST', {})).body)).toMatchObject({ name: 'Gita Rao', revoked_at: null })
   })
 
   it('is still theirs to name when the one change is gone, and leaves a name the coach has typed on their row', async () => {
@@ -1245,5 +1335,75 @@ describe('a certificate printed with no name', () => {
     // Typed in small letters: the list keeps it as a name.
     expect(me.me.name).toBe('Kavya Iyer')
     expect(me.graduation.certificate?.name).toBe('Kavya Iyer')
+  })
+})
+
+describe('a certificate printed with a name the coach wrote', () => {
+  it('is changed by the student once like any other, with the old one kept, and never changes the coach’s list', async () => {
+    // Names a coach types to tell students apart. Neither could be typed on the phone; both are names all the same.
+    for (const [written, phone] of [
+      ['Ravi Kumar 2', '9000002301'],
+      ['Vb Kiran (Pune)', '9000002302'],
+    ] as const) {
+      const id = await finished(B7, written, phone, true)
+      await afterChange(env, B7)
+      expect((await certOf(id))!, written).toMatchObject({ name: written, name_fixes: 0, name_before: null })
+      // Not the list's stand-in, so nobody asked them for a name at sign-in.
+      const t = await tokenOf(phone)
+      const left = async () => stStudentState.parse((await student(t, '/me')).body).graduation.name_fix_left
+      expect(await left(), written).toBe(true)
+
+      const first = await student(t, '/certificate/name', 'POST', { name: 'Somebody Else' })
+      expect(first.status, written).toBe(200)
+      // The one correction: counted, with what it read kept for the coach.
+      expect((await certOf(id))!, written).toMatchObject({ name: 'Somebody Else', name_before: written, name_fixes: 1 })
+      // The coach's own row is not the student's to rewrite.
+      expect(await nameOf(id), written).toBe(written)
+      const row = stCertificateRow.array().parse((await admin(`/batches/${B7}/certificates`)).body).find((r) => r.member_id === id)!
+      expect(row, written).toMatchObject({ name: 'Somebody Else', member_name: written, name_before: written })
+      expect(await left(), written).toBe(false)
+      const second = await student(t, '/certificate/name', 'POST', { name: 'Another Person' })
+      expect(second.status, written).toBe(409)
+      expect((await certOf(id))!.name, written).toBe('Somebody Else')
+      expect(await nameOf(id), written).toBe(written)
+    }
+  })
+})
+
+describe('what a coach’s decision leaves on a send', () => {
+  it('takes away "Your coach will check this one." once the coach has, and keeps what the AI itself wrote', async () => {
+    const [m] = await q<{ id: string }>(
+      `insert into st_members (company_id, batch_id, name, phone_norm, source, paid, created_at)
+       values ($1, $2, 'Aarav Mehta', '9000002401', 'sheet', true, now() - interval '30 days') returning id`,
+      [STUDIO, B7],
+    )
+    const id = m!.id
+    const t = await tokenOf('9000002401')
+    const [a1, a2] = [await assignmentOf(B7, 1), await assignmentOf(B7, 2)]
+    const shown = async (a: string) => stStudentState.parse((await student(t, '/me')).body).assignments.find((x) => x.id === a)!.submission!
+
+    // No AI to ask: the send waits for the coach, and the student is told so.
+    expect((await send(t, a1, { note: 'Mission 1' })).body).toEqual({ ok: true, status: 'needs_review' })
+    expect((await shown(a1)).ai_summary).toBe(COACH_WILL_CHECK)
+    // The second the AI looked at and could not decide: the sentence is its own, about the work.
+    aiCheckDeps.client = fakeAi({ verdict: 'unsure', score: 5, criteria: [], summary: 'I could not tell if these were shot indoors.' })
+    expect((await send(t, a2, { note: 'Mission 2' })).body.status).toBe('ai_checking')
+    await until(async () => (await sub(id, a2))!.status === 'needs_review')
+    expect((await sub(id, a2))!.ai_summary).toBe('I could not tell if these were shot indoors.')
+
+    // The coach passes the first with a score. "Will check" is no longer true, and is not said beside "Passed".
+    expect((await admin(`/submissions/${(await sub(id, a1))!.id}/review`, 'POST', { decision: 'pass', score: 8 })).status).toBe(200)
+    expect((await sub(id, a1))!).toMatchObject({ status: 'passed', ai_score: 8, ai_summary: null, reviewed_by: OWNER })
+    expect(await shown(a1)).toMatchObject({ status: 'passed', ai_summary: null, reviewed_by_name: 'Asha' })
+    // The second is sent back with a note: the AI's own sentence stays with it.
+    expect((await admin(`/submissions/${(await sub(id, a2))!.id}/review`, 'POST', { decision: 'redo', note: 'Photo 3 is dark' })).status).toBe(200)
+    expect((await sub(id, a2))!).toMatchObject({ status: 'needs_redo', ai_summary: 'I could not tell if these were shot indoors.' })
+    expect(await shown(a2)).toMatchObject({ status: 'needs_redo', ai_summary: 'I could not tell if these were shot indoors.', review_note: 'Photo 3 is dark' })
+    // Sent again with no AI to ask, the stand-in is back while it waits -- and goes again with the decision.
+    aiCheckDeps.client = null
+    expect((await send(t, a2, { note: 'Mission 2, brighter' })).body.status).toBe('needs_review')
+    expect((await shown(a2)).ai_summary).toBe(COACH_WILL_CHECK)
+    expect((await admin(`/submissions/${(await sub(id, a2))!.id}/review`, 'POST', { decision: 'redo', note: 'Still dark' })).status).toBe(200)
+    expect((await shown(a2)).ai_summary).toBeNull()
   })
 })

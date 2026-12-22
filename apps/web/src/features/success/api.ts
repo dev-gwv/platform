@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import {
   stAttendanceView,
   stBatchList,
@@ -37,41 +37,76 @@ export const adminKeys = {
   attendance: (id: string) => ['success-admin', 'attendance', id] as const,
 }
 
-export const useBatches = () =>
-  useQuery({
+/**
+ * A kept answer, read as a fresh one is. What the app has read stays on the
+ * device across releases and is put back as it was kept
+ * (`shared/api/persist-cache.ts`), so a copy from before a release has none
+ * of the fields that release added: a screen that reads
+ * `overview.graduation.rule` broke on one before its own request landed.
+ * Every query of the tracker hands what the cache holds through its contract
+ * once more (`select`), so a missing field gets the default an older server's
+ * answer gets. A copy the contract cannot read at all counts as a request
+ * that failed: the screen says so and asks again; it never breaks.
+ */
+export const asRead =
+  <T extends z.ZodTypeAny>(schema: T) =>
+  (kept: unknown): z.infer<T> =>
+    schema.parse(kept)
+
+const missionList = stMission.array()
+const memberList = stMember.array()
+// One function a list, made once: React Query reads a kept answer again only when the answer changes.
+const read = {
+  batches: asRead(stBatchList),
+  overview: asRead(stOverview),
+  missions: asRead(missionList),
+  members: asRead(memberList),
+  attendance: asRead(stAttendanceView),
+}
+
+export const batchesQuery = () =>
+  queryOptions({
     queryKey: adminKeys.batches,
     queryFn: () => callApi('/success/batches', { responseSchema: stBatchList }),
+    select: read.batches,
   })
+export const useBatches = () => useQuery(batchesQuery())
 
-export const useOverview = (id: string | null) =>
-  useQuery({
+export const overviewQuery = (id: string | null) =>
+  queryOptions({
     queryKey: adminKeys.overview(id ?? ''),
     enabled: !!id,
     queryFn: () => callApi(`/success/batches/${id}/overview`, { responseSchema: stOverview }),
+    select: read.overview,
   })
+export const useOverview = (id: string | null) => useQuery(overviewQuery(id))
 
-export const useMissions = (id: string | null) =>
-  useQuery({
+export const missionsQuery = (id: string | null) =>
+  queryOptions({
     queryKey: adminKeys.missions(id ?? ''),
     enabled: !!id,
-    queryFn: () =>
-      callApi(`/success/batches/${id}/missions`, { responseSchema: stMission.array() }),
+    queryFn: () => callApi(`/success/batches/${id}/missions`, { responseSchema: missionList }),
+    select: read.missions,
   })
+export const useMissions = (id: string | null) => useQuery(missionsQuery(id))
 
-export const useMembers = (id: string | null) =>
-  useQuery({
+export const membersQuery = (id: string | null) =>
+  queryOptions({
     queryKey: adminKeys.members(id ?? ''),
     enabled: !!id,
-    queryFn: () => callApi(`/success/batches/${id}/members`, { responseSchema: stMember.array() }),
+    queryFn: () => callApi(`/success/batches/${id}/members`, { responseSchema: memberList }),
+    select: read.members,
   })
+export const useMembers = (id: string | null) => useQuery(membersQuery(id))
 
-export const useAttendance = (missionId: string | null) =>
-  useQuery({
+export const attendanceQuery = (missionId: string | null) =>
+  queryOptions({
     queryKey: adminKeys.attendance(missionId ?? ''),
     enabled: !!missionId,
-    queryFn: () =>
-      callApi(`/success/missions/${missionId}/attendance`, { responseSchema: stAttendanceView }),
+    queryFn: () => callApi(`/success/missions/${missionId}/attendance`, { responseSchema: stAttendanceView }),
+    select: read.attendance,
   })
+export const useAttendance = (missionId: string | null) => useQuery(attendanceQuery(missionId))
 
 /**
  * Act on a write's answer even when the screen that asked has gone by then.
@@ -170,6 +205,17 @@ export const useImportMembers = () =>
   )
 type AttendanceView = z.infer<typeof stAttendanceView>
 
+/**
+ * The class as the cache holds it, for a change shown before the server
+ * answers. Read through the contract like every list here: a copy kept by an
+ * older build has rows without `parts`, and a change worked out on those
+ * would fail before anything was sent. Undefined when there is none to read.
+ */
+function classNow(qc: QueryClient, key: readonly unknown[]): AttendanceView | undefined {
+  const kept = stAttendanceView.safeParse(qc.getQueryData(key))
+  return kept.success ? kept.data : undefined
+}
+
 export interface LinkVars {
   id: string
   member_id: string | null
@@ -216,7 +262,7 @@ export function linkAttendanceOptions(qc: QueryClient, missionId: string | null 
     onMutate: async (v: LinkVars) => {
       if (!missionId) return { before: undefined }
       await qc.cancelQueries({ queryKey: key })
-      const before = qc.getQueryData<AttendanceView>(key)
+      const before = classNow(qc, key)
       if (before && v.part !== undefined) {
         const to = v.member_id ? { id: v.member_id, name: v.member_name ?? '' } : null
         qc.setQueryData<AttendanceView>(key, { ...before, ...withoutPart(before, v.id, v.part, to) })
@@ -283,7 +329,7 @@ export function markAttendanceOptions(qc: QueryClient, missionId: string | null,
       }),
     onMutate: async (v: MarkVars) => {
       await qc.cancelQueries({ queryKey: key })
-      const before = qc.getQueryData<AttendanceView>(key)
+      const before = classNow(qc, key)
       if (before) {
         const length = before.session_minutes ?? before.mission.duration_min
         qc.setQueryData<AttendanceView>(key, { ...before, ...withMark(before, v.member_id, v.name, v.mark, length) })
@@ -358,23 +404,44 @@ export const useSheetPreview = () =>
         responseSchema: stSheetPreview,
       }),
   })
-export function useAttendanceCsv() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (v: {
-      missionId: string
-      csv: string
-      offset_min: number
-      links?: Record<string, string | null>
-      save: boolean
-    }) =>
-      callApi(`/success/missions/${v.missionId}/attendance/csv`, {
+export interface CsvVars {
+  missionId: string
+  csv: string
+  offset_min: number
+  links?: Record<string, string | null>
+  save: boolean
+}
+/** What a Zoom file answers; after a save, with the class as it is now stored (null when that could not be read). */
+export type CsvAnswer = z.infer<typeof stCsvPreview> & { stored: AttendanceView | null }
+
+/**
+ * How a Zoom file is read, and saved. The answer holds the rows of the file.
+ * The class holds more: a student marked by hand whom Zoom never saw is in no
+ * row of the file, and their mark stays. So after a save the class is read
+ * as it is stored, for the sentence that says what was saved, and the dialog
+ * shows it at once.
+ */
+export function attendanceCsvOptions(qc: QueryClient) {
+  return {
+    mutationFn: async (v: CsvVars): Promise<CsvAnswer> => {
+      const read = await callApi(`/success/missions/${v.missionId}/attendance/csv`, {
         method: 'POST',
         body: { csv: v.csv, offset_min: v.offset_min, links: v.links ?? {}, save: v.save },
         responseSchema: stCsvPreview,
-      }),
-    onSuccess: (r) => {
+      })
+      if (!read.saved) return { ...read, stored: null }
+      // The file is saved whatever this read does: when it fails, the sentence falls back to the file's own rows.
+      const stored = await callApi(`/success/missions/${v.missionId}/attendance`, { responseSchema: stAttendanceView }).catch(() => null)
+      if (stored) qc.setQueryData(adminKeys.attendance(v.missionId), stored)
+      return { ...read, stored }
+    },
+    onSuccess: (r: CsvAnswer) => {
       if (r.saved) void qc.invalidateQueries({ queryKey: adminKeys.all })
     },
-  })
+  }
+}
+
+export function useAttendanceCsv() {
+  const qc = useQueryClient()
+  return useMutation(attendanceCsvOptions(qc))
 }

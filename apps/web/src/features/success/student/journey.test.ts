@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { certificateName, countingMission, figuresOf, isRealName, journeyOf, leftOf, meCertificateLine, monthlyGroups, ownName, sendQueue, sentLine, serverIsOld, tileOf } from './journey'
+import { certificateName, countingMission, figuresOf, isRealName, journeyOf, leftOf, meCertificateLine, monthlyGroups, ownName, printedAs, sendQueue, sentLine, serverIsOld, tileOf } from './journey'
 import { certificate, graduation, ist, istMs, mission, state, sub, toDo, work } from './test-state'
 
 const NOW = istMs('2026-12-22', '18:00')
@@ -82,7 +82,47 @@ describe('the journey card', () => {
     // Three of four are asked and three wait for their check: the fourth may be missed, so nothing more is theirs to send.
     const spare = state({ graduation: graduation({ total: 4, needed: 3, done: 0, left: 3, pct: 0, missing: [toDo(4)] }) })
     expect(leftOf(spare.graduation)).toEqual({ toSend: 0, checked: 3 })
-    expect(journeyOf(spare)).toMatchObject({ kind: 'waiting', headline: null, line: 'All sent. 3 assignments are being checked.' })
+    // But the fourth is open and unsent, and Home's next step says "Send Mission 4's assignment": never "All sent" above it.
+    expect(journeyOf(spare)).toMatchObject({ kind: 'waiting', headline: null, line: '3 assignments are being checked.' })
+    expect(meCertificateLine(spare)).toBe('3 assignments are being checked.')
+    expect(sentLine(spare, 'x')).toBe('3 assignments are being checked.')
+    // One that has not opened yet is nothing they could have sent: all that can be sent is.
+    const later = state({ graduation: graduation({ total: 4, needed: 3, done: 0, left: 3, pct: 0, missing: [{ ...toDo(4), open: false }] }) })
+    expect(journeyOf(later).line).toBe('All sent. 3 assignments are being checked.')
+  })
+
+  it('where an assignment may be missed: never "All sent" while one is still open and unsent', () => {
+    // Three assignments, one may be missed. Two are sent (they count the moment they are sent); the third is open.
+    const enough = (over: Parameters<typeof graduation>[0] = {}) =>
+      state({ graduation: graduation({ total: 3, needed: 2, done: 2, left: 0, pct: 100, missing: [toDo(3)], ...over }) })
+    expect(journeyOf(enough({ blocked: 'course' }))).toMatchObject({
+      kind: 'waiting',
+      ring: { pct: 100 },
+      headline: null,
+      line: 'You have sent enough. Your certificate comes after the last live class.',
+    })
+    expect(journeyOf(enough({ blocked: 'course', counting: true })).line).toBe("You have sent enough. Your certificate comes once the last class's attendance is counted.")
+    expect(journeyOf(enough({ blocked: 'coach' }))).toMatchObject({ line: 'You have sent enough. Your coach is confirming your certificate.', coach: 'confirm' })
+    expect(journeyOf(enough({ blocked: 'attendance', attendance: { came: 3, of: 5, need: 4 } }))).toMatchObject({
+      line: 'You have sent enough. You joined 3 of 5 live classes. The certificate needs 4.',
+      coach: 'attendance',
+    })
+    // The certificate is minutes away.
+    expect(journeyOf(enough())).toMatchObject({ kind: 'waiting', headline: 'Enough sent', line: 'Your certificate is being made. Look again in a little while.' })
+    // A check still running on the last one sent says nothing about "all".
+    expect(journeyOf(enough({ blocked: 'checking' })).line).toBe('Checking your last assignment. Your certificate comes right after.')
+    // The same words on Me and under "Sent".
+    expect(meCertificateLine(enough({ blocked: 'course' }))).toBe('You have sent enough. Your certificate comes after the last live class.')
+    expect(sentLine(enough({ blocked: 'course' }), 'x')).toBe('2 of 2. You have sent enough. Your certificate comes after the last live class.')
+    // No sentence of this state says "all" or "everything".
+    for (const blocked of ['course', 'coach', 'attendance', null] as const) {
+      const j = journeyOf(enough({ blocked, attendance: { came: 3, of: 5, need: 4 } }))
+      expect(`${j.headline ?? ''} ${j.line ?? ''}`).not.toMatch(/all sent|everything/i)
+    }
+    // The spare one not open yet, or sent after all: everything that can be sent is, and the words say so.
+    expect(journeyOf(enough({ blocked: 'course', missing: [{ ...toDo(3), open: false }] })).line).toBe('All sent so far. Your certificate comes after the last live class.')
+    expect(journeyOf(enough({ blocked: 'course', done: 3, missing: [] })).line).toBe('All sent so far. Your certificate comes after the last live class.')
+    expect(journeyOf(enough({ done: 3, missing: [] })).headline).toBe('All sent')
   })
 
   it('says the Certificate row on Me in one short line', () => {
@@ -123,8 +163,14 @@ describe('the journey card', () => {
     expect(ownName({ name: 'Student' })).toBeNull()
     expect(certificateName(state({ graduation: graduation({ certificate: certificate() }) }))).toBe('Priya Nair')
     expect(certificateName(state({ graduation: graduation({ certificate: certificate({ name: 'Student 2210' }) }) }))).toBe('')
-    // Nor is anything drawn that the certificate's own page will ask them to replace first.
-    for (const name of ['Student', 'Priya Nair 2']) expect(certificateName(state({ graduation: graduation({ certificate: certificate({ name }) }) }))).toBe('')
+    expect(certificateName(state({ graduation: graduation({ certificate: certificate({ name: 'Student' }) }) }))).toBe('')
+    // A name a coach wrote is the name on the certificate, also one that could not be typed today: it is drawn as printed.
+    for (const name of ['Priya Nair 2', 'Vb Kiran (Pune)']) {
+      expect(certificateName(state({ graduation: graduation({ certificate: certificate({ name }) }) }))).toBe(name)
+      expect(printedAs(name)).toBe(name)
+    }
+    // "No name yet" is the stand-in alone, in any case, and a name of nothing.
+    for (const name of ['Student 2210', 'student 0005', 'STUDENT', '', '  ']) expect(printedAs(name)).toBeNull()
     // No certificate yet: their own name, when it is one.
     expect(certificateName(state())).toBe('Priya Nair')
     expect(certificateName(state({ me: { ...state().me, name: 'Student 2210', first_name: 'Student' } }))).toBe('')

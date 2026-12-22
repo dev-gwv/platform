@@ -184,7 +184,26 @@ export async function signInWithCode<R>(send: (join: string | null) => Promise<R
   }
 }
 
-/** Whose batch a join link opens, for the first screen. 404: the link is old. */
+/**
+ * The batch of a join link, before a number is sent under it: as already
+ * read, or read now. A number goes out only for a link that is a batch's. To
+ * the server a code no batch has is no code at all, so a number sent with
+ * one would be answered as at the plain address, with whatever batch that
+ * takes -- on a link that was sent for another. `dead`: nobody's link (the
+ * screen says so). `failed`: it could not be read just now, in words to show.
+ */
+export async function linkBatch<B>(
+  known: B | undefined,
+  read: () => Promise<{ data: B | undefined; error: unknown }>,
+): Promise<{ batch: B } | { dead: true } | { failed: string }> {
+  if (known) return { batch: known }
+  const r = await read()
+  if (r.data) return { batch: r.data }
+  if (r.error instanceof ApiError && r.error.status === 404) return { dead: true }
+  return { failed: r.error instanceof ApiError ? r.error.message : W.common.wrong }
+}
+
+/** Whose batch a join link opens, for the first screen. 404: the link is no batch's any more. */
 export const studentJoinInfo = (code: string) => studentCall(`/join/${encodeURIComponent(code)}`, stJoinInfo, { anonymous: true })
 
 export function useJoinInfo(code: string | null) {

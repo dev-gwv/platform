@@ -223,8 +223,10 @@ export function roomSpan(visits: ReadonlyArray<Interval>, share = 0.2): { start:
  * mission says (set for 11 am, held at 4 pm) is measured on its own real
  * time and marked `moved`, so nobody scores zero for a wrong clock. So is a
  * class held early that still ran into its slot (set for 8 pm, held 7 to 9):
- * half the room was there, and gone again, half an hour or more ahead of the
- * plan. A room opened early with a few people waiting is not that.
+ * most of the room (four in five of its fullest) was there half an hour or
+ * more ahead of the plan, and half of it had gone half an hour or more
+ * before the planned end. A room opened early with people waiting is not
+ * that, even when half the class waits and the class then ends early.
  */
 export function sessionWindow(
   liveAt: string | null,
@@ -239,8 +241,12 @@ export function sessionWindow(
   const overlap = Math.min(real.end, planned + 120 * MIN) - Math.max(real.start, start)
   // Held early: without this the part before the planned start counted for
   // nothing, and someone in the room from 7:00 to 7:58 read "did not come".
+  // Most of the room must have been in that early. With half of it, six of
+  // twelve waiting from 7:30 for an 8 pm class that ended at 9:25 moved the
+  // whole class to 7:20, and the six who came on time read "left early".
+  const most = roomSpan(everyone, 0.8)
   const bulk = roomSpan(everyone, 0.5)
-  const early = !!bulk && start - bulk.start >= 30 * MIN && planned - bulk.end >= 30 * MIN
+  const early = !!most && !!bulk && start - most.start >= 30 * MIN && planned - bulk.end >= 30 * MIN
   if ((overlap < 15 * MIN || early) && real.end - real.start >= 15 * MIN) {
     return { start: real.start, end: Math.min(real.end, real.start + (durationMin + 120) * MIN), moved: true }
   }

@@ -141,6 +141,42 @@ describe('a Zoom read or file, made ready', () => {
     expect(no.rows.find((r) => r.zoom_name === 'Priya S (Priya Shah)')).toMatchObject({ member_id: null, matched_by: 'manual' })
   })
 
+  it('keeps a "no", a link and "not a student" for that one person: never for someone else under the same Zoom name', () => {
+    const stored = (id: string, member_id: string | null, zoom_email: string | null, matched_by: 'manual' | 'ignored') => ({
+      id, mission_id: 'm9', member_id, zoom_name: 'iPhone', zoom_email, joined_at: at(0), left_at: at(120), minutes: 120, stayed_to_end: true, matched_by, by_hand: false,
+    })
+    // Two people came as "iPhone". One was signed in to Zoom with Priya's email, matched her by it, and an admin said
+    // "Not this student". The other, with no email, was linked to Sneha by hand.
+    const visits = [visit('iPhone', 0, 120, 'priya@mail.test'), visit('iPhone', 5, 100)]
+    const d = batch()
+    d.attendance.push(stored('i1', 'sneha', null, 'manual'), stored('i2', null, 'priya@mail.test', 'manual'))
+    expect([...carriedLinks(d, 'm9')].sort()).toEqual([
+      ['name:iphone', 'sneha'],
+      ['priya@mail.test', 'ask'],
+    ])
+    const again = prepareAttendance(d, d.missions[8]!, visits)
+    // Sneha keeps her phone; the "no" is still only about the one with the email.
+    expect(again.rows.find((r) => r.member_id === 'sneha')).toMatchObject({ zoom_name: 'iPhone', zoom_email: null, matched_by: 'manual', minutes: 95 })
+    expect(again.rows.find((r) => r.zoom_email === 'priya@mail.test')).toMatchObject({ member_id: null, matched_by: 'manual' })
+    expect(again.rows).toHaveLength(2)
+    // The same for a link and for "not a student" made on the one with an email, whichever row was changed last.
+    for (const [member, how, to] of [['rohan', 'manual', 'rohan'], [null, 'ignored', 'ignore']] as const) {
+      const e = batch()
+      e.attendance.push(stored('i1', 'sneha', null, 'manual'), stored('i2', member, 'guest@mail.test', how))
+      expect([...carriedLinks(e, 'm9')].sort()).toEqual([
+        ['guest@mail.test', to],
+        ['name:iphone', 'sneha'],
+      ])
+      const read = prepareAttendance(e, e.missions[8]!, [visit('iPhone', 0, 120, 'guest@mail.test'), visit('iPhone', 5, 100)])
+      expect(read.rows.find((r) => r.member_id === 'sneha')).toMatchObject({ zoom_name: 'iPhone', minutes: 95 })
+      expect(read.rows.find((r) => r.zoom_email === 'guest@mail.test')).toMatchObject({ member_id: member, matched_by: how })
+    }
+    // A mark made by hand for someone Zoom never saw is nobody's Zoom name.
+    const h = batch()
+    h.attendance.push({ id: 'h1', mission_id: 'm9', member_id: 'priya', zoom_name: null, zoom_email: null, joined_at: null, left_at: null, minutes: 120, stayed_to_end: true, matched_by: 'manual', by_hand: true })
+    expect(carriedLinks(h, 'm9').size).toBe(0)
+  })
+
   it('shows a student marked by hand with their mark in the preview', () => {
     const d = batch()
     d.attendance.push({ id: 'h1', mission_id: 'm9', member_id: 'priya', zoom_name: null, zoom_email: null, joined_at: null, left_at: null, minutes: 120, stayed_to_end: true, matched_by: 'manual', by_hand: true })

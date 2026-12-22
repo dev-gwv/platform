@@ -6,7 +6,7 @@ import { SIGN_IN_START, type SignInScreen } from './sign-in'
 const batch = { batch_id: '11111111-1111-4111-8111-111111111111', batch_name: 'Batch 7', program_name: 'Wedding Photography Mastery' }
 const noop = () => undefined
 const step = (form: SignInScreen, busy: string | null = null) =>
-  SignInSteps({ form, busy, batch: { program_name: batch.program_name, batch_name: batch.batch_name }, oldLink: false, onNumber: noop, onName: noop, onGo: noop, onAnother: noop })
+  SignInSteps({ form, busy, batch: { program_name: batch.program_name, batch_name: batch.batch_name }, oldLink: false, onNumber: noop, onName: noop, onGo: noop, onAnother: noop, onPlain: noop })
 
 const number = { ...SIGN_IN_START, digits: '9811100004' }
 const name = { ...number, joining: batch }
@@ -71,9 +71,54 @@ describe('the steps of the sign-in', () => {
     expect(joining.match(/<button type="submit"[^>]*>(.*?)<\/button>/)?.[1]).toContain('Join')
   })
 
-  it('shows what went wrong, and that a link is old', () => {
+  it('shows what went wrong', () => {
     expect(renderToStaticMarkup(step({ ...number, error: 'We could not find this number in Batch 7.' }))).toContain('role="alert"')
-    const old = renderToStaticMarkup(SignInSteps({ form: SIGN_IN_START, busy: null, batch: null, oldLink: true, onNumber: noop, onName: noop, onGo: noop, onAnother: noop }))
-    expect(old).toContain('This link is old. Ask your coach for the new one.')
+  })
+
+  it('says why Continue is off when one key too many follows a number that begins with 91', () => {
+    const hint = 'A mobile number has 10 digits and starts with 6, 7, 8 or 9.'
+    const eleven = renderToStaticMarkup(step({ ...SIGN_IN_START, digits: '91987654321' }))
+    expect(eleven).toMatch(/id="st-phone"[^>]*value="91987 654321"/)
+    expect(eleven).toMatch(/<button type="submit" disabled=""/)
+    expect(eleven).toContain(hint)
+    // The number itself is ready and says nothing; so does one still being typed.
+    const ten = renderToStaticMarkup(step({ ...SIGN_IN_START, digits: '9198765432' }))
+    expect(ten).not.toContain(hint)
+    expect(ten).not.toMatch(/<button type="submit" disabled=""/)
+    expect(renderToStaticMarkup(step({ ...SIGN_IN_START, digits: '98765' }))).not.toContain(hint)
+    expect(renderToStaticMarkup(step({ ...SIGN_IN_START, digits: '1234567890' }))).toContain(hint)
+  })
+
+  it('a link that is no batch’s any more is one sentence and the way to the plain address, with nothing to type', () => {
+    const dead = (form: SignInScreen, onPlain = noop) =>
+      SignInSteps({ form, busy: null, batch: null, oldLink: true, onNumber: noop, onName: noop, onGo: noop, onAnother: noop, onPlain })
+    // Whatever step was on when the answer came: the number, a name about to be sent, or "Which batch?".
+    for (const form of [SIGN_IN_START, number, name, which]) {
+      const html = renderToStaticMarkup(dead(form))
+      const said = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+      expect(said).toContain('This link no longer works. Ask your coach for the new one.')
+      // No box and nothing to send: a number typed here would be answered as at the plain address.
+      expect(html).not.toContain('<input')
+      expect(html).not.toContain('<form')
+      expect(html).not.toContain('type="submit"')
+      expect(html).not.toContain('You are joining')
+      expect(html).not.toContain('Your mobile number')
+      // One button, a plain one, for someone who is a student already.
+      const buttons = html.match(/<button[^>]*>.*?<\/button>/g) ?? []
+      expect(buttons).toHaveLength(1)
+      expect(buttons[0]).toContain('type="button"')
+      expect(buttons[0]).toContain('Already a student? Sign in')
+    }
+    // It is its own screen, never the number form turned into it.
+    expect(dead(SIGN_IN_START).key).toBe('old-link')
+    expect(new Set([dead(number).key, step(number).key, step(name).key, step(which).key]).size).toBe(4)
+    // The button is the way on.
+    let went = 0
+    const el = dead(SIGN_IN_START, () => void went++)
+    const button = (el.props as { children: { props: { onClick?: () => void; children?: unknown } }[] }).children[1]!
+    button.props.onClick?.()
+    expect(went).toBe(1)
+    // A good link (or none) never shows it.
+    expect(renderToStaticMarkup(step(SIGN_IN_START))).not.toContain('This link no longer works')
   })
 })

@@ -17,7 +17,7 @@ import { useNewKey, useStudents, type BatchPatch } from '../../api-graduation'
 import { joinLink } from '../students-logic'
 import { Group, SectionFrame, useCarefulSave, useDraft } from './frame'
 import { copyText, Field, JoinQr, need, sayError } from './kit'
-import { joinOffAsk, STATUSES, statusAsk, statusWords, zoomIdFromLink, zoomIdWords, zoomToSave, zoomWords } from './logic'
+import { draftKey, joinOffAsk, STATUSES, statusAsk, statusWords, zoomIdFromLink, zoomIdWords, zoomToSave, zoomWords } from './logic'
 
 export type Program = { id: string; name: string; app_title: string }
 const NEW = '__new__'
@@ -63,7 +63,7 @@ export function BatchSection({ batch, programs, overview, fresh }: { batch: StBa
     }),
     [batch, own],
   )
-  const { value: f, set, dirty, reset } = useDraft(server)
+  const { value: f, set, dirty, reset, kept } = useDraft(server, draftKey(batch.id, 'batch'))
   const put = <K extends keyof Form>(k: K, v: Form[K]) => set((p) => ({ ...p, [k]: v }))
 
   const linkId = zoomIdFromLink(f.join_url)
@@ -132,7 +132,7 @@ export function BatchSection({ batch, programs, overview, fresh }: { batch: StBa
   }
 
   return (
-    <SectionFrame title="Batch" dirty={dirty} busy={careful.busy || makeProgram.isPending || saveProgram.isPending} canSave={valid} onSave={() => void save()}>
+    <SectionFrame title="Batch" dirty={dirty} kept={kept} busy={careful.busy || makeProgram.isPending || saveProgram.isPending} canSave={valid} onSave={() => void save()}>
       <Group title="Name and program">
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Batch name">

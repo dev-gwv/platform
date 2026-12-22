@@ -15,7 +15,7 @@ import { useAssignments } from '../api-work'
 import { dueShort, istWhen, minutesText } from '../format'
 import { Panel, TONE_WORD } from './parts'
 import { TrackerDialogs, type Opened } from './TrackerDialogs'
-import { isRecorded, liveClock, missionLine, removeMissionWords, type OvMission } from './week'
+import { certificatesGoOut, isRecorded, liveClock, missionLine, removeMissionWords, type OvMission } from './week'
 import { NumberTile, SentButton } from './work-chips'
 
 // Other tabs' dialogs take their labelled box from here.
@@ -42,7 +42,7 @@ export function MissionsTab({ batch }: { batch: StBatch }) {
   async function removeMission(m: OvMission) {
     const yes = await confirm({
       title: `Remove Mission ${m.number}?`,
-      description: removeMissionWords(m, !!o.graduation.rule),
+      description: removeMissionWords(m, certificatesGoOut(o)),
       confirmLabel: 'Remove',
       destructive: true,
     })

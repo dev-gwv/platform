@@ -14,13 +14,16 @@ import {
   listWords,
   missionStrip,
   nudgeText,
+  openAfterRemove,
   paidGives,
   previewRoster,
   previewWords,
   readShow,
   readyWords,
   scoreWords,
+  SHOW_ALL,
   showCounts,
+  showOn,
   sortStudents,
   stageChip,
   studentWork,
@@ -32,6 +35,7 @@ import { testBatch } from './fixtures'
 
 const member = (over: Partial<StMember>): StMember => ({
   id: '11111111-1111-4111-8111-111111111111',
+  counting: false,
   name: 'Priya Nair',
   phone: '9876500002',
   email: null,
@@ -56,19 +60,38 @@ const member = (over: Partial<StMember>): StMember => ({
 })
 
 describe('the Students filter in the address', () => {
-  it('reads one stage, Not paid, or both', () => {
-    expect(readShow('')).toEqual({ stage: null, unpaid: false })
-    expect(readShow('ready')).toEqual({ stage: 'ready', unpaid: false })
-    expect(readShow('unpaid')).toEqual({ stage: null, unpaid: true })
-    expect(readShow('ready,unpaid')).toEqual({ stage: 'ready', unpaid: true })
-    expect(readShow('nonsense')).toEqual({ stage: null, unpaid: false })
+  it('reads one stage, Not paid, Joined themselves, or several', () => {
+    expect(readShow('')).toEqual(SHOW_ALL)
+    expect(readShow('ready')).toEqual({ ...SHOW_ALL, stage: 'ready' })
+    expect(readShow('unpaid')).toEqual({ ...SHOW_ALL, unpaid: true })
+    expect(readShow('ready,unpaid')).toEqual({ stage: 'ready', unpaid: true, self: false })
+    expect(readShow('self')).toEqual({ ...SHOW_ALL, self: true })
+    expect(readShow('self,unpaid')).toEqual({ stage: null, unpaid: true, self: true })
+    expect(readShow('nonsense')).toEqual(SHOW_ALL)
   })
 
   it('writes it back the way it reads it', () => {
-    expect(writeShow({ stage: null, unpaid: false })).toBe('')
-    expect(writeShow({ stage: 'graduated', unpaid: false })).toBe('graduated')
-    expect(writeShow({ stage: 'close', unpaid: true })).toBe('close,unpaid')
-    expect(readShow(writeShow({ stage: 'behind', unpaid: true }))).toEqual({ stage: 'behind', unpaid: true })
+    expect(writeShow(SHOW_ALL)).toBe('')
+    expect(writeShow({ ...SHOW_ALL, stage: 'graduated' })).toBe('graduated')
+    expect(writeShow({ ...SHOW_ALL, stage: 'close', unpaid: true })).toBe('close,unpaid')
+    expect(writeShow({ ...SHOW_ALL, self: true, unpaid: true })).toBe('self,unpaid')
+    expect(readShow(writeShow({ stage: 'behind', unpaid: true, self: true }))).toEqual({ stage: 'behind', unpaid: true, self: true })
+    expect([showOn(SHOW_ALL), showOn({ stage: 'ready', unpaid: true, self: true })]).toEqual([0, 3])
+  })
+
+  it('shows who joined by themselves, not everyone who is not paid', () => {
+    const rows = [
+      member({ name: 'Divya Nair', paid: false }),
+      member({ name: 'Imran Sheikh', paid: false, source: 'self' }),
+      member({ name: 'Kiran Rao', paid: false, source: 'webhook' }),
+      member({ name: 'Tara Joined', paid: true, source: 'self' }),
+    ]
+    const names = (show: string) => filterStudents(rows, readShow(show), '').map((m) => m.name)
+    expect(names('unpaid')).toEqual(['Divya Nair', 'Imran Sheikh', 'Kiran Rao'])
+    expect(names('self')).toEqual(['Imran Sheikh', 'Tara Joined'])
+    // What "See who" opens: the ones who joined by themselves and still wait to be marked paid.
+    expect(names('self,unpaid')).toEqual(['Imran Sheikh'])
+    expect(showCounts(rows).self).toBe(2)
   })
 
   it('filters by stage, by Not paid and by what is typed', () => {
@@ -90,7 +113,7 @@ describe('the Students filter in the address', () => {
 
   it('counts each chip over the whole batch', () => {
     const rows = [member({ stage: 'graduated' }), member({ stage: 'ready', paid: false }), member({ stage: 'close' }), member({ stage: 'close', paid: false })]
-    expect(showCounts(rows)).toEqual({ graduated: 1, ready: 1, close: 2, behind: 0, unpaid: 2 })
+    expect(showCounts(rows)).toEqual({ graduated: 1, ready: 1, close: 2, behind: 0, unpaid: 2, self: 0 })
   })
 
   it('sorts by name, or by the rank the server gave', () => {
@@ -109,6 +132,25 @@ describe('a student row', () => {
     expect(stageChip(member({ stage: 'close', work_done: 10 }))).toEqual({ label: '2 to go', tone: 'blue' })
     expect(stageChip(member({ stage: 'behind' }))).toEqual({ label: 'Behind', tone: 'rose' })
     expect(stageChip(member({ stage: 'on_way' }))).toEqual({ label: 'On the way', tone: 'slate' })
+  })
+
+  it('says when the certificate waits only for the last class’s attendance', () => {
+    // Everything sent, the classes over: "On the way" would say nothing of why there is no certificate.
+    const waiting = member({ stage: 'on_way', work_done: 12, counting: true })
+    expect(stageChip(waiting)).toEqual({ label: 'Waits for attendance', tone: 'slate' })
+    expect(waitingWords(waiting, 'sent')).toBe('Everything is sent. The certificate waits for the last class’s attendance to be counted.')
+    expect(waitingWords({ ...waiting, stage: 'on_way' }, 'passed')).toBe('Everything is passed. The certificate waits for the last class’s attendance to be counted.')
+    expect(exportTable([waiting], 'sent', '').rows[0]![5]).toBe('Waits for attendance')
+    // A certificate in hand is the whole story, whatever else the row carries.
+    expect(stageChip(member({ stage: 'graduated', counting: true })).label).toBe('Graduated')
+  })
+
+  it('closes only the removed student’s own drawer once the lists have re-read', () => {
+    const [farhan, esha] = ['11111111-1111-4111-8111-11111111111a', '11111111-1111-4111-8111-11111111111b']
+    expect(openAfterRemove(farhan, farhan)).toBeNull()
+    // Esha's drawer was opened while Farhan's removal was still re-reading the lists: it stays.
+    expect(openAfterRemove(esha, farhan)).toBe(esha)
+    expect(openAfterRemove(null, farhan)).toBeNull()
   })
 
   it('says the bar in words', () => {
@@ -141,12 +183,34 @@ describe('Give their certificates', () => {
       count: 5,
       paid: 3,
       unpaid: 2,
+      unnamed: 0,
+      unnamedId: null,
       sentence: '5 students finished.',
       title: 'Give certificates to 5 students?',
       detail: '2 are not marked paid.',
+      noName: '',
       all: 'Give to all 5',
       onlyPaid: 'Only the 3 paid',
     })
+  })
+
+  it('leaves out a student the list gave no name, and says where to type it', () => {
+    // Nothing is printed under "Student 2210": the server passes them over, so the question counts only the rest.
+    const nameless = member({ id: '11111111-1111-4111-8111-1111111111aa', name: 'Student 2210', stage: 'ready', paid: false })
+    expect(readyWords([member({ stage: 'ready' }), member({ stage: 'ready' }), nameless])).toMatchObject({
+      count: 2,
+      unpaid: 0,
+      unnamed: 1,
+      unnamedId: nameless.id,
+      sentence: '3 students finished.',
+      title: 'Give certificates to 2 students?',
+      detail: '',
+      noName: '1 has no name yet: open the student to type it.',
+      all: 'Give certificates',
+    })
+    // Nobody can be given one in one go: the banner opens the first of them instead.
+    expect(readyWords([nameless, { ...nameless, name: 'Student' }])).toMatchObject({ count: 0, unnamed: 2, unnamedId: nameless.id, sentence: '2 students finished.', noName: '2 have no name yet: open each one to type it.' })
+    expect(waitingWords({ ...nameless, waits_for: 'coach' }, 'sent')).toBe('Finished everything, but has no name yet. Give the certificate here and type the name to print.')
   })
 
   it('has one button when there is nothing to tell apart', () => {
@@ -249,6 +313,10 @@ describe("a student's work", () => {
     expect(nudgeText({ name: 'Riya', program: 'P', batch: 'B', lines: [{ id: 'x', label: 'Mission 5', mission: 5, state: 'open' }], link: 'L' })).toBe(
       'Hi Riya, you have 1 assignment still to send for P (B): Mission 5. Send it here: L',
     )
+    // A student the list gave no name is not greeted as "Student".
+    expect(nudgeText({ name: 'Student 0006', program: 'P', batch: 'B', lines: [{ id: 'x', label: 'Mission 5', mission: 5, state: 'open' }], link: 'L' })).toBe(
+      'Hi, you have 1 assignment still to send for P (B): Mission 5. Send it here: L',
+    )
   })
 
   it('says why there is no certificate yet', () => {
@@ -322,9 +390,10 @@ describe('import and export', () => {
   })
 
   it('names the file after the batch and the filter', () => {
-    expect(exportName('Batch 7', { stage: 'graduated', unpaid: false })).toBe('batch-7-graduated.csv')
-    expect(exportName('Batch 7', { stage: null, unpaid: true })).toBe('batch-7-not-paid.csv')
-    expect(exportName('बैच', { stage: null, unpaid: false })).toBe('batch-students.csv')
+    expect(exportName('Batch 7', { ...SHOW_ALL, stage: 'graduated' })).toBe('batch-7-graduated.csv')
+    expect(exportName('Batch 7', { ...SHOW_ALL, unpaid: true })).toBe('batch-7-not-paid.csv')
+    expect(exportName('Batch 7', { ...SHOW_ALL, self: true, unpaid: true })).toBe('batch-7-joined-themselves-not-paid.csv')
+    expect(exportName('बैच', SHOW_ALL)).toBe('batch-students.csv')
   })
 
   it('builds the join link', () => {

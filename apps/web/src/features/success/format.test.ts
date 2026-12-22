@@ -1,19 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import {
   ago,
+  callName,
+  comingWords,
+  dueShort,
+  dueWords,
+  firstName,
+  hi,
+  istDayLong,
   istInstant,
   istParts,
   istTime,
-  istWhen,
-  minutesText,
-  dueWords,
-  sentWords,
-  comingWords,
-  dueShort,
-  istDayLong,
   istWeekday,
+  istWhen,
   listWords,
+  minutesText,
   plural,
+  sentWords,
 } from './format'
 
 describe('Success Tracker times', () => {
@@ -86,5 +89,24 @@ describe('words for the admin screens', () => {
     expect(listWords([8, 9])).toBe('8 and 9')
     expect(listWords([7, 8, 9])).toBe('7, 8 and 9')
     expect(listWords([])).toBe('')
+  })
+})
+
+describe('what a student is called', () => {
+  it('greets by the first name, and without one while the list has given none', () => {
+    expect(hi('Priya Nair')).toBe('Hi Priya,')
+    expect(hi('  riya  ')).toBe('Hi riya,')
+    // "Student 0006" is what a list wrote for a missing name: nobody is called that.
+    expect(hi('Student 0006')).toBe('Hi,')
+    expect(hi('Student')).toBe('Hi,')
+    expect(hi('')).toBe('Hi,')
+    // A name that merely starts with the word is a name.
+    expect(hi('Student Kumar')).toBe('Hi Student,')
+    expect([firstName('Priya Nair'), firstName('Student 0006')]).toEqual(['Priya', ''])
+  })
+
+  it('names them on the admin’s own screens by the first name, or by the whole stand-in', () => {
+    expect(callName('Priya Nair')).toBe('Priya')
+    expect(callName('Student 0006')).toBe('Student 0006')
   })
 })

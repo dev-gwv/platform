@@ -16,7 +16,7 @@ import { useOverview } from '../api'
 import { useDeleteAssignment, useSaveAssignment } from '../api-work'
 import { istInstant, istParts, istWhen, plural } from '../format'
 import { Field } from './parts'
-import { removeAssignmentWords } from './week'
+import { certificatesGoOut, removeAssignmentWords } from './week'
 
 /**
  * Add or edit an assignment (0326): a mission's weekly one, or a monthly one
@@ -94,8 +94,9 @@ export function AssignmentDialog({
   const save = useSaveAssignment()
   const remove = useDeleteAssignment()
   const confirm = useConfirm()
-  // With graduation on, taking an assignment away can leave students with everything sent: said before it is removed.
-  const graduationOn = !!useOverview(batch.id).data?.graduation.rule
+  // Taking an assignment away can leave students with everything sent: said before it is removed, but only when a certificate would really go out.
+  const overview = useOverview(batch.id).data
+  const givesNow = !!overview && certificatesGoOut(overview)
   useEffect(() => {
     if (!open) return
     setF(formOf(assignment, kind))
@@ -149,7 +150,7 @@ export function AssignmentDialog({
     if (!assignment) return
     const yes = await confirm({
       title: `Remove “${assignment.title}”?`,
-      description: removeAssignmentWords(assignment.submitted, graduationOn),
+      description: removeAssignmentWords(assignment.submitted, givesNow),
       confirmLabel: 'Remove',
       destructive: true,
     })

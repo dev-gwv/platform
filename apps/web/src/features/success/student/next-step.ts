@@ -1,4 +1,5 @@
 import type { StStudentAssignment, StStudentMission, StStudentState } from '@ipc/contracts'
+import { whatToChange } from './check-note'
 import { firstLine } from './words'
 import { dayGap, joinableNow } from './when'
 import { heldCertificate, sendQueue } from './journey'
@@ -35,7 +36,7 @@ export function nextStep(s: State, now: number): NextStep | null {
   const first = sendQueue(s, now)[0]
   if (first?.kind === 'again') {
     const sub = first.a.submission
-    return { kind: 'again', a: first.a, note: firstLine(sub?.review_note ?? sub?.ai_summary), graduated: !!heldCertificate(s) }
+    return { kind: 'again', a: first.a, note: firstLine(whatToChange(sub)), graduated: !!heldCertificate(s) }
   }
   if (first) return { kind: first.kind, a: first.a, catchUp: first.catchUp }
 

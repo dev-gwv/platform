@@ -28,10 +28,18 @@ its title to the index in CLAUDE.md.
   (existing batches too). A number already in a running batch signs in as before (in an open batch whether
   paid or not). **A student the list gave no name** (a sheet, a paste or a push of numbers only, kept as
   "Student 2210") **is asked "What is your name?" the first time they sign in**: the name is saved on their
-  row (over the list's stand-in only, never over a name a person typed) and Zoom names are matched again.
-  The stand-in is the word "Student", with or without four digits; no screen prints it as a person's name
-  (Home, the Zoom line, Me, "Message your coach", the leaderboard, a certificate), also on a phone that was
-  signed in before the name was asked. A
+  row (over the list's stand-in only, never over a name a person typed), on a certificate of theirs that
+  still reads the stand-in (taken back or not, without using up their one correction), and Zoom names are
+  matched again. The stand-in is the word "Student", with or without four digits, and **it is nobody's
+  name**: no screen greets, lists or reads it out as one (Home, the Zoom line, Me, "Message your coach", the
+  leaderboard, a WhatsApp nudge -- which opens "Hi," and counts such students in the group message instead of
+  naming them), also on a phone that was signed in before the name was asked; the admin's own screens show
+  it as the list wrote it, since that is how the row is found. **No certificate is made under it**:
+  `st_issue_certificate` gives none, **Give their certificates** passes the student over, and giving one by
+  hand asks for the name first ("This student has no name yet. Type the name to print on the certificate.").
+  Such a student who has finished reads **Ready** with "has no name yet", on Students and under Needs you.
+  A certificate that already reads the stand-in is real, and its check page says so, but lists and draws no
+  name until the student or an admin gives one. A
   number no batch knows (at the plain address only for batches running before 0344; every newer batch by its
   join link, see the next bullet) types **Your name** (first and last, one box, 2-60 letters) and **Join**: it
   becomes a student of that batch's studio, unpaid, shown on Students as **Joined themselves**, where the
@@ -49,9 +57,14 @@ its title to the index in CLAUDE.md.
 - **Every batch has its own join link (22 Dec, 0344).** `/success?j=<code>` (Students → **Copy join link**,
   with its QR; Settings → Batch). **A join link always means its batch**: a student of it goes straight in; a
   number not in it joins it while it is open, even when the number is in another batch; a batch not started
-  yet takes nobody; a link replaced by **New link** counts as no link. **The phone keeps a link's code only
-  once a sign-in made with it has worked**, and forgets it on Sign out: a link that was only opened changes
-  nothing at the plain address, and a link opened just now never falls back to another batch. The plain
+  yet takes nobody. **A link whose batch is gone says so** (the batch was archived, or **New link** replaced
+  it): "This link no longer works. Ask your coach for the new one.", and no number is taken under it -- it is
+  never the plain address by another name, where a graduate of the archived batch was offered "You are
+  joining Batch 7". Its one button, **Already a student? Sign in**, is a sign-in and nothing more: a number
+  no batch knows is told "We could not find this number. Ask your coach for the new link." **The phone keeps
+  a link's code only once a sign-in made with it has worked**, and forgets it on Sign out: a link that was
+  only opened changes nothing at the plain address, and a link opened just now never falls back to another
+  batch (a remembered code that has since died counts as no code). The plain
   `/success` address keeps taking new numbers only for the batches that were running before 0344
   (`st_batches.bare_join`) -- every new batch is joined by its link, and another studio's batch is never
   offered to a stranger there. With a good link the name step is not counted as an unknown number and an
@@ -95,19 +108,27 @@ its title to the index in CLAUDE.md.
   date-wise"). A weekly class keeps one Zoom meeting ID and Zoom answers it with the latest session only, so
   `participantsOn` checks the first join is within 12 hours of the mission's live time and always asks for
   that day's sessions as well (`/past_meetings/{id}/instances`, which needs a meeting-read scope), reading
-  each by its own id: an older mission never gets another day's people, and a class that restarted, or a link
-  opened again after class, is read whole. With no session that day it says which day Zoom's last one was, and
-  saves nothing. One rule for a Zoom read and a file (0344): the session whose first join is within 12 hours
-  of the live (parts less than 45 minutes apart are one class); several that day → the one over the planned
-  time, else the longest. **A class held at another time that day is scored on its own clock.** So is one held
-  early that still ran into its slot (set for 8 pm, held 7 to 9): it counts as held at another time when half
-  the room was there, and gone again, 30 minutes or more ahead of the plan -- a room opened early with a few
-  people waiting is not that. A save made by a person offers to move the mission to the time the class really
-  ran: the file's preview with "Save it and move Mission 9 to 3:05 pm", **Get from Zoom** and **Get it now**
-  by asking "Move Mission 9 to 3:05 pm?" once the attendance is in (the cron never moves a mission). The file
-  can be uploaded up to 12 hours before the planned time (**Held earlier? Upload the Zoom file**), and is
-  saved then only as a class that already ran. A file from another day is refused in a sentence naming both
-  days; so is a "Show unique users" export. Dates in a Zoom file are read day-first or month-first per file.
+  each by its own id and keeping them apart (`sessionsOn`): an older mission never gets another day's people.
+  With no session that day it says which day Zoom's last one was, and saves nothing. One rule for a Zoom read
+  and a file (0344, `success-sessions.ts`): the sessions whose first join is within 12 hours of the live (in a
+  file, the room empty for 45 minutes begins another session; from Zoom, each opening of the link is one);
+  several that day → the one over the planned time, else the longest. **Another session is part of the class
+  only as the same class picked up again**: less than 45 minutes apart, mostly the same people (two in three),
+  and inside the slot -- a later one began before the planned end, an earlier one ran past the planned start.
+  So a class that restarted when the host's connection dropped is read whole, and **a Zoom session that ended
+  before the planned start is not the class**, whoever was in it: a doubts session at 7 before an 8 pm class,
+  or another batch's class on the same link, used to stretch the class and mark everyone who came on time
+  "left early". **A class held at another time that day is scored on its own clock.** So is one held early
+  that still ran into its slot (set for 8 pm, held 7 to 9): it counts as held at another time when most of the
+  room (four in five of its fullest) was there 30 minutes or more ahead of the plan and half of it had gone 30
+  minutes or more before the planned end -- a room opened early with people waiting is not that, even when
+  half the class waits and the class then ends early. A save made by a person offers to move the mission to
+  the time the class really ran: the file's preview with "Save it and move Mission 9 to 3:05 pm", **Get from
+  Zoom** and **Get it now** by asking "Move Mission 9 to 3:05 pm?" once the attendance is in (the cron never
+  moves a mission). The file can be uploaded up to 12 hours before the planned time (**Held earlier? Upload
+  the Zoom file**), and is saved then only as a class that already ran. A file from another day is refused in
+  a sentence naming both days; so is a "Show unique users" export. Dates in a Zoom file are read day-first or
+  month-first per file.
 
 - **Nobody is "missed" before the attendance is in (22 Dec, 0344).** Until then every student was shown
   "Missed", lost the Join button and dropped in success % from the minute a live started. Now, by the clock
@@ -125,19 +146,25 @@ its title to the index in CLAUDE.md.
   class into "missed". **Done · everyone else did not come** is the one button that closes a class by hand.
   **It leaves out students who joined the batch after that class**: they get no row, are not in the button's
   count, read "Joined after this class" in the dialog and "Before you joined" in their app. A Zoom read or
-  file onto a class closed by hand changes nobody who holds a hand mark; the dialog asks first, and the
-  preview, the toast and **Get from Zoom**'s own sentence count only who came as stored and say how many hand
-  marks stayed ("Saved: 6 students came. 4 marks made by hand stayed as they were."; "Zoom is in: 6 students
-  came. 4 marks made by hand stayed as they were."). Unplaced Zoom names sit on top under **Who is this?**
+  file onto a class closed by hand changes nobody who holds a hand mark; the dialog asks first, and the toast
+  after a file is saved and **Get from Zoom**'s own sentence count the class as it is stored -- a student
+  marked by hand whom Zoom never saw included -- and say how many hand marks stayed ("Saved: 6 students came.
+  4 marks made by hand stayed as they were."; "Zoom is in: 6 students came. 4 marks made by hand stayed as
+  they were."). **A hand mark stays with its student**: when the Zoom name on their row is taken off them or
+  given to someone else (a device linked by mistake), only what Zoom saw goes, and the student keeps a row
+  that holds the mark alone until someone presses Undo. Unplaced Zoom names sit on top under **Who is this?**
   with the likeliest student one tap away, Someone else, Not a student and Don't know (this mission only); a
   link saves at once; a second device linked to a student who already has a row is joined into it, **and each
   name of a joined row can be taken off alone** ("Not theirs": back under Who is this?, or to another
   student), so the student's own time stays and no name is learnt from a joined row. The one taken off is
   named by its place in the row and by its name, so a screen that is out of date cannot take the wrong one: it
-  is refused, and the dialog reads the class again by itself. A phone-model name ("Redmi Note 9", "iPhone") is
-  never remembered for next week; "Not a student" can be undone. **"Not this student · ask me again" stays
-  undone**: the sheet, a push, a paste, a new student or a re-read never gives that name back to the same
-  student by itself; only an admin's pick does.
+  is refused, and the dialog reads the class again by itself. A name just taken off shows at once, marked
+  "Saving…", with nothing to press until the class has been read again (it has no row of its own on the server
+  before that). A phone-model name ("Redmi Note 9", "iPhone") is never remembered for next week; "Not a
+  student" can be undone. **"Not this student · ask me again" stays undone**: the sheet, a push, a paste, a
+  new student or a re-read never gives that name back to the same student by itself; only an admin's pick
+  does. The "no" is kept for the very person the row stands for (their email, else the name they showed), so
+  it is never said to another student's device of the same name.
 
 - **The paid list is a Google Sheet**, shared "anyone with the link can view" and read as CSV. **The server's
   Google account reads sheets only for the platform's own studios** (`is_platform_studio`, as with the Zoom
@@ -155,9 +182,12 @@ its title to the index in CLAUDE.md.
   three Pabbly steps written beside it in Pabbly's own names: Trigger "TagMango, New Order"; Action "API by
   Pabbly, Execute API Request", method POST -- "Webhook by Pabbly" only receives; the address as its URL). One
   buyer a call: name, phone, email under any of the usual field names. **The payment's own field says whether
-  they paid** (`payment_status`, `transaction_status`, `order_status`: every one sent must be a yes); a bare
-  `status` is read only when none of them came (it is often the call's own "success"), and a bare number above
-  1 in any of these is a code (200), not an amount. A field that is not a yes adds the student without marking
+  they paid** (`payment_status`, `transaction_status`: every one sent must be a yes); a bare `status` is read
+  only when neither came (it is often the call's own "success"). `order_status` is the order's stage, not the
+  payment's result: beside those it counts only against the buyer, when it says the money did not come
+  (failed, cancelled, refunded, pending, on hold…) -- "paid" with an order "confirmed" is paid -- and it
+  decides by itself only when nothing else came. A bare number above 1 in any of these is a code (200), not
+  an amount. A field that is not a yes adds the student without marking
   them paid; no such field at all means paid. The section shows "Last: 12 min ago · 42 so far" and why the
   last one could not be read. **New address** stops the old one.
 
@@ -168,7 +198,8 @@ its title to the index in CLAUDE.md.
   changing their number ends their sign-ins.
 
 - **At risk = missed the last two lives.** Nudge opens WhatsApp (wa.me) with a message and copies it;
-  sending through WA Sender comes in part 3.
+  sending through WA Sender comes in part 3. The message speaks of a recording only when a class they missed
+  has a recording link ("A recording is waiting in your app"; else "Your app has what comes next").
 
 - **Assignments (15 Dec, 0326; 0325 is an empty claim).** Each mission can carry one weekly assignment, and
   a batch can have monthly ones ("This month" on Home and Missions). An assignment says what to send, the
@@ -176,8 +207,9 @@ its title to the index in CLAUDE.md.
   if they have one / must; a written answer: no / optional / must) and the checks the AI makes -- plain
   sentences the studio writes, up to twelve, editable at any time. It is made and edited from the mission's
   row on Missions (**Assignment**), monthly ones under **Monthly assignments**; Edit is always there and
-  Remove takes the students' photos with it (and says first, when graduation is on, that students who have
-  then sent everything get their certificates).
+  Remove takes the students' photos with it (and says first that students who have then sent everything get
+  their certificates -- only when one could really go out by itself: the course has run, the certificate is
+  saved and certificates are given by themselves; `certificatesGoOut`).
 - **The deadline is the live day + the batch's "deadline days" (4 by default, 3/4/5 or any number in Settings
   → Assignments and files), at 11:59 pm India time**, worked out from the live each time (so a moved live
   moves the deadline), unless the assignment is given its own date; a monthly one always has its own. **Nobody
@@ -211,7 +243,10 @@ its title to the index in CLAUDE.md.
   each check, then **Pass** (with an optional 0-10 score) or **Ask to redo** (a note the student reads) and
   **Check again with AI** (only for a send that waits or was sent back, and never once its files are gone).
   A mentor's decision overrides the AI's and the student sees **"Coach <first name> confirmed"** -- to a
-  student the person is always "your coach" (0344), never "mentor". The queue comes 30 at a time, with a chip
+  student the person is always "your coach" (0344), never "mentor". The AI's box holds only what the AI said:
+  a score a coach gave shows with their name ("Asha decided on 22 Dec · 8/10"), and "…so this one waits for
+  you" is said only while the send waits; a decided send never tells the student "Your coach will check this
+  one." The queue comes 30 at a time, with a chip
   for each mission that has something waiting. A Missions row says it in one sentence ("8 came · 7 of 14 sent
   · due Thu") with **Attendance** and **Assignment** beside it.
 - **Part 3 seam**: `st_assignment_pending(assignment)` (server-only; `pendingForAssignment` in
@@ -250,22 +285,32 @@ so that we can free up the space ... Make sure the system does not look cluttere
   Where Counts is Passed, the student's line tells what is theirs to do from what is the coach's: "2 to send
   · 1 being checked", then "All sent. 2 assignments are being checked." -- never "to graduate" for work that
   only waits. With attendance asked, while the last class is still being counted: "All sent. Your
-  certificate comes once the last class's attendance is counted."
+  certificate comes once the last class's attendance is counted." Where the batch lets an assignment be
+  missed and one is still open and unsent, "All sent" is never said (Home's next step under it reads "Send
+  Mission 3's assignment"): "You have sent enough. …" and "2 assignments are being checked."
 - **A certificate is given by itself only when all of this holds**: the work is done; no send that counts is
   still with the AI (the certificate comes with its answer, so nobody celebrates seconds before a "send it
   again"); **the course has run** (every mission the batch plans is made and its live is over, or the batch is
   Finished -- a coach who adds missions week by week does not graduate a student after mission 1); attendance,
   when asked, is in for every mission **and the last class counts for that student** (none of their classes
-  still on, or still "being counted") -- in a Finished batch too, which stops waiting only for a class nobody
-  ever recorded; the student is paid, when that is asked; and **the studio has looked at and saved the
-  certificate once** (an unsigned default never goes out).
-- **Given once, kept.** `st_issue_certificate` (0344); a later send-again, a removed mission or a changed
-  rule never takes one back. Only an admin does (**Take back**, with a reason) and gives it back; a
-  taken-back certificate is its own stage, never "ready". Anything an admin does that would give
-  certificates at once says so first, with the count (a Settings save, **Mark the batch finished** on This
-  week, marking a waiting student paid, **Give their certificates**, which asks "all 5 / only the 3 paid");
-  removing a mission or an assignment says it in a sentence. "Mark Riya paid and give the certificate?" is
-  asked only when being paid is all that is left (the certificate is saved and they go out by themselves).
+  still on, or still "being counted"). **A Finished batch waits too: 48 hours from the end of a class that
+  has run and has no attendance saved**, and only then lets that class go -- "never recorded" and "not
+  recorded yet" look the same on the evening of the class, and marking the batch finished that evening gave a
+  certificate to a student below the bar (a class still to come when the batch was marked finished is not
+  waited for); **the student has a name of their own**, not the list's stand-in; the student is paid, when
+  that is asked; and **the studio has looked at and saved the certificate once** (an unsigned default never
+  goes out). **The admin is told while a certificate waits only for attendance** (`stMember.counting`,
+  `overview.graduation.counting`): the student reads **Waits for attendance** on Students ("Everything is
+  sent. The certificate waits for the last class's attendance to be counted." in the drawer), and the "course
+  has ended" card counts them apart ("1 waits for the last class's attendance"), never as "still to send".
+- **Given once, kept.** `st_issue_certificate` (0344); a later send-again, a removed mission or a changed rule
+  never takes one back. Only an admin does (**Take back**, with a reason) and gives it back; the drawer says
+  when it was taken back, by whom and why, so the next admin reads it before giving it back; a taken-back
+  certificate is its own stage, never "ready". Anything an admin does that would give certificates at once
+  says so first, with the count (a Settings save, **Mark the batch finished** on This week, marking a waiting
+  student paid, **Give their certificates**, which asks "all 5 / only the 3 paid"); removing a mission or an
+  assignment says it in a sentence, when one would really be given. "Mark Riya paid and give the certificate?"
+  is asked only when being paid is all that is left (the certificate is saved and they go out by themselves).
 - **The certificate** is drawn in the browser (`features/success/certificate/`) from the batch's own design:
   three looks (Classic, Modern, Royal), eight colours or the studio's own, title, the two lines around the
   name, who signs (name, title, signature picture), logo, seal and its word, the check QR. Settings →
@@ -285,17 +330,23 @@ so that we can free up the space ... Make sure the system does not look cluttere
   (the picture), **Share** and "PDF for printing". **A certificate still printed without a real name**
   ("Student 2210": given before the student was ever asked) is named by the student before it is shown, the
   first time they open it. That is free -- not their one change -- and the same placeholder on their row gets
-  the name too. A full-screen "You graduated!" shows once. While everything is sent but the certificate
-  waits, the same sentence shows on Home, the Certificate page and Me, with **Message your coach** (WhatsApp
-  to the batch's help number, else its help email) -- a student is never told about payment.
+  the name too. **Only the list's stand-in is replaced for free**: any other name, also one a coach wrote that
+  the box itself would not take ("Ravi Kumar 2", "Kiran (Pune)"), is a name -- changing it is the one
+  correction, the old one is kept for the coach, and the coach's list is not touched. A full-screen "You
+  graduated!" shows once. While everything is sent but the certificate waits, the same sentence shows on Home,
+  the Certificate page and Me, with **Message your coach** (WhatsApp to the batch's help number, else its help
+  email) -- a student is never told about payment.
 - **Anyone can check a certificate** at `/c/<code>` (the QR printed on it): the certificate, the name,
   program, batch, date and number, and Save; taken back → "This certificate is no longer valid." Nothing else
-  about the student is ever sent there.
+  about the student is ever sent there (why it was taken back, and by whom, is for the studio alone).
 - **The admin**: Students shows each student's bar ("9 of 12 sent") and stage (Graduated · Ready · 1 to go ·
-  On the way · Behind · Taken back) with **Filter** chips; the drawer holds the certificate (Issue, Download
-  PDF, Fix name, Take back / Give back); the Graduated filter adds **Download all certificates** (one PDF, a
-  page each) and **Export**. A design change shows on every certificate of the batch, including ones already
-  given, and the save says so.
+  On the way · Waits for attendance · Behind · Taken back) with **Filter** chips (the stages, **Not paid**
+  and, once someone did, **Joined themselves**: "See who" under Needs you opens those two together, the
+  students who joined by themselves and are still to be marked paid, not the whole Not paid list); the drawer
+  holds the certificate (Issue, Download PDF, Fix name, Take back / Give back); the Graduated filter adds
+  **Download all certificates** (one PDF, a page each) and **Export**. Removing a student closes that
+  student's drawer only, never one opened meanwhile. A design change shows on every certificate of the batch,
+  including ones already given, and the save says so.
 - **Photos and files are removed 7 days after a send passes** (`settings.keep_files_days`: 3 / 7 / 14 / 30
   / Never; `st_purge_files` on the hourly tick). A send still waiting -- for a check, or for the student to
   send it again -- keeps its files until that happens, 30 days at most, so a coach's "photo 3 is dark" never
@@ -307,13 +358,26 @@ so that we can free up the space ... Make sure the system does not look cluttere
   a "Next: Mission 10 …" line that turns amber only when something is missing; **Needs you** (from
   `overview.needs`, the first four); one Graduation line. Once the course has run the card says so and
   offers **Give certificates** and **Mark the batch finished**. The header is the batch switcher and
-  "Mission 9 of 12", nothing else. Settings is a five-line rail: Batch · Student list · Assignments and
-  files · Points and graduation · Certificate; leaving it (another tab, another batch) with something typed
-  and not saved asks "Leave without saving?" first.
+  "Mission 9 of 12", nothing else; **New batch** starts on the program of the batch that is open. Settings is
+  a five-line rail: Batch · Student list · Assignments and files · Points and graduation · Certificate.
+  **What is typed in a section and not saved is kept on the device** (per person, batch and section:
+  `useDraft` in `admin/settings/frame.tsx`, over `shared/hooks/use-form-draft`; the designer's uploaded logo
+  and signature included): a menu link, the browser's Back, a refresh or a closed tab loses nothing, and the
+  section says "We brought back what you were typing" with **Start fresh**. Only the boxes that were typed
+  are kept, and they are put back over the server's form as it is by then; a box follows the server until it
+  is typed in -- so a section's Save never writes back what someone else changed meanwhile. The rail marks a
+  section that holds some ("Not saved"), and another tab or another batch still asks "Leave without saving?"
+  first, naming the sections, so nobody walks away thinking a change took effect.
 - **Old and new together.** The website updates before the API: the student app sends `X-Success-Client: 2`
   (`?client=2` on a retry that cannot carry the header) and without it `/public/success/me` answers in the old
   words; the new screens treat an empty `graduation.rule` as "server not updated yet" and show no ring, no
-  certificate and no new settings.
+  certificate and no new settings. **The same for what the device kept**: the app keeps what it has read
+  across releases and puts it back as it was kept (`shared/api/persist-cache.ts`), so a copy from the build
+  before has none of the new fields and broke the tracker ("This screen hit a problem"). `CACHE_FORMAT` was
+  bumped to `v3` for this release, and every tracker query hands what the cache holds through its contract
+  again (`asRead` in `features/success/api.ts`), so a missing field gets the default an older server's
+  answer gets. A tracker query added later does the same; a field added without a default needs a new
+  `CACHE_FORMAT`.
 - **Not built yet, on purpose**: Hindi for the student app; an offline shell; thumbnails kept after the
   files go; uploads that resume; WhatsApp reminders through WA Sender; a studio's own Zoom connection; one
   certificate date for a whole batch.

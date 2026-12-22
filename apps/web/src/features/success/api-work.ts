@@ -1,8 +1,8 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
+import { queryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { stAssignment, stQueueItem, stQueuePage, z } from '@ipc/contracts'
 import type { StQueueItem } from '@ipc/contracts'
 import { callApi } from '@/shared/api/client'
-import { adminKeys } from './api'
+import { adminKeys, asRead } from './api'
 
 /**
  * Assignments and the AI check (0326), studio side: the assignments and the
@@ -23,12 +23,19 @@ export const workKeys = {
   sends: (batchId: string, mission: QueueMission) => ['success-admin', 'sends', batchId, mission] as const,
 }
 
-export const useAssignments = (batchId: string) =>
-  useQuery({
+const assignmentList = stAssignment.array()
+const sendList = stQueueItem.array()
+// A kept answer is read through its contract again (`asRead`): one function a list, made once.
+const readAssignments = asRead(assignmentList)
+const readSends = asRead(sendList)
+
+export const assignmentsQuery = (batchId: string) =>
+  queryOptions({
     queryKey: workKeys.assignments(batchId),
-    queryFn: () =>
-      callApi(`/success/batches/${batchId}/assignments`, { responseSchema: stAssignment.array() }),
+    queryFn: () => callApi(`/success/batches/${batchId}/assignments`, { responseSchema: assignmentList }),
+    select: readAssignments,
   })
+export const useAssignments = (batchId: string) => useQuery(assignmentsQuery(batchId))
 
 export const QUEUE_PAGE = 30
 
@@ -49,6 +56,10 @@ export const olderThan = (page: QueuePage): string | null =>
     ? page.items.reduce((min, x) => (x.submitted_at < min ? x.submitted_at : min), page.items[0]!.submitted_at)
     : null
 
+/** The kept pages, each read through its contract again. */
+const readPage = asRead(queuePage)
+const readQueue = (kept: InfiniteData<QueuePage, string | null>): InfiniteData<QueuePage, string | null> => ({ ...kept, pages: kept.pages.map(readPage) })
+
 /** The queue, thirty at a time (0344): `fetchNextPage` is "Show more". */
 export const useQueue = (batchId: string, which: QueueWhich, mission: QueueMission = '') =>
   useInfiniteQuery({
@@ -57,6 +68,7 @@ export const useQueue = (batchId: string, which: QueueWhich, mission: QueueMissi
     queryFn: ({ pageParam }) =>
       callApi(queuePath(batchId, which, mission, QUEUE_PAGE, pageParam), { responseSchema: queuePage }),
     getNextPageParam: (last) => olderThan(last),
+    select: readQueue,
     // A send the AI is still checking settles by itself.
     refetchInterval: (q) =>
       q.state.data?.pages.some((p) => p.items.some((x) => x.status === 'ai_checking')) ? 5000 : false,
@@ -96,6 +108,7 @@ export const useSendsOf = (batchId: string, mission: QueueMission | null) =>
       }
       return [...all.values()]
     },
+    select: readSends,
   })
 
 const ok = z.object({ ok: z.boolean() })

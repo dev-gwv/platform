@@ -21,6 +21,7 @@ const BAD_PHONE = 'Enter a 10-digit Indian mobile number.'
 export function removedOut(d: Pick<BatchData, 'certificates'>, m: MemberRow): StMember {
   const cert = d.certificates.find((c) => c.member_id === m.id) ?? null
   return {
+    counting: false,
     id: m.id,
     name: m.name,
     phone: m.phone_norm,

@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { at, testId, testMission, testOverview } from './fixtures'
 import {
@@ -6,6 +8,7 @@ import {
   canRecheck,
   chipOf,
   coachSummary,
+  decidedWords,
   groupWords,
   missionOfChip,
   notSent,
@@ -15,7 +18,9 @@ import {
   photosGoSoon,
   queueChips,
   removedWords,
+  scoreBy,
   studentLink,
+  waitingNote,
 } from './sends'
 
 const A = testId(900)
@@ -55,6 +60,34 @@ describe('who has not sent', () => {
     expect(atRiskWords({ id: testId(1), name: 'Pooja Mehta', phone: null, reason: 'Missed missions 8 and 9' }, 'Wedding Photography Mastery', 'https://app.example/success')).toContain(
       'Hi Pooja, we missed you at the last two live classes of Wedding Photography Mastery.',
     )
+  })
+
+  it('greets a student the list gave no name without one, and counts them in the group message', () => {
+    const now = at('2026-12-22T10:00')
+    const about = { what: aboutWhat(9, 'Albums that sell'), dueAt: null, link: 'L' }
+    // "Student 0006" is the list's stand-in, not what anyone is called.
+    expect(nudgeWords({ name: 'Student 0006', state: 'none' }, about, now)).toBe('Hi, your Mission 9 assignment is still to send. Send it here: L')
+    expect(nudgeWords({ name: 'Student', state: 'redo' }, about, now)).toBe('Hi, please send your Mission 9 assignment again. The note on what to change is in your app: L')
+    expect(groupWords([{ name: 'Arjun Mehta' }, { name: 'Student 0006' }, { name: 'Student 0007' }], about, now)).toBe('Mission 9 assignment: still to send from Arjun M. and 2 more. Send it here: L')
+    expect(groupWords([{ name: 'Student 0006' }], about, now)).toBe('Mission 9 assignment: still to send from 1 student. Send it here: L')
+    expect(atRiskWords({ id: testId(1), name: 'Student 0006', phone: null, reason: 'Missed missions 1 and 2' }, 'P', 'L')).toBe(
+      'Hi, we missed you at the last two live classes of P. Your app has what comes next: L . See you at the next live class!',
+    )
+  })
+
+  it('speaks of recordings only when a class they missed has one', () => {
+    const r = { id: testId(1), name: 'Pooja Mehta', phone: null, reason: 'Missed missions 8 and 9' }
+    const missions = (link8: string | null, link7: string | null = null, link9: string | null = null) => [
+      { number: 7, recording_url: link7 },
+      { number: 8, recording_url: link8 },
+      { number: 9, recording_url: link9 },
+    ]
+    expect(atRiskWords(r, 'P', 'L', missions('https://youtu.be/x', null, 'https://youtu.be/z'))).toBe('Hi Pooja, we missed you at the last two live classes of P. The recordings are waiting in your app: L . See you at the next live class!')
+    expect(atRiskWords(r, 'P', 'L', missions('https://youtu.be/x'))).toBe('Hi Pooja, we missed you at the last two live classes of P. A recording is waiting in your app: L . See you at the next live class!')
+    // No recording on either class they missed (one on a class they came to does not count), or none anywhere.
+    expect(atRiskWords(r, 'P', 'L', missions(null, 'https://youtu.be/y'))).toBe('Hi Pooja, we missed you at the last two live classes of P. Your app has what comes next: L . See you at the next live class!')
+    expect(atRiskWords(r, 'P', 'L', missions(null))).not.toContain('recording')
+    expect(atRiskWords({ ...r, reason: 'Missed two live classes' }, 'P', 'L', missions('https://youtu.be/x'))).not.toContain('recording')
   })
 })
 
@@ -102,6 +135,43 @@ describe('the AI check box on a To check card', () => {
 
   it('keeps what the AI wrote about the work', () => {
     expect(coachSummary('Photo 3 is dark; the rest are sharp.')).toBe('Photo 3 is dark; the rest are sharp.')
+  })
+
+  const OFF = 'The AI check is not switched on, so this one waits for you.'
+  const sent = { status: 'needs_review' as const, ai_score: null as number | null, ai_error: null as string | null, ai_checked_at: null as string | null, reviewed_at: null as string | null, reviewed_by_name: null as string | null, review_note: null as string | null }
+
+  it('says why a send waits for the coach only while it does wait', () => {
+    expect(waitingNote({ ...sent, ai_error: OFF })).toBe(OFF)
+    // The server keeps the sentence after the decision: a passed or sent-back card must not say it still waits.
+    expect(waitingNote({ ...sent, status: 'passed', ai_error: OFF })).toBeNull()
+    expect(waitingNote({ ...sent, status: 'needs_redo', ai_error: OFF })).toBeNull()
+    expect(waitingNote(sent)).toBeNull()
+  })
+
+  it('shows a score the coach gave as the coach’s, never as the AI’s', () => {
+    const coached = { ...sent, status: 'passed' as const, ai_score: 8, ai_error: OFF, reviewed_at: '2026-12-22T10:00:00.000Z', reviewed_by_name: 'Asha' }
+    // The AI never looked at this one: the 8 is Asha's.
+    expect(scoreBy(coached)).toBe('coach')
+    expect(decidedWords(coached)).toBe('Asha decided on 22 Dec · 8/10')
+    // The AI scored it and nobody has decided: the score is the AI's.
+    const ai = { ...sent, ai_score: 6, ai_checked_at: '2026-12-21T10:00:00.000Z' }
+    expect(scoreBy(ai)).toBe('ai')
+    expect(decidedWords(ai)).toBeNull()
+    // Passed by a person after the AI scored it: the pass stands at that score, shown with their name.
+    expect(scoreBy({ ...ai, status: 'passed', reviewed_at: '2026-12-22T10:00:00.000Z' })).toBe('coach')
+    // Sent back with a note: the AI's score stays the AI's, and the note is said.
+    const redo = { ...ai, status: 'needs_redo' as const, reviewed_at: '2026-12-22T10:00:00.000Z', reviewed_by_name: 'Asha', review_note: 'Fix the white balance' }
+    expect(scoreBy(redo)).toBe('ai')
+    expect(decidedWords(redo)).toBe('Asha decided on 22 Dec: “Fix the white balance”')
+    expect(scoreBy(sent)).toBeNull()
+  })
+})
+
+describe('a To check card on a phone', () => {
+  it('lets its one column shrink, so a long link is cut short and never pushes the card off the screen', () => {
+    // A grid column is as wide as its longest unbroken word unless it is told it may be narrower.
+    const card = readFileSync(join(import.meta.dirname, 'ToCheckTab.tsx'), 'utf8')
+    expect(card).toMatch(/className="mt-4 grid grid-cols-\[minmax\(0,1fr\)\] gap-5 lg:grid-cols-/)
   })
 })
 

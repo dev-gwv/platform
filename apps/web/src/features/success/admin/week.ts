@@ -236,13 +236,20 @@ export function nextLine(
 
 // ── Once the course has run ────────────────────────────────────────────
 
-/** "The course has ended: 9 graduated · 3 still to send · 2 waiting for you". */
+/**
+ * "The course has ended: 9 graduated · 3 still to send · 1 waits for the
+ * last class’s attendance · 2 waiting for you". A student whose certificate
+ * waits only for the last class to be counted has nothing left to send, and
+ * is said so, not counted among those who have.
+ */
 export function endedWords(o: Pick<Ov, 'students' | 'graduation'>): string {
   const g = o.graduation
-  const still = Math.max(0, o.students - g.graduated - g.waiting)
+  const counting = Math.max(0, g.counting)
+  const still = Math.max(0, o.students - g.graduated - g.waiting - counting)
   const parts = [
     `${g.graduated} graduated`,
     still > 0 ? `${still} still to send` : null,
+    counting > 0 ? `${counting} ${counting === 1 ? 'waits' : 'wait'} for the last class’s attendance` : null,
     g.waiting > 0 ? `${g.waiting} waiting for you` : null,
   ].filter(Boolean)
   return `The course has ended: ${parts.join(' · ')}`
@@ -254,7 +261,7 @@ export type NeedGo =
   | { to: 'settings'; section: 'list' | 'certificate' }
   | { to: 'attendance'; mission: number | null }
   | { to: 'check' }
-  | { to: 'students'; show: 'ready' | 'unpaid' }
+  | { to: 'students'; show: 'ready' | 'unpaid' | 'self,unpaid' }
   | { to: 'at_risk' }
 
 export interface NeedRow {
@@ -319,6 +326,16 @@ export function needRow(n: StNeed): NeedRow {
           go: { to: 'settings', section: 'certificate' },
         }
       }
+      if (n.reason === 'name') {
+        // The list gave them no name, and none is printed under its stand-in: each is named in their own drawer.
+        return {
+          key: 'finished:name',
+          text: `${students} finished and ${n.count === 1 ? 'has' : 'have'} no name yet`,
+          tone: 'neutral',
+          label: n.count === 1 ? 'See who' : 'See them',
+          go: { to: 'students', show: 'ready' },
+        }
+      }
       if (n.reason === 'unpaid') {
         return {
           key: 'finished:unpaid',
@@ -349,7 +366,8 @@ export function needRow(n: StNeed): NeedRow {
         text: `${plural(n.count, 'person', 'people')} joined by themselves this week`,
         tone: 'neutral',
         label: n.count === 1 ? 'See who' : 'See them',
-        go: { to: 'students', show: 'unpaid' },
+        // The ones the sentence is about: joined by themselves and still to be marked paid, not everyone unpaid.
+        go: { to: 'students', show: 'self,unpaid' },
       }
   }
 }
@@ -518,8 +536,19 @@ export function zoomIdFromLink(link: string): string | null {
 /** Said before anything is removed that students may be waiting on: once it is gone they may have sent everything. */
 const THEN_CERTIFICATES = ' Students who have then sent everything get their certificates.'
 
-/** What goes with a mission, said before it is removed. */
-export function removeMissionWords(m: Pick<OvMission, 'work'>, graduationOn: boolean): string {
+/**
+ * Would a certificate go out by itself the moment a student has everything
+ * sent? Only when the batch gives them by itself, its certificate has been
+ * looked at and saved, and the course has run (a batch marked finished
+ * counts as run). The server holds every certificate back on the same three;
+ * while one is missing, removing an assignment gives nobody anything, and
+ * the question must not say it does.
+ */
+export const certificatesGoOut = (o: Pick<Ov, 'batch' | 'course'>): boolean =>
+  o.batch.settings.graduation.auto_issue && o.batch.certificate_saved && o.course.done
+
+/** What goes with a mission, said before it is removed. `givesNow`: see `certificatesGoOut`. */
+export function removeMissionWords(m: Pick<OvMission, 'work'>, givesNow: boolean): string {
   const sends = m.work?.submitted ?? 0
   const what =
     sends > 0
@@ -527,15 +556,16 @@ export function removeMissionWords(m: Pick<OvMission, 'work'>, graduationOn: boo
       : m.work
         ? 'its attendance and its assignment'
         : 'its attendance'
-  return `This takes away ${what}.${graduationOn && m.work ? THEN_CERTIFICATES : ''}`
+  return `This takes away ${what}.${givesNow && m.work ? THEN_CERTIFICATES : ''}`
 }
 
 /**
  * What goes with an assignment, said before it is removed. With one fewer to
- * send, students who lacked only this one graduate at once, and a
- * certificate given is kept: the question says so first.
+ * send, students who lacked only this one graduate at once when the batch
+ * can give certificates now (`certificatesGoOut`), and a certificate given
+ * is kept: the question says so first.
  */
-export function removeAssignmentWords(sends: number, graduationOn: boolean): string {
+export function removeAssignmentWords(sends: number, givesNow: boolean): string {
   const what = sends > 0 ? `${sends === 1 ? '1 student’s' : `${sends} students’`} sent work goes with it, photos and points too.` : 'Nobody has sent anything to it yet.'
-  return `${what}${graduationOn ? THEN_CERTIFICATES : ''}`
+  return `${what}${givesNow ? THEN_CERTIFICATES : ''}`
 }

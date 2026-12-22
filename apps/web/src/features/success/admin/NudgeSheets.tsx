@@ -130,7 +130,7 @@ export function AtRiskSheet({ batch, overview, open, onClose }: { batch: StBatch
                     <span className="block truncate font-medium">{r.name}</span>
                     <span className="block text-sm text-muted-foreground">{r.reason}</span>
                   </span>
-                  <WhatsApp phone={r.phone} text={atRiskWords(r, batch.program_name, link)} name={r.name} />
+                  <WhatsApp phone={r.phone} text={atRiskWords(r, batch.program_name, link, overview.missions)} name={r.name} />
                 </li>
               ))}
             </ul>

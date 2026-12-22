@@ -6,6 +6,7 @@ import type { StStudentAssignment, StStudentState } from '@ipc/contracts'
 import { ApiError } from '@/shared/api/client'
 import { cn } from '@/shared/ui/cn'
 import { fetchStudentFile, SendStalled, useSendAssignment } from '../student-api'
+import { whatToChange } from './check-note'
 import { heldCertificate, sentLine, serverIsOld } from './journey'
 import { clearDraft, MAX_FILE_BYTES, newSendId, readDraft, roomFor, sendHint, writeDraft } from './send-check'
 import { kindOfFile, smallPhoto } from './shrink'
@@ -264,7 +265,7 @@ function SubmitForm({
   }
 
   const late = isOver(a.due_at, now)
-  const change = again ? (earlier.review_note ?? earlier.ai_summary) : null
+  const change = again ? whatToChange(earlier) : null
   const progress = send.progress
   return (
     <div className="space-y-4 pb-4">

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { StAssignment } from '@ipc/contracts'
 import { at, testBatch, testMission, testOverview } from './fixtures'
+import { readShow } from './students-logic'
 import {
+  certificatesGoOut,
   currentMission,
   endedWords,
   graduationLine,
@@ -200,6 +202,9 @@ describe('Needs you', () => {
     expect(say(need('finished', 3, { reason: 'unpaid' }))).toBe('neutral: 3 students finished and are not marked paid [See them]')
     expect(say(need('finished', 3, { reason: 'design' }))).toBe('neutral: 3 students finished. Look at the certificate once, then give them. [Open the certificate]')
     expect(say(need('finished', 1, { reason: 'coach' }))).toBe('neutral: 1 student finished. Give the certificate. [Give the certificate]')
+    // The list gave them no name: nothing is printed under its stand-in, so "Give the certificate" would give nothing.
+    expect(say(need('finished', 1, { reason: 'name' }))).toBe('neutral: 1 student finished and has no name yet [See who]')
+    expect(say(need('finished', 2, { reason: 'name' }))).toBe('neutral: 2 students finished and have no name yet [See them]')
     expect(say(need('at_risk', 5))).toBe('neutral: 5 students missed the last two live classes [Nudge them]')
     expect(say(need('self_joined', 2))).toBe('neutral: 2 people joined by themselves this week [See them]')
   })
@@ -210,7 +215,9 @@ describe('Needs you', () => {
     expect(go('to_link', { missions: [8, 9] })).toEqual({ to: 'attendance', mission: 8 })
     expect(go('finished', { reason: 'design' })).toEqual({ to: 'settings', section: 'certificate' })
     expect(go('finished', { reason: 'unpaid' })).toEqual({ to: 'students', show: 'ready' })
-    expect(go('self_joined')).toEqual({ to: 'students', show: 'unpaid' })
+    // Not the whole Not paid list: the students who joined by themselves and are still to be marked paid.
+    expect(go('self_joined')).toEqual({ to: 'students', show: 'self,unpaid' })
+    expect(readShow('self,unpaid')).toEqual({ stage: null, unpaid: true, self: true })
     expect(go('at_risk')).toEqual({ to: 'at_risk' })
   })
 
@@ -240,7 +247,7 @@ describe('Needs you', () => {
 describe('graduation, the end of the course and a new batch', () => {
   it('says how the batch stands in one line', () => {
     const o = testOverview({
-      graduation: { graduated: 2, waiting: 0, close: 4, behind: 3, rule: 'To graduate, send every assignment.' },
+      graduation: { graduated: 2, waiting: 0, close: 4, behind: 3, rule: 'To graduate, send every assignment.', counting: 0 },
       mission_last: 12,
       course: { done: false, last_live_at: new Date('2027-01-10T20:00:00+05:30').toISOString(), planned: 12, made: 12 },
     })
@@ -250,18 +257,28 @@ describe('graduation, the end of the course and a new batch', () => {
       starts: 'Certificates start after Mission 12 · Sun 10 Jan',
     })
     expect(graduationLine(testOverview())?.counts).toBe('Nobody has graduated yet')
-    expect(graduationLine(testOverview({ graduation: { graduated: 0, waiting: 2, close: 0, behind: 0, rule: 'x' } }))?.counts).toBe('2 finished')
+    expect(graduationLine(testOverview({ graduation: { graduated: 0, waiting: 2, close: 0, behind: 0, rule: 'x', counting: 0 } }))?.counts).toBe('2 finished')
     expect(graduationLine(testOverview({ course: { done: false, last_live_at: null, planned: 12, made: 9 } }))?.starts).toBe('Certificates start after the last live class')
     expect(graduationLine(testOverview({ course: { done: true, last_live_at: null, planned: 12, made: 12 } }))?.starts).toBeNull()
     // A server that has not been updated sends no rule: the line is not shown.
-    expect(graduationLine(testOverview({ graduation: { graduated: 0, waiting: 0, close: 0, behind: 0, rule: '' } }))).toBeNull()
+    expect(graduationLine(testOverview({ graduation: { graduated: 0, waiting: 0, close: 0, behind: 0, rule: '', counting: 0 } }))).toBeNull()
   })
 
   it('says how the course ended', () => {
-    expect(endedWords({ students: 14, graduation: { graduated: 9, waiting: 2, close: 0, behind: 3, rule: 'x' } })).toBe(
+    expect(endedWords({ students: 14, graduation: { graduated: 9, waiting: 2, close: 0, behind: 3, rule: 'x', counting: 0 } })).toBe(
       'The course has ended: 9 graduated · 3 still to send · 2 waiting for you',
     )
-    expect(endedWords({ students: 8, graduation: { graduated: 8, waiting: 0, close: 0, behind: 0, rule: 'x' } })).toBe('The course has ended: 8 graduated')
+    expect(endedWords({ students: 8, graduation: { graduated: 8, waiting: 0, close: 0, behind: 0, rule: 'x', counting: 0 } })).toBe('The course has ended: 8 graduated')
+  })
+
+  it('does not count a student who waits only for the last class’s attendance as still to send', () => {
+    // 9 students: 6 graduated, 2 have work left, 1 has sent everything and waits for the last class to be counted.
+    expect(endedWords({ students: 9, graduation: { graduated: 6, waiting: 0, close: 0, behind: 0, rule: 'x', counting: 1 } })).toBe(
+      'The course has ended: 6 graduated · 2 still to send · 1 waits for the last class’s attendance',
+    )
+    expect(endedWords({ students: 9, graduation: { graduated: 6, waiting: 1, close: 0, behind: 0, rule: 'x', counting: 2 } })).toBe(
+      'The course has ended: 6 graduated · 2 wait for the last class’s attendance · 1 waiting for you',
+    )
   })
 
   it('shows the set-up steps until a live class has started, each staying until done', () => {
@@ -287,7 +304,7 @@ describe('graduation, the end of the course and a new batch', () => {
     expect(setupSteps(running).some((s) => !s.done)).toBe(true)
     expect(settingUp(running, now)).toBe(false)
     // An older server knows no certificates: that step is left out.
-    expect(setupSteps(testOverview({ graduation: { graduated: 0, waiting: 0, close: 0, behind: 0, rule: '' } })).map((s) => s.key)).toEqual(['students', 'zoom', 'join'])
+    expect(setupSteps(testOverview({ graduation: { graduated: 0, waiting: 0, close: 0, behind: 0, rule: '', counting: 0 } })).map((s) => s.key)).toEqual(['students', 'zoom', 'join'])
   })
 })
 
@@ -314,7 +331,23 @@ describe('a row on Missions', () => {
   it('says before an assignment is removed that it can give certificates at once', () => {
     expect(removeAssignmentWords(3, true)).toBe('3 students’ sent work goes with it, photos and points too. Students who have then sent everything get their certificates.')
     expect(removeAssignmentWords(0, true)).toBe('Nobody has sent anything to it yet. Students who have then sent everything get their certificates.')
-    // A server that knows no graduation gives nothing, so nothing is said about it.
+    // Nothing would be given, so nothing is said about it.
     expect(removeAssignmentWords(1, false)).toBe('1 student’s sent work goes with it, photos and points too.')
+  })
+
+  it('speaks of certificates only when one could really go out by itself', () => {
+    const batch = (over: { saved?: boolean; auto?: boolean } = {}) => {
+      const b = testBatch({ certificate_saved: over.saved ?? true })
+      return { ...b, settings: { ...b.settings, graduation: { ...b.settings.graduation, auto_issue: over.auto ?? true } } }
+    }
+    const ended = { done: true, last_live_at: null, planned: 12, made: 12 }
+    const running = { ...ended, done: false }
+    expect(certificatesGoOut({ batch: batch(), course: ended })).toBe(true)
+    // Mission 9 of 12: nobody graduates before the course has run.
+    expect(certificatesGoOut({ batch: batch(), course: running })).toBe(false)
+    // The certificate was never looked at and saved: none is given by itself.
+    expect(certificatesGoOut({ batch: batch({ saved: false }), course: ended })).toBe(false)
+    // "Give certificates by themselves" is off: the admin gives each one.
+    expect(certificatesGoOut({ batch: batch({ auto: false }), course: ended })).toBe(false)
   })
 })

@@ -8,6 +8,7 @@ import { Skeleton } from '@/shared/ui/skeleton'
 import { Wordmark } from '@/shared/ui/wordmark'
 import { useVerifyCertificate } from '@/features/success/student-api'
 import { Picture } from '@/features/success/student/CertificatePage'
+import { printedAs } from '@/features/success/student/journey'
 import { PRIMARY } from '@/features/success/student/ui'
 import { longDay } from '@/features/success/student/when'
 import { W } from '@/features/success/student/words'
@@ -17,7 +18,10 @@ import { W } from '@/features/success/student/words'
  * printed link open, `/c/<code>`. No sign-in. It shows only what the verify
  * route sends -- the certificate itself, or that it was taken back, or that
  * no certificate has this code -- and nothing about the student beyond the
- * name printed on it.
+ * name printed on it. A certificate given before its student's name was
+ * known is printed with the list's stand-in ("Student 0005"): it is real,
+ * and is said to be, but the stand-in is nobody's name, so it is neither
+ * listed as one nor drawn.
  */
 export function CertificateCheckPage() {
   const { code: raw } = useParams({ strict: false }) as { code?: string }
@@ -53,14 +57,7 @@ export function CertificateCheckPage() {
               </button>
             </div>
           ) : status === 'valid' && doc ? (
-            <>
-              <div className="flex items-center gap-3 rounded-2xl border border-tone-green/40 bg-tone-green-soft/60 p-4">
-                <CheckCircle2 className="size-8 shrink-0 text-tone-green" aria-hidden />
-                <h1 className="text-[22px] font-bold leading-tight tracking-tight">{W.check_page.real}</h1>
-              </div>
-              <Picture doc={doc} saveOnly />
-              <Details doc={doc} />
-            </>
+            <RealCertificate doc={doc} />
           ) : status === 'revoked' ? (
             <Verdict icon={<ShieldX className="size-8 shrink-0 text-tone-rose" aria-hidden />} title={W.check_page.notValid} note={W.check_page.notValidNote} tone="rose" />
           ) : (
@@ -72,6 +69,21 @@ export function CertificateCheckPage() {
         </footer>
       </div>
     </div>
+  )
+}
+
+/** A certificate that stands: the verdict, the certificate itself, and what it says as words. */
+export function RealCertificate({ doc }: { doc: StCertificateDoc }) {
+  return (
+    <>
+      <div className="flex items-center gap-3 rounded-2xl border border-tone-green/40 bg-tone-green-soft/60 p-4">
+        <CheckCircle2 className="size-8 shrink-0 text-tone-green" aria-hidden />
+        <h1 className="text-[22px] font-bold leading-tight tracking-tight">{W.check_page.real}</h1>
+      </div>
+      {/* With only the stand-in on it there is no picture to show or save: the facts below are the whole answer. */}
+      {printedAs(doc.certificate.name) !== null && <Picture doc={doc} saveOnly />}
+      <Details doc={doc} />
+    </>
   )
 }
 
@@ -90,7 +102,8 @@ function Verdict({ icon, title, note, tone }: { icon: React.ReactNode; title: st
 /** What the certificate says, as words: for a reader the picture is too small for, and for a screen reader. */
 function Details({ doc }: { doc: StCertificateDoc }) {
   const rows: [string, string][] = [
-    [W.check_page.name, doc.certificate.name],
+    // The row is left out while the name is the stand-in.
+    [W.check_page.name, printedAs(doc.certificate.name) ?? ''],
     [W.check_page.program, doc.program_name],
     [W.check_page.batch, doc.batch_name],
     [W.check_page.givenBy, doc.studio],

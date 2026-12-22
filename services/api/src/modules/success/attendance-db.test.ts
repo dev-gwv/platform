@@ -689,8 +689,8 @@ describe('the list pushed by TagMango / Pabbly', () => {
   it('a failed payment adds the student without turning paid on, and never turns a hand-switched one back on', async () => {
     expect((await push(key, { name: 'Pending Pal', phone: '9000000021', status: 'failed' })).body).toMatchObject({ added: 1 })
     expect((await q<{ paid: boolean }>(`select paid from st_members where phone_norm = '9000000021'`))[0]!.paid).toBe(false)
-    // Later their payment goes through.
-    await push(key, { phone: '9000000021', status: 'captured' })
+    // Later their payment goes through. The order's own stage ("confirmed") is not a word for paid, and is not asked to be.
+    expect((await push(key, { phone: '9000000021', payment_status: 'paid', order_status: 'confirmed' })).body).toEqual({ ok: true, added: 0, updated: 1, removed: 0, unpaid: 0 })
     expect((await q<{ paid: boolean; name: string }>(`select paid, name from st_members where phone_norm = '9000000021'`))[0]).toEqual({ paid: true, name: 'Pending Pal' })
     await admin(`/members/${PRIYA}`, 'PATCH', { paid: false })
     expect((await push(key, { phone: '9876543210' })).body).toEqual({ ok: true, added: 0, updated: 1, removed: 0, unpaid: 1 })
@@ -902,11 +902,23 @@ describe('Zoom', () => {
     expect((await admin(`/missions/${MX}/zoom-sync`, 'POST')).status).toBe(404)
   })
 
+  /** What the attendance dialog shows for the class as it is stored, in the sentence's own words. */
+  const asStored = async (mission: string) => {
+    const { rows } = await viewOfMission(mission)
+    const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
+    const came = rows.filter((x) => x.member_id && (x.minutes > 0 || x.stayed_to_end)).length
+    const toLink = rows.filter((x) => !x.member_id && x.matched_by !== 'ignored').length
+    const kept = rows.filter((x) => x.member_id && x.by_hand).length
+    return `Zoom is in: ${n(came, 'student', 'students')} came${toLink ? `, ${n(toLink, 'name', 'names')} to link` : ''}.${kept ? ` ${n(kept, 'mark', 'marks')} made by hand stayed as ${kept === 1 ? 'it was' : 'they were'}.` : ''}`
+  }
+
   it('reads a mission with no meeting of its own from the batch’s weekly one, and keeps marks made by hand', async () => {
     m5 = stMission.parse((await admin(`/batches/${B7}/missions`, 'POST', { number: 5, title: 'Light two', live_at: new Date(live5).toISOString() })).body).id
     await admin(`/missions/${m5}/attendance/manual`, 'PUT', { member_id: SNEHA, mark: 'present' })
     const r = await syncMissionFromZoom(env, m5, zoom(live5))
-    expect(r).toEqual({ ok: true, message: 'Zoom is in: 2 students came, 1 name to link.', moved: null })
+    // Zoom never saw Sneha. She came, by her mark: she is one of the three, and hers is the mark that stayed.
+    expect(r).toEqual({ ok: true, message: 'Zoom is in: 3 students came, 1 name to link. 1 mark made by hand stayed as it was.', moved: null })
+    expect(r.message).toBe(await asStored(m5))
     expect((await rowsOf(m5)).map((x) => [x.zoom_name, x.member_id, x.matched_by, x.by_hand])).toEqual([
       ['Priya Shah', PRIYA, 'name', false],
       // His email registered with his number: matched by phone.
@@ -922,27 +934,37 @@ describe('Zoom', () => {
     // Zoom has Priya in the room for the two hours. Her coach marks her absent by hand: it was not her on that phone.
     await admin(`/missions/${m5}/attendance/manual`, 'PUT', { member_id: PRIYA, mark: 'absent' })
     const one = await syncMissionFromZoom(env, m5, zoom(live5))
-    expect(one).toEqual({ ok: true, message: 'Zoom is in: 1 student came, 1 name to link. 1 mark made by hand stayed as it was.', moved: null })
+    // Rohan by Zoom and Sneha by her mark came; Priya's mark and Sneha's stood.
+    expect(one).toEqual({ ok: true, message: 'Zoom is in: 2 students came, 1 name to link. 2 marks made by hand stayed as they were.', moved: null })
+    expect(one.message).toBe(await asStored(m5))
     expect(await rowOf(m5, PRIYA)).toMatchObject({ by_hand: true, minutes: 0, stayed_to_end: false, zoom_name: 'Priya Shah' })
-    // A second mark, "left early": he still came, by his mark.
+    // A third mark, "left early": he still came, by his mark.
     await admin(`/missions/${m5}/attendance/manual`, 'PUT', { member_id: ROHAN, mark: 'left' })
-    expect((await syncMissionFromZoom(env, m5, zoom(live5))).message).toBe('Zoom is in: 1 student came, 1 name to link. 2 marks made by hand stayed as they were.')
-    // Undone, both are counted as Zoom saw them again.
+    const two = await syncMissionFromZoom(env, m5, zoom(live5))
+    expect(two.message).toBe('Zoom is in: 2 students came, 1 name to link. 3 marks made by hand stayed as they were.')
+    expect(two.message).toBe(await asStored(m5))
+    // Undone, both are counted as Zoom saw them again; Sneha's mark is still the one that stayed.
     await admin(`/missions/${m5}/attendance/manual`, 'PUT', { member_id: PRIYA, mark: 'clear' })
     await admin(`/missions/${m5}/attendance/manual`, 'PUT', { member_id: ROHAN, mark: 'clear' })
-    expect((await syncMissionFromZoom(env, m5, zoom(live5))).message).toBe('Zoom is in: 2 students came, 1 name to link.')
+    expect((await syncMissionFromZoom(env, m5, zoom(live5))).message).toBe('Zoom is in: 3 students came, 1 name to link. 1 mark made by hand stayed as it was.')
+    // A student who was taken off the list is in neither number, as in the dialog.
+    await q(`update st_members set archived_at = now() where id = $1`, [SNEHA])
+    const without = await syncMissionFromZoom(env, m5, zoom(live5))
+    expect(without.message).toBe('Zoom is in: 2 students came, 1 name to link.')
+    expect(without.message).toBe(await asStored(m5))
+    await q(`update st_members set archived_at = null where id = $1`, [SNEHA])
   })
 
   it('says the class ran at another time, scores it on that time, and leaves the mission where it is', async () => {
     const r = await syncMissionFromZoom(env, m5, zoom(live5 + 245 * 60_000))
     // The room emptied when the second-last person left, at 5:03. The answer carries the real start, for the screen to offer the move.
     const offer = { note: 'The class ran 3:05–5:03 pm, not 11 am.', live_at: new Date(live5 + 245 * 60_000).toISOString() }
-    expect(r).toEqual({ ok: true, message: 'Zoom is in: 2 students came, 1 name to link. The class ran 3:05–5:03 pm, not 11 am.', moved: offer })
+    expect(r).toEqual({ ok: true, message: 'Zoom is in: 3 students came, 1 name to link. 1 mark made by hand stayed as it was. The class ran 3:05–5:03 pm, not 11 am.', moved: offer })
     expect(await rowOf(m5, PRIYA)).toMatchObject({ minutes: 118, stayed_to_end: true })
     expect(new Date((await missionRow(m5)).live_at).getTime()).toBe(live5)
     // Asked to follow it (the admin's own button, never the cron), the mission moves to the real start.
     const moved = await syncMissionFromZoom(env, m5, zoom(live5 + 245 * 60_000), { move: true })
-    expect(moved.message).toBe('Zoom is in: 2 students came, 1 name to link. The class ran 3:05–5:03 pm, not 11 am. Mission 5 now starts at 3:05 pm.')
+    expect(moved.message).toBe('Zoom is in: 3 students came, 1 name to link. 1 mark made by hand stayed as it was. The class ran 3:05–5:03 pm, not 11 am. Mission 5 now starts at 3:05 pm.')
     expect(moved.moved).toBeNull()
     expect(new Date((await missionRow(m5)).live_at).getTime()).toBe(live5 + 245 * 60_000)
     await q(`update st_missions set live_at = $1 where id = $2`, [new Date(live5).toISOString(), m5])
@@ -977,6 +999,31 @@ describe('Zoom', () => {
     expect(await missionRow(MX)).toMatchObject({ zoom_synced_at: null, zoom_sync_error: null, attendance_source: null })
     // Mission 3 has not run yet.
     expect((await missionRow(M3)).zoom_sync_error).toBeNull()
+  })
+
+  it('reads the class alone when another class ran on the same link half an hour before it', async () => {
+    // 9:00-10:30 am, another batch's four on the weekly link. This class: 11:00 am-12:30 pm.
+    const t = (min: number) => new Date(live5 + min * 60_000).toISOString()
+    const theirs = ['Other One', 'Other Two', 'Other Three', 'Other Four'].map((name) => ({ name, join_time: t(-120), leave_time: t(-30) }))
+    const ours = [
+      { name: 'Priya Shah', join_time: t(0), leave_time: t(90) },
+      { name: 'R', user_email: 'zoomer@mail.test', join_time: t(0), leave_time: t(90) },
+      { name: 'Redmi Note 9', join_time: t(0), leave_time: t(90) },
+    ]
+    const twoClasses = async (url: string) => {
+      if (url.includes('oauth')) return Response.json({ access_token: 't', expires_in: 3600 })
+      if (url.includes('/registrants')) return Response.json({ registrants: [{ email: 'zoomer@mail.test', phone: '+91 98111 22244' }] })
+      if (url.includes('/instances')) return Response.json({ meetings: [{ uuid: 'theirs', start_time: t(-121) }, { uuid: 'ours', start_time: t(-1) }] })
+      // The meeting ID alone answers with the latest session, which is this class.
+      return Response.json({ participants: url.includes('/report/meetings/theirs/') ? theirs : ours })
+    }
+    const r = await syncMissionFromZoom(env, m5, twoClasses)
+    // Not "The class ran 9 am–12:30 pm": on its planned clock, nobody of the other class to link, and nothing to move.
+    expect(r).toEqual({ ok: true, message: 'Zoom is in: 3 students came, 1 name to link. 1 mark made by hand stayed as it was.', moved: null })
+    expect((await rowsOf(m5)).map((x) => x.zoom_name)).toEqual(['Priya Shah', 'R', 'Redmi Note 9', null])
+    // In class for all of its 90 minutes: stayed.
+    expect(await rowOf(m5, PRIYA)).toMatchObject({ minutes: 90, stayed_to_end: true })
+    expect(await rowOf(m5, ROHAN)).toMatchObject({ minutes: 90, stayed_to_end: true })
   })
 })
 
@@ -1135,6 +1182,106 @@ describe('a name taken off a student, and a second device taken off again', () =
     expect(await rowOf(N1, CHITRA)).toMatchObject({ zoom_name: 'Chitra Nair + iPhone', minutes: 120 })
     await admin(`/missions/${N1}/attendance/manual`, 'PUT', { member_id: ASHA, mark: 'clear' })
     expect(await rowOf(N1, ASHA)).toMatchObject({ by_hand: false, minutes: 117 })
+  })
+})
+
+describe('two people under one Zoom name, and a device on a row that holds a mark made by hand', () => {
+  // The class ran 8-10 pm. Two people came as "iPhone": one signed in to Zoom with Asha's email, one with none.
+  const csv = report(LIVE_N2, [
+    ['iPhone', 'asha@mail.test', 0, 120],
+    ['iPhone', '', 5, 100],
+    ['Esha Jain', '', 0, 120],
+    ['Farid Khan', '', 0, 120],
+    ['Galaxy S21', '', 10, 70],
+  ])
+  const STALE = 'Someone else changed this row just now. Check it and try again.'
+  const loose = async (name: string) => (await rowsOf(N2)).find((r) => r.zoom_name === name && !r.member_id)
+  const emailOf = async (id: string) => (await q<{ zoom_email: string | null }>(`select zoom_email from st_attendance where id = $1`, [id]))[0]?.zoom_email
+
+  beforeAll(async () => {
+    await q(`update st_members set email = 'asha@mail.test' where id = $1`, [ASHA])
+  })
+  // Mission two is left as the next tests expect it: nothing recorded, nobody marked.
+  afterAll(async () => {
+    await q(`delete from st_attendance where mission_id = $1`, [N2])
+    await q(`update st_missions set attendance_source = null where id = $1`, [N2])
+    await q(`update st_members set email = null where id = $1`, [ASHA])
+  })
+
+  it('"Not this student" on the one with an email leaves the other student’s device with her when the file is saved again', async () => {
+    expect((await admin(`/missions/${N2}/attendance/csv`, 'POST', { csv, save: true })).status).toBe(200)
+    const hers = (await rowOf(N2, ASHA))!
+    expect(hers).toMatchObject({ zoom_name: 'iPhone', matched_by: 'email', minutes: 120 })
+    const other = (await loose('iPhone'))!
+    expect((await admin(`/attendance/${other.id}`, 'PATCH', { member_id: CHITRA })).body).toEqual({ ok: true, merged: false })
+    expect((await admin(`/attendance/${hers.id}`, 'PATCH', { member_id: null })).body).toEqual({ ok: true, merged: false })
+    expect(await rowOf(N2, CHITRA)).toMatchObject({ zoom_name: 'iPhone', matched_by: 'manual', minutes: 95 })
+
+    expect((await admin(`/missions/${N2}/attendance/csv`, 'POST', { csv, save: true })).status).toBe(200)
+    // Chitra still has her phone, and the "no" is still only about the one that came with Asha's email.
+    const chitra = (await rowOf(N2, CHITRA))!
+    expect(chitra).toMatchObject({ zoom_name: 'iPhone', matched_by: 'manual', minutes: 95 })
+    expect(await emailOf(chitra.id)).toBeNull()
+    const refused = (await loose('iPhone'))!
+    expect(refused).toMatchObject({ matched_by: 'manual', minutes: 120 })
+    expect(await emailOf(refused.id)).toBe('asha@mail.test')
+    expect(await rowOf(N2, ASHA)).toBeUndefined()
+    expect((await viewOfMission(N2)).absent.map((a) => a.name)).toEqual(['Asha Rao', 'Dev Mehta'])
+  })
+
+  it('a device linked by mistake to a student who holds only a mark made by hand comes off, and her mark stays', async () => {
+    // Asha came; her coach marks her by hand. Then the "Galaxy S21" is given to her by mistake.
+    await admin(`/missions/${N2}/attendance/manual`, 'PUT', { member_id: ASHA, mark: 'present' })
+    const galaxy = (await loose('Galaxy S21'))!
+    expect((await admin(`/attendance/${galaxy.id}`, 'PATCH', { member_id: ASHA })).body).toEqual({ ok: true, merged: true })
+    const joined = (await rowOf(N2, ASHA))!
+    expect(joined).toMatchObject({ zoom_name: 'Galaxy S21', by_hand: true, minutes: 120, stayed_to_end: true })
+
+    // "Not this student": only what Zoom saw goes back under "Who is this?", as Zoom counted it.
+    expect((await admin(`/attendance/${joined.id}`, 'PATCH', { member_id: null })).body).toEqual({ ok: true, merged: false })
+    const mark = (await rowOf(N2, ASHA))!
+    expect(mark).toMatchObject({ by_hand: true, minutes: 120, stayed_to_end: true, matched_by: 'manual', zoom_name: null, joined_at: null, left_at: null })
+    // The Zoom name keeps the row the screen pressed, so the next pick for it finds it.
+    expect(await loose('Galaxy S21')).toMatchObject({ id: joined.id, matched_by: 'manual', by_hand: false, minutes: 60, stayed_to_end: false })
+    const v = await viewOfMission(N2)
+    expect(v.rows.find((r) => r.member_id === ASHA)).toMatchObject({ by_hand: true, minutes: 120, zoom_name: '', parts: [] })
+    expect(v.absent.map((a) => a.name)).toEqual(['Dev Mehta'])
+    // Undo on her mark still works, and leaves no row: Zoom never saw her.
+    await admin(`/missions/${N2}/attendance/manual`, 'PUT', { member_id: ASHA, mark: 'clear' })
+    expect(await rowOf(N2, ASHA)).toBeUndefined()
+  })
+
+  it('"Change" gives the next student only what Zoom saw, never the first student’s mark', async () => {
+    const dev = (await q<{ id: string }>(`select id from st_members where batch_id = $1 and phone_norm = '9100000003'`, [BN]))[0]!.id
+    await admin(`/missions/${N2}/attendance/manual`, 'PUT', { member_id: ASHA, mark: 'left' })
+    const galaxy = (await loose('Galaxy S21'))!
+    await admin(`/attendance/${galaxy.id}`, 'PATCH', { member_id: ASHA })
+    const joined = (await rowOf(N2, ASHA))!
+    expect(joined).toMatchObject({ zoom_name: 'Galaxy S21', by_hand: true, minutes: 60, stayed_to_end: false })
+
+    // To a student with no row: he gets the Galaxy's own hour, not by hand.
+    expect((await admin(`/attendance/${joined.id}`, 'PATCH', { member_id: dev })).body).toEqual({ ok: true, merged: false })
+    expect(await rowOf(N2, dev)).toMatchObject({ id: joined.id, zoom_name: 'Galaxy S21', by_hand: false, matched_by: 'manual', minutes: 60 })
+    expect(await rowOf(N2, ASHA)).toMatchObject({ by_hand: true, minutes: 60, stayed_to_end: false, zoom_name: null, joined_at: null })
+
+    // To a student who has a row: joined into hers, which is not marked by hand for it.
+    await admin(`/attendance/${joined.id}`, 'PATCH', { member_id: ASHA })
+    const again = (await rowOf(N2, ASHA))!
+    expect(again).toMatchObject({ zoom_name: 'Galaxy S21', by_hand: true, minutes: 60 })
+    expect((await admin(`/attendance/${again.id}`, 'PATCH', { member_id: CHITRA })).body).toEqual({ ok: true, merged: true })
+    expect(await rowOf(N2, CHITRA)).toMatchObject({ zoom_name: 'iPhone + Galaxy S21', by_hand: false, minutes: 95 })
+    expect(await rowOf(N2, ASHA)).toMatchObject({ by_hand: true, minutes: 60, stayed_to_end: false, zoom_name: null })
+    expect(await rowOf(N2, dev)).toBeUndefined()
+
+    // A row that holds the mark alone has no Zoom name to take off or to give away: refused, and the mark is still hers.
+    const mark = (await rowOf(N2, ASHA))!
+    for (const body of [{ member_id: null }, { member_id: null, ignore: true }, { member_id: CHITRA }]) {
+      const no = await admin(`/attendance/${mark.id}`, 'PATCH', body)
+      expect(no.status).toBe(409)
+      expect(no.body.error).toBe(STALE)
+    }
+    expect(await rowOf(N2, ASHA)).toMatchObject({ id: mark.id, by_hand: true, minutes: 60 })
+    expect(await rowOf(N2, CHITRA)).toMatchObject({ by_hand: false, minutes: 95 })
   })
 })
 

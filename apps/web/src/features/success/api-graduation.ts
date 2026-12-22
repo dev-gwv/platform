@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   stBatchDryRun,
   stCertificateDoc,
@@ -13,7 +13,7 @@ import {
 } from '@ipc/contracts'
 import type { StCertificateDesign, StCertificateDoc, StSettings } from '@ipc/contracts'
 import { callApi } from '@/shared/api/client'
-import { adminKeys } from './api'
+import { adminKeys, asRead } from './api'
 
 /**
  * Graduation, certificates and the student list, studio side (0344): the
@@ -33,6 +33,17 @@ export const graduationKeys = {
   sends: (batchId: string) => ['success-admin', 'student-sends', batchId] as const,
 }
 
+const studentList = stMember.array()
+const sendList = stQueueItem.array()
+const certificateList = stCertificateRow.array()
+// A kept answer is read through its contract again (`asRead`): one function a list, made once.
+const read = {
+  students: asRead(studentList),
+  sends: asRead(sendList),
+  certificates: asRead(certificateList),
+  doc: asRead(stCertificateDoc),
+}
+
 function useWrite<V, T extends z.ZodTypeAny>(fn: (v: V) => Promise<z.infer<T>>) {
   const qc = useQueryClient()
   return useMutation({
@@ -47,7 +58,8 @@ function useWrite<V, T extends z.ZodTypeAny>(fn: (v: V) => Promise<z.infer<T>>) 
 export const useStudents = (batchId: string) =>
   useQuery({
     queryKey: graduationKeys.students(batchId),
-    queryFn: () => callApi(`/success/batches/${batchId}/members?removed=1`, { responseSchema: stMember.array() }),
+    queryFn: () => callApi(`/success/batches/${batchId}/members?removed=1`, { responseSchema: studentList }),
+    select: read.students,
   })
 
 export interface StudentBody {
@@ -90,19 +102,20 @@ export const useBatchSends = (batchId: string, enabled: boolean) =>
     queryKey: graduationKeys.sends(batchId),
     enabled,
     staleTime: 30_000,
-    queryFn: () =>
-      callApi(`/success/batches/${batchId}/submissions?which=all`, { responseSchema: stQueueItem.array() }),
+    queryFn: () => callApi(`/success/batches/${batchId}/submissions?which=all`, { responseSchema: sendList }),
+    select: read.sends,
   })
 
 // ── Certificates ───────────────────────────────────────────────────────
 
-export const useCertificates = (batchId: string, enabled = true) =>
-  useQuery({
+export const certificatesQuery = (batchId: string, enabled = true) =>
+  queryOptions({
     queryKey: graduationKeys.certificates(batchId),
     enabled,
-    queryFn: () =>
-      callApi(`/success/batches/${batchId}/certificates`, { responseSchema: stCertificateRow.array() }),
+    queryFn: () => callApi(`/success/batches/${batchId}/certificates`, { responseSchema: certificateList }),
+    select: read.certificates,
   })
+export const useCertificates = (batchId: string, enabled = true) => useQuery(certificatesQuery(batchId, enabled))
 
 /** Everything needed to draw one certificate. */
 export const useCertificateDoc = (certificateId: string | null) =>
@@ -110,6 +123,7 @@ export const useCertificateDoc = (certificateId: string | null) =>
     queryKey: graduationKeys.doc(certificateId ?? ''),
     enabled: !!certificateId,
     queryFn: () => callApi(`/success/certificates/${certificateId}/doc`, { responseSchema: stCertificateDoc }),
+    select: read.doc,
   })
 
 /** Every certificate of the batch that stands, for "Download all certificates". Asked on the press, not kept. */

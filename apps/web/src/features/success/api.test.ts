@@ -3,7 +3,8 @@ import { MutationObserver, QueryClient } from '@tanstack/react-query'
 import { stAttendanceView, type z } from '@ipc/contracts'
 import { ApiError } from '@/shared/api/client'
 import { testId, testMission } from './admin/fixtures'
-import { adminKeys, afterWrite, linkAttendanceOptions, linkBody, markAttendanceOptions, zoomSyncBody } from './api'
+import { isUnsaved, savedWords } from './admin/attendance'
+import { adminKeys, afterWrite, attendanceCsvOptions, linkAttendanceOptions, linkBody, markAttendanceOptions, zoomSyncBody } from './api'
 
 // The server's answers are given by hand here; the rest of the client stays as it is.
 const callApi = vi.hoisted(() => vi.fn())
@@ -144,6 +145,23 @@ describe('linking names, one after another', () => {
     onScreen()
   })
 
+  it('shows a name taken off a joined row at once, as a row nothing can be done to until the class is read again', async () => {
+    const answer = later<{ ok: boolean }>()
+    callApi.mockReturnValueOnce(answer.promise)
+    const links = new MutationObserver(qc, linkAttendanceOptions(qc, mission.id))
+    const press = links.mutate({ id: 'row-1', member_id: null, part: 2, part_name: 'iPhone' })
+    await tick()
+    const loose = () => (qc.getQueryData<AttendanceView>(key)?.rows ?? []).filter((r) => !r.member_id && r.zoom_name === 'iPhone')
+    // On screen under "Who is this?" while the first answer is on its way. Its key is the screen's own:
+    // a link sent for it would find no row, so the dialog offers no picker for it yet.
+    expect(loose().map(isUnsaved)).toEqual([true])
+    expect(isUnsaved(shown(qc, 'row-2')!)).toBe(false)
+    answer.resolve({ ok: true })
+    await press
+    // The class is marked to be read again: the server's own row, with its own key, takes its place.
+    expect(qc.getQueryState(key)?.isInvalidated).toBe(true)
+  })
+
   it('goes back at once when the only link fails', async () => {
     callApi.mockRejectedValueOnce(new Error('offline'))
     const links = new MutationObserver(qc, linkAttendanceOptions(qc, mission.id))
@@ -232,6 +250,62 @@ describe('marking by hand, one student after another', () => {
     const marks = new MutationObserver(qc, markAttendanceOptions(qc, mission.id))
     await expect(marks.mutate({ member_id: testId(1), name: 'Divya', mark: 'present' })).rejects.toThrow('offline')
     expect(names(qc)).toEqual([])
+  })
+})
+
+describe('saving a Zoom file', () => {
+  const mission = { ...testMission(9, '2026-12-20T20:00'), batch_id: testId(1) }
+  const key = adminKeys.attendance(mission.id)
+  const came = (n: number, name: string, over: Partial<AttendanceView['rows'][number]> = {}) => ({
+    key: `row-${n}`,
+    member_id: testId(n),
+    member_name: name,
+    zoom_name: name,
+    zoom_email: null,
+    joined_at: '2026-12-20T14:30:00.000Z',
+    left_at: '2026-12-20T16:30:00.000Z',
+    minutes: 120,
+    stayed_to_end: true,
+    matched_by: 'name' as const,
+    by_hand: false,
+    parts: [],
+    ...over,
+  })
+  // The file held Neha and Aarav, both with a hand mark that stays.
+  const fileRows = [came(1, 'Neha Rao', { by_hand: true }), came(2, 'Aarav Shah', { by_hand: true })]
+  // The class also holds Imran, marked "came" by hand: Zoom never saw him, so the file has no row for him.
+  const classRows = [...fileRows, came(3, 'Imran Sheikh', { key: `hand:${testId(3)}`, zoom_name: '', joined_at: null, left_at: null, matched_by: 'manual', by_hand: true })]
+  const file = (saved: boolean) => ({ rows: fileRows, skipped: 0, session_minutes: 120, saved, moved: null })
+  const vars = (save: boolean) => ({ missionId: mission.id, csv: 'Name,…', offset_min: 330, save })
+
+  let qc: QueryClient
+  beforeEach(() => {
+    callApi.mockReset()
+    qc = new QueryClient()
+  })
+
+  it('says what was saved from the class as it is stored, hand marks for students Zoom never saw included', async () => {
+    const stored = stAttendanceView.parse({ mission, rows: classRows, absent: [], session_minutes: 120, ignored: [] })
+    callApi.mockResolvedValueOnce(file(true)).mockResolvedValueOnce(stored)
+    const r = await new MutationObserver(qc, attendanceCsvOptions(qc)).mutate(vars(true))
+    expect(callApi).toHaveBeenNthCalledWith(2, `/success/missions/${mission.id}/attendance`, expect.anything())
+    expect(savedWords(r.rows, r.stored?.rows)).toBe('Saved: 3 students came. 3 marks made by hand stayed as they were.')
+    // The dialog shows the stored class at once.
+    expect(qc.getQueryData<AttendanceView>(key)?.rows).toHaveLength(3)
+  })
+
+  it('asks for nothing more after a preview', async () => {
+    callApi.mockResolvedValueOnce(file(false))
+    const r = await new MutationObserver(qc, attendanceCsvOptions(qc)).mutate(vars(false))
+    expect(callApi).toHaveBeenCalledOnce()
+    expect(r.stored).toBeNull()
+  })
+
+  it('still says the file was saved when the class could not be read after it', async () => {
+    callApi.mockResolvedValueOnce(file(true)).mockRejectedValueOnce(new Error('offline'))
+    const r = await new MutationObserver(qc, attendanceCsvOptions(qc)).mutate(vars(true))
+    expect(r.saved).toBe(true)
+    expect(savedWords(r.rows, r.stored?.rows)).toBe('Saved: 2 students came. 2 marks made by hand stayed as they were.')
   })
 })
 

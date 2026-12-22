@@ -4,6 +4,7 @@ import {
   canUploadEarly,
   closeOffer,
   ignoredItems,
+  isUnsaved,
   likeliest,
   linkedWords,
   markOf,
@@ -165,6 +166,16 @@ describe('marks by hand', () => {
     // A hand mark of "came" counts as came, and still says it was kept.
     expect(savedWords([of(1, 'Priya Nair'), of(3, 'Chitra Rao', { by_hand: true })])).toBe('Saved: 2 students came. 1 mark made by hand stayed as it was.')
     expect(savedWords([of(1, 'Priya Nair')])).toBe('Saved: 1 student came.')
+  })
+
+  it('counts a saved file by the class as it is stored: a student marked by hand whom Zoom never saw is in it', () => {
+    // The file held Priya and Arjun, both with a hand mark that stays.
+    const file = [of(1, 'Priya Nair', { by_hand: true }), of(2, 'Arjun Mehta', { by_hand: true })]
+    // The class also holds Imran, marked "came" by hand: he was in no row of the file.
+    const stored = [...file, of(5, 'Imran Sheikh', { key: 'hand:5', zoom_name: '', joined_at: null, left_at: null, by_hand: true })]
+    expect(savedWords(file, stored)).toBe('Saved: 3 students came. 3 marks made by hand stayed as they were.')
+    // The class could not be read after the save: the file's own rows are all there is to count.
+    expect(savedWords(file, null)).toBe('Saved: 2 students came. 2 marks made by hand stayed as they were.')
     expect(previewWords({ rows: [of(1, 'Priya Nair')], skipped: 0, session_minutes: null })).toBe('1 student matched')
   })
 
@@ -265,6 +276,13 @@ describe('a row joined from two devices', () => {
   it('takes one name off at once: back under "Who is this?"', () => {
     const next = withoutPart(joined, 'r1', 1, null)
     expect(unmatchedRows(next.rows).map((r) => r.zoom_name)).toEqual(['iPhone'])
+    // Until the class is read again the name has no row of its own on the server: it is shown, with nothing to press.
+    expect(unmatchedRows(next.rows).map(isUnsaved)).toEqual([true])
+    expect(next.rows.filter((r) => r.key === 'r1' || r.member_id === testId(2)).map(isUnsaved)).toEqual([false, false])
+    // Given to a student who was not in: their new line waits the same way.
+    expect(isUnsaved(withoutPart(joined, 'r1', 1, { id: testId(3), name: 'Chitra Nair' }).rows.find((r) => r.member_id === testId(3))!)).toBe(true)
+    // A mark made by hand is sent by the student, not by the row: its made-up key holds nothing back.
+    expect(isUnsaved({ key: `hand:${testId(3)}` })).toBe(false)
     expect(next.absent).toEqual(joined.absent)
     // Given to a student who is in already, the server joins it into their row: nothing new is drawn meanwhile.
     expect(withoutPart(joined, 'r1', 1, { id: testId(2), name: 'Binod Kumar' }).rows).toHaveLength(2)
