@@ -143,21 +143,23 @@ export const stBatch = z.object({
   /** Anyone with a mobile number can join (0327, on by default); off: only the student list. */
   open_signin: z.boolean(),
   members: z.number().int(),
+  // Everything from here has a default: the website updates before the API, and for those minutes an
+  // answer from the older server (none of these) must still read (rule: old and new together).
   /** The weekly class's own Zoom meeting and join link (0343): every mission uses them unless it has its own. */
-  zoom_meeting_id: z.string().nullable(),
-  join_url: z.string().nullable(),
-  /** `/success?j=<code>`: the link that opens this batch's sign-in (0343). */
-  join_code: z.string(),
+  zoom_meeting_id: z.string().nullable().default(null),
+  join_url: z.string().nullable().default(null),
+  /** `/success?j=<code>`: the link that opens this batch's sign-in (0343). '' = the server is not updated yet. */
+  join_code: z.string().default(''),
   /** The address a TagMango / Pabbly workflow posts new buyers to (0343): its key, and what came last. */
-  ingest_key: z.string(),
-  ingest_last_at: isoDateTime.nullable(),
-  ingest_count: z.number().int(),
+  ingest_key: z.string().default(''),
+  ingest_last_at: isoDateTime.nullable().default(null),
+  ingest_count: z.number().int().default(0),
   /** Why the last push could not be read, and when (0343). */
   ingest_last_error: z.string().nullable().default(null),
   ingest_last_error_at: isoDateTime.nullable().default(null),
   /** New numbers can also join at the plain /success address (only the batches running before 0343). */
   bare_join: z.boolean().default(false),
-  certificate: stCertificateDesign,
+  certificate: stCertificateDesign.default(DEFAULT_ST_CERTIFICATE),
   /** The studio has saved the certificate at least once (0343): until then none is given by itself. */
   certificate_saved: z.boolean().default(false),
 })
