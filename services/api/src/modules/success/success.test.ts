@@ -5,7 +5,7 @@ import app from '../../index'
 import { leaderInputs, leadersOf, overviewOf, studentStateOf } from './shared'
 import { batch, live, NOW } from './fixture'
 import { prepareAttendance, fetchSheetRows, sheetCsvUrl, SheetError } from './sync'
-import { zoomClient, zoomConfigured } from './zoom'
+import { sessionPath, zoomClient, zoomConfigured } from './zoom'
 import { addressKey } from '../../middleware/security'
 import { joinName, recordJoin, resetSignInLimits, signInLimits } from './routes-student'
 
@@ -210,6 +210,29 @@ describe('the Zoom client', () => {
     expect(calls[1]).toBe(
       'GET https://api.zoom.us/v2/report/meetings/81234567890/participants?page_size=300',
     )
+  })
+
+  it('reads the session of the live’s own day when a weekly class keeps one meeting ID', async () => {
+    const day = (d: string, name: string) => ({ name, join_time: `${d}T05:30:00Z`, leave_time: `${d}T07:00:00Z` })
+    const calls: string[] = []
+    const client = (instances: Response | (() => Response)) =>
+      zoomClient({ ZOOM_ACCOUNT_ID: 'a', ZOOM_CLIENT_ID: 'b', ZOOM_CLIENT_SECRET: 'c' }, async (url) => {
+        calls.push(url)
+        if (url.includes('oauth')) return Response.json({ access_token: 't' })
+        if (url.includes('/instances')) return typeof instances === 'function' ? instances() : instances
+        if (url.includes(sessionPath('/ab//c=='))) return Response.json({ participants: [day('2026-12-15', 'Last week')] })
+        return Response.json({ participants: [day('2026-12-22', 'Today')] })
+      })
+    const list = () => Response.json({ meetings: [{ uuid: 'xyz==', start_time: '2026-12-22T05:28:00Z' }, { uuid: '/ab//c==', start_time: '2026-12-15T05:25:00Z' }] })
+    const at = (d: string) => Date.parse(`${d}T05:30:00Z`)
+
+    expect((await client(list).participantsOn('81234567890', at('2026-12-22'))).map((p) => p.name)).toEqual(['Today'])
+    expect(calls.some((u) => u.includes('/instances'))).toBe(false)
+    expect((await client(list).participantsOn('81234567890', at('2026-12-15'))).map((p) => p.name)).toEqual(['Last week'])
+    expect(calls.at(-1)).toContain('%252Fab%252F%252Fc%253D%253D')
+    // No session that day, or the app may not list sessions: said plainly, never another day's people.
+    await expect(client(list).participantsOn('81234567890', at('2026-12-08'))).rejects.toThrow(/was on 22 Dec, not 8 Dec/)
+    await expect(client(() => Response.json({ code: 4711, message: 'scope' }, { status: 400 })).participantsOn('81234567890', at('2026-12-15'))).rejects.toThrow(/not 15 Dec/)
   })
 
   it('says what is wrong when Zoom refuses, and is off without keys', async () => {

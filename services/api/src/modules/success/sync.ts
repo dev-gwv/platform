@@ -130,11 +130,13 @@ export async function syncMissionFromZoom(env: Env, missionId: string, fetchImpl
     const [m] = await sql<(MissionRow & { company_id: string })[]>`
       select id, batch_id, company_id, live_at, duration_min, zoom_meeting_id from st_missions where id = ${missionId}`
     if (!m?.zoom_meeting_id) return { ok: false, message: 'Add the Zoom meeting ID to this mission first.' }
+    if (!m.live_at) return { ok: false, message: 'Add the live date and time to this mission first.' }
+    const liveAt = new Date(m.live_at).getTime()
     const d = await loadBatch(sql, m.batch_id)
     if (!d) return { ok: false, message: 'That batch is gone.' }
     const zoom = zoomClient(env, fetchImpl)
     try {
-      const [participants, registrants] = await Promise.all([zoom.participants(m.zoom_meeting_id), zoom.registrants(m.zoom_meeting_id)])
+      const [participants, registrants] = await Promise.all([zoom.participantsOn(m.zoom_meeting_id, liveAt), zoom.registrants(m.zoom_meeting_id)])
       const prepared = prepareAttendance(d, m, visitsFromApi(participants), registrants)
       await saveAttendance(sql, m.company_id, m.id, prepared, 'zoom')
       const matched = prepared.rows.filter((r) => r.member_id).length

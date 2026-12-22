@@ -55,6 +55,12 @@ its title to the index in CLAUDE.md.
   student's number; email; a name an admin linked by hand before; the same name when only one student has
   it; else left "to link". "Not a student" (the host, a guest) is remembered for the batch.
 
+- **Attendance is the live's own day** (owner, 22 Dec: "automatically, you should be able to fetch it
+  date-wise"). A weekly class keeps one Zoom meeting ID and Zoom answers it with the latest session only, so
+  `participantsOn` checks the first join is within 12 hours of the mission's live time; if not it finds that
+  day's session (`/past_meetings/{id}/instances`, which needs a meeting-read scope) and reads it by its own id.
+  With no session that day it says which day Zoom's last one was, and saves nothing.
+
 - **The paid list is a Google Sheet** shared "anyone with the link can view", read as CSV (no Google key).
   The admin picks which column is name / phone / email / paid from a preview; Sync upserts students by
   phone and only ever turns paid on. The same hourly cron syncs it.
