@@ -1,0 +1,1 @@
+-- 0343: Success Tracker v2 (graduation, certificates, auto-deleting assignment files). Claimed 22 Dec.
