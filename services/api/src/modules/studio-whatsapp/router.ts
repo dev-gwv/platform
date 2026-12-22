@@ -13,8 +13,8 @@ import { fail } from '../../middleware/errors'
 import { withService, withUser } from '../../lib/db'
 import { attempt } from '../../lib/attempt'
 import { audit } from '../../lib/audit'
-import { open, seal, secretBoxReady } from '../../lib/secret-box'
-import { GraphError, exchangeCode, readNumber, readTemplates, subscribeApp } from '../../lib/studio-whatsapp'
+import { open, seal, secretBoxReady, whatsappPin } from '../../lib/secret-box'
+import { GraphError, exchangeCode, readNumber, readTemplates, registerNumber, subscribeApp } from '../../lib/studio-whatsapp'
 import { log } from '../../lib/log'
 import { apiOrigin } from '../../lib/request-origin'
 
@@ -162,6 +162,7 @@ export const studioWhatsappRouter = new Hono<AppEnv>()
     try {
       accessToken = await exchangeCode(appId, secret, parsed.data.code)
       await subscribeApp(accessToken, parsed.data.waba_id)
+      await registerNumber(accessToken, parsed.data.phone_number_id, whatsappPin(c.env, parsed.data.phone_number_id))
     } catch (e) {
       fail(422, e instanceof GraphError ? `Facebook said: ${e.message}` : 'We could not reach Facebook. Please try again.')
     }
