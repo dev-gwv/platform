@@ -180,6 +180,11 @@ describe('phone push (0328)', () => {
     expect(await queued()).toBe(0)
 
     await db.exec(`insert into device_tokens (user_uid, company_id, platform, token) values ('${OWNER}', '${STUDIO}', 'android', '${'t'.repeat(40)}')`)
+    // 0343: a phone whose login holds no live session gets nothing (signed out everywhere).
+    await ring('push-test-2a')
+    expect(await queued()).toBe(0)
+    await db.exec(`insert into refresh_tokens (user_id, family_id, token_hash, expires_at)
+                   values ('${OWNER}', gen_random_uuid(), 'push-test-hash', now() + interval '1 day')`)
     await ring('push-test-2')
     expect(await queued()).toBe(1)
 
@@ -194,3 +199,45 @@ describe('phone push (0328)', () => {
     await db.exec(`update platform_settings set app_min_version_android = '1.4.0'`)
   })
 })
+
+describe('a paid order is priced again before its plan starts (0343)', () => {
+  it('holds an old order paid below today\'s price, and the platform can still start it', async () => {
+    await as(OWNER)
+    const max = await one<{ id: string }>(`select id from plans where key = 'max_yearly_regular'`)
+    const order = await one<{ order_id: string; amount: string }>(`select order_id, amount::text from create_payment_order('${max.id}')`)
+    await as(null)
+    // Made two hours ago, at a price lower than the plan costs now (an offer or a credit that has gone).
+    await db.exec(`update payment_orders set created_at = now() - interval '2 hours', amount = amount - 5000 where id = '${order.order_id}'`)
+    const before = await one<{ plan: string }>(`select plan from companies where id = '${STUDIO}'`)
+
+    const held = await one<{ held: boolean; expires_at: string | null }>(`select held, expires_at::text from activate_subscription('${order.order_id}', 'pay_old')`)
+    expect(held).toEqual({ held: true, expires_at: null })
+    expect((await one<{ plan: string }>(`select plan from companies where id = '${STUDIO}'`)).plan).toBe(before.plan)
+    const row = await one<{ status: string; why: string | null }>(`select status, held_reason as why from payment_orders where id = '${order.order_id}'`)
+    expect(row.status).toBe('created')
+    expect(row.why).toMatch(/costs .* now/)
+    expect((await q(`select 1 from billing_events where kind = 'payment_held' and detail->>'order_id' = '${order.order_id}'`)).length).toBe(1)
+
+    // A studio owner cannot force it; a platform admin can.
+    await as(OWNER)
+    expect((await one<{ held: boolean }>(`select held from activate_subscription('${order.order_id}', 'pay_old', true)`)).held).toBe(true)
+    await as(ADMIN)
+    const done = await one<{ held: boolean; duplicate: boolean }>(`select held, duplicate from activate_subscription('${order.order_id}', 'pay_old', true)`)
+    expect(done).toEqual({ held: false, duplicate: false })
+    expect((await one<{ plan: string }>(`select plan from companies where id = '${STUDIO}'`)).plan).toBe('max_yearly_regular')
+  })
+
+  it('starts a fresh order at once, as before', async () => {
+    await as(OWNER)
+    const max = await one<{ id: string }>(`select id from plans where key = 'max_yearly_regular'`)
+    const order = await one<{ order_id: string }>(`select order_id from create_payment_order('${max.id}')`)
+    const r = await one<{ held: boolean; duplicate: boolean }>(`select held, duplicate from activate_subscription('${order.order_id}', 'pay_new')`)
+    expect(r).toEqual({ held: false, duplicate: false })
+  })
+
+  it('keeps the sheet secret where only the service reads it', async () => {
+    const grants = await q<{ g: string }>(`select grantee as g from information_schema.role_table_grants where table_name = 'platform_secrets' and grantee in ('authenticated', 'anon')`)
+    expect(grants).toEqual([])
+  })
+})
+

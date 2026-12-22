@@ -69,7 +69,9 @@ describe('the app API client', () => {
 
   it('keeps the session when the refresh fails for the network or the server', async () => {
     const t = setup({ '/x': [[401, {}]], '/auth/refresh': [[503, {}]] })
-    await expect(t.api.request('/x')).rejects.toThrow()
+    // Reported as "cannot reach" (status 0), never as the 401 that started it,
+    // so no screen takes it for a sign-out.
+    await expect(t.api.request('/x')).rejects.toMatchObject({ status: 0 })
     expect(t.signedOut).not.toHaveBeenCalled()
     expect(t.tokens()).toEqual({ access_token: 'a1', refresh_token: 'r1' })
   })
@@ -110,3 +112,40 @@ describe('uploads', () => {
     expect((seen!.headers as Record<string, string>)['Content-Type']).toBeUndefined()
   })
 })
+
+describe('signing out during a refresh', () => {
+  it('does not write the new tokens back once the person has signed out', async () => {
+    let tokens: Tokens | null = { access_token: 'a1', refresh_token: 'r1' }
+    let release: (() => void) | null = null
+    const gate = new Promise<void>((r) => {
+      release = r
+    })
+    const api = createApi({
+      baseUrl: 'https://api.test',
+      platform: 'android',
+      version: '1.0.0',
+      getTokens: async () => tokens,
+      setTokens: async (t) => {
+        tokens = t
+      },
+      onSignedOut: () => undefined,
+      onUpdateRequired: () => undefined,
+      sleep: async () => undefined,
+      fetch: (async (url: string) => {
+        if (String(url).endsWith('/auth/refresh')) {
+          await gate
+          return new Response(JSON.stringify({ access_token: 'a2', refresh_token: 'r2' }), { status: 200 })
+        }
+        return new Response('{}', { status: 401 })
+      }) as unknown as typeof fetch,
+    })
+    const pending = api.request('/x').catch(() => 'failed')
+    await new Promise((r) => setTimeout(r, 5))
+    tokens = null
+    api.forget()
+    release!()
+    await pending
+    expect(tokens).toBeNull()
+  })
+})
+

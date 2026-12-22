@@ -7,6 +7,7 @@ import { api } from '@/lib/api'
 import { APP_VERSION, SITE_URL } from '@/lib/config'
 import { Button, s } from '@/ui/kit'
 import { colors } from '@/ui/theme'
+import { useSession } from '@/lib/session'
 
 /**
  * A screen the app has not rebuilt yet, shown as the website inside the app,
@@ -30,7 +31,7 @@ interface WebViewProps {
   source: { uri: string }
   style?: object
   originWhitelist?: string[]
-  onShouldStartLoadWithRequest?: (req: { url: string }) => boolean
+  onShouldStartLoadWithRequest?: (req: { url: string; isTopFrame?: boolean }) => boolean
   onNavigationStateChange?: (n: WebViewNavigation) => void
   setSupportMultipleWindows?: boolean
   allowsBackForwardNavigationGestures?: boolean
@@ -57,6 +58,15 @@ export default function Web() {
   useLayoutEffect(() => {
     navigation.setOptions({ title: title ?? '' })
   }, [navigation, title])
+
+  // Coming back from the website: the studio may have just been named, or the
+  // profile changed there, so the app reads its session again.
+  const { reload } = useSession()
+  useEffect(() => {
+    return () => {
+      void reload()
+    }
+  }, [reload])
 
   useEffect(() => {
     let live = true
@@ -87,13 +97,21 @@ export default function Web() {
     return () => sub.remove()
   }, [])
 
-  const allow = (req: { url: string }) => {
+  const allow = (req: { url: string; isTopFrame?: boolean }) => {
+    let u: URL
     try {
-      const u = new URL(req.url)
-      if ((u.protocol === 'https:' && u.host === OURS) || u.protocol === 'about:' || u.protocol === 'blob:' || u.protocol === 'data:') return true
+      u = new URL(req.url)
     } catch {
       return false
     }
+    // Never, whoever asks: a local file, script in an address, an Android intent.
+    if (['file:', 'javascript:', 'intent:', 'content:'].includes(u.protocol)) return false
+    // A frame inside one of our pages (the photo gallery, Google's picker,
+    // Razorpay) loads where it is: on iPhone this is asked for frames too, and
+    // sending them to Safari broke Photo sharing (audit, 22 Dec).
+    if (req.isTopFrame === false) return u.protocol === 'https:' || u.protocol === 'about:' || u.protocol === 'blob:' || u.protocol === 'data:'
+    if ((u.protocol === 'https:' && u.host === OURS) || u.protocol === 'about:' || u.protocol === 'blob:' || u.protocol === 'data:') return true
+    // Calls, mail, WhatsApp, UPI, maps and other sites open in their own apps.
     void Linking.openURL(req.url).catch(() => undefined)
     return false
   }
@@ -119,7 +137,9 @@ export default function Web() {
       ref={view}
       source={{ uri: url }}
       style={{ flex: 1 }}
-      originWhitelist={['https://*', 'about:*']}
+      // Every address comes to `allow` above, which decides: with a narrower
+      // list here, tel: and mailto: links were dropped before it was asked.
+      originWhitelist={['*']}
       onShouldStartLoadWithRequest={allow}
       onNavigationStateChange={(n: WebViewNavigation) => {
         canGoBack.current = n.canGoBack

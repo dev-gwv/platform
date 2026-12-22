@@ -34,15 +34,20 @@ interface Row {
 
 const readRow = async (env: Env): Promise<Row> =>
   withService(env, async (sql) => {
+    // The link and the secret live in platform_secrets (0343): platform_settings
+    // is readable by every signed-in role, that table by the service alone.
     const [r] = await sql<Row[]>`
-      select sheet_on, sheet_hook_url, sheet_hook_secret, sheet_track_emails, sheet_checked_at::text as sheet_checked_at, sheet_error
-        from platform_settings limit 1`
+      select s.sheet_on, x.sheet_hook_url, x.sheet_hook_secret, s.sheet_track_emails,
+             s.sheet_checked_at::text as sheet_checked_at, s.sheet_error
+        from platform_settings s left join platform_secrets x on x.id
+       limit 1`
     if (!r) throw new Error('platform_settings has no row')
     if (r.sheet_hook_secret) return r
     // The secret is made once, here, and lives only in the script and this row.
     const secret = randomBytes(24).toString('base64url')
-    await sql`update platform_settings set sheet_hook_secret = ${secret} where sheet_hook_secret is null`
-    const [again] = await sql<{ s: string }[]>`select sheet_hook_secret as s from platform_settings limit 1`
+    await sql`insert into platform_secrets (id, sheet_hook_secret) values (true, ${secret})
+              on conflict (id) do update set sheet_hook_secret = coalesce(platform_secrets.sheet_hook_secret, excluded.sheet_hook_secret)`
+    const [again] = await sql<{ s: string }[]>`select sheet_hook_secret as s from platform_secrets limit 1`
     return { ...r, sheet_hook_secret: again?.s ?? secret }
   })
 
@@ -64,9 +69,12 @@ export async function sheetStatus(env: Env): Promise<SheetSyncStatus> {
 }
 
 export async function saveSheetSettings(env: Env, s: SheetSyncSettings): Promise<void> {
-  await withService(env, (sql) => sql`
-    update platform_settings set sheet_on = ${s.on}, sheet_hook_url = ${s.url},
-           sheet_track_emails = ${s.track_emails.map((e) => e.toLowerCase())}, sheet_error = null`)
+  await withService(env, async (sql) => {
+    await sql`update platform_settings set sheet_on = ${s.on},
+                     sheet_track_emails = ${s.track_emails.map((e) => e.toLowerCase())}, sheet_error = null`
+    await sql`insert into platform_secrets (id, sheet_hook_url) values (true, ${s.url})
+              on conflict (id) do update set sheet_hook_url = excluded.sheet_hook_url`
+  })
 }
 
 /** Post batches to the script. Apps Script answers through a redirect, which fetch follows as a GET. */

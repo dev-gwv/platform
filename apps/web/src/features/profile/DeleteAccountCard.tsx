@@ -44,7 +44,17 @@ export function DeleteAccountCard() {
           Delete my account
         </Button>
       </CardContent>
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(v) => {
+          setOpen(v)
+          // Closed: nothing stays typed, so reopening never shows DELETE ready to press.
+          if (!v) {
+            setConfirm('')
+            setReason('')
+          }
+        }}
+      >
         <DialogContent className="sm:max-w-md" title="Delete my account" description="Your login stops working straight away, on every phone and computer.">
           <div className="flex flex-col gap-3">
             <p className="text-sm">Your data is removed within 30 days, apart from what the law requires us to keep, such as payment records.</p>

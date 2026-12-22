@@ -315,19 +315,29 @@ describe('0344 on the rows that were there before it', () => {
     expect((await meta(S_LINK)).m).toEqual([])
   })
 
-  it('keeps Zoom on for the studio whose students were on the tracker, and for no other', async () => {
-    // B has a batch too, but a studio that only tried the tracker does not keep the Zoom account.
+  it('lets the platform\'s own studios use Zoom, and any other only once it is switched on', async () => {
+    // The migration switches nobody on: what was there stays as it was.
     const e = await rows<{ company_id: string; key: string; enabled: boolean }>(
       `select company_id, key, enabled from company_entitlements order by company_id, key`,
     )
-    expect(e).toEqual([
-      { company_id: A, key: 'success_zoom', enabled: true },
-      { company_id: A, key: 'whatsapp_api', enabled: true },
-    ])
-    const can = await one<{ a: boolean; b: boolean; c: boolean }>(
-      `select company_can('${A}', 'success_zoom') as a, company_can('${B}', 'success_zoom') as b, company_can('${C}', 'success_zoom') as c`,
-    )
-    expect(can).toEqual({ a: true, b: false, c: false })
+    expect(e).toEqual([{ company_id: A, key: 'whatsapp_api', enabled: true }])
+    const allowed = () =>
+      one<{ a: boolean; b: boolean; c: boolean }>(
+        `select st_zoom_allowed('${A}') as a, st_zoom_allowed('${B}') as b, st_zoom_allowed('${C}') as c`,
+      )
+    expect(await allowed()).toEqual({ a: false, b: false, c: false })
+    // A studio a platform admin owns (0343's is_platform_studio) needs no switch.
+    await db.exec(`insert into platform_admins (user_id) values ('${UA}')`)
+    expect(await allowed()).toEqual({ a: true, b: false, c: false })
+    // Any other studio: Platform -> the studio -> Zoom attendance.
+    await db.exec(`insert into company_entitlements (company_id, key, enabled) values ('${B}', 'success_zoom', true)`)
+    expect(await allowed()).toEqual({ a: true, b: true, c: false })
+    await db.exec(`update company_entitlements set enabled = false where company_id = '${B}' and key = 'success_zoom'`)
+    expect(await allowed()).toEqual({ a: true, b: false, c: false })
+    // A signed-in person may ask (the screens do); the browser key may not.
+    expect((await as<{ ok: boolean }>('authenticated', UA, `select st_zoom_allowed('${A}') as ok`))[0]!.ok).toBe(true)
+    await expect(as('anon', null, `select st_zoom_allowed('${A}')`)).rejects.toThrow(/permission denied/)
+    await db.exec(`delete from platform_admins where user_id = '${UA}'; delete from company_entitlements where key = 'success_zoom';`)
     await expect(db.exec(`insert into company_entitlements (company_id, key) values ('${C}', 'zoom_for_all')`)).rejects.toThrow(
       /company_entitlements_key_check/,
     )
@@ -350,7 +360,7 @@ describe('0344 on the rows that were there before it', () => {
     // What people did after the release has to survive it.
     const N9 = id('a9')
     await db.exec(`
-      update company_entitlements set enabled = false where company_id = '${A}' and key = 'success_zoom';
+      insert into company_entitlements (company_id, key, enabled) values ('${B}', 'success_zoom', false);
       update st_batches set zoom_meeting_id = '80000000001', join_url = 'https://zoom.us/j/80000000001' where id = '${O7}';
       update st_submissions set decided_at = now() - interval '5 days' where id = '${S_PASS}';
       update st_submissions set files_meta = '[{"name": "as-sent.pdf", "mime": "application/pdf", "size": 1}]' where id = '${S_REDO}';

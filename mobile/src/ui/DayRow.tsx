@@ -1,7 +1,7 @@
 import { Alert, Linking, Text, View } from 'react-native'
 import { router } from 'expo-router'
 import type { DayItem } from '@/lib/day'
-import { useAnswerSlot, useReached, useStartEdit, useTaskStatus } from '@/lib/me'
+import { useAnswerSlot, useDailyDone, useReached, useStartEdit, useTaskStatus } from '@/lib/me'
 import { Button, s } from './kit'
 import { colors } from './theme'
 
@@ -15,6 +15,7 @@ export function DayRow({ item, mapLink, projectId }: { item: DayItem; mapLink?: 
   const reached = useReached()
   const start = useStartEdit()
   const task = useTaskStatus()
+  const daily = useDailyDone()
   const fail = (e: unknown) => Alert.alert('That did not work', e instanceof Error ? e.message : 'Please try again.')
 
   return (
@@ -47,8 +48,10 @@ export function DayRow({ item, mapLink, projectId }: { item: DayItem; mapLink?: 
         />
       ) : item.action === 'start_task' ? (
         <Button label="Start" tone="outline" busy={task.isPending} onPress={() => task.mutate({ id: item.id, status: 'in_progress' }, { onError: fail })} />
-      ) : item.action === 'done_task' ? (
-        <Button label="Done" tone="teal" busy={task.isPending} onPress={() => task.mutate({ id: item.id, status: 'completed' }, { onError: fail })} />
+      ) : item.action === 'review_task' ? (
+        <Button label="Send for review" tone="teal" busy={task.isPending} onPress={() => task.mutate({ id: item.id, status: 'review' }, { onError: fail })} />
+      ) : item.action === 'daily_done' ? (
+        <Button label="Done" tone="teal" busy={daily.isPending} onPress={() => daily.mutate(item.id, { onError: fail })} />
       ) : null}
     </View>
   )

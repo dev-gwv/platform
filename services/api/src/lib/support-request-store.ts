@@ -20,7 +20,9 @@ export async function saveSupportRequest(
     // Only a picture this person just uploaded to their own studio rides along.
     if (req.screenshot_file_id) {
       const [f] = await sql`
-        select id from files where id = ${req.screenshot_file_id} and company_id = ${who.companyId} and created_by = ${who.userId}`
+        select id from files where id = ${req.screenshot_file_id} and company_id = ${who.companyId} and created_by = ${who.userId}
+           -- A picture only: an SVG is a document that can carry script (audit, 22 Dec).
+           and mime in ('image/png', 'image/jpeg', 'image/webp')`
       if (!f) return { ok: false, status: 404, error: 'That screenshot could not be found. Add it again, or send the form without it.' }
     }
     const [n] = await sql<{ n: number }[]>`

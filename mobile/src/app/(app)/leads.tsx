@@ -7,6 +7,7 @@ import { waNumber } from '@/lib/numbers'
 import { useSession } from '@/lib/session'
 import { Button, Field, s } from '@/ui/kit'
 import { colors } from '@/ui/theme'
+import { can } from '@/lib/can'
 
 /**
  * Leads on the phone: Today's calls first (the website's one list, CLAUDE.md
@@ -28,9 +29,11 @@ export default function Leads() {
   return (
     <ScrollView style={s.screen} contentContainerStyle={s.pad} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={queue.isRefetching} onRefresh={() => void queue.refetch()} />}>
       <View style={{ flexDirection: 'row', gap: 8 }}>
-        <View style={{ flex: 1 }}>
-          <Button label="+ Add lead" tone="navy" onPress={() => router.push('/add-lead')} />
-        </View>
+        {can(session, 'crm.create') ? (
+          <View style={{ flex: 1 }}>
+            <Button label="+ Add lead" tone="navy" onPress={() => router.push('/add-lead')} />
+          </View>
+        ) : null}
         <View style={{ flex: 1 }}>
           <Button label="Follow-ups" tone="outline" onPress={() => router.push({ pathname: '/web', params: { next: '/follow-ups/board', title: 'Follow-ups' } })} />
         </View>

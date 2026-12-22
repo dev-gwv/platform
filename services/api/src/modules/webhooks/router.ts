@@ -29,7 +29,7 @@ import {
   type MetaLeadgenPayload,
   type MetaPage,
 } from '../../lib/meta'
-import { verifyRazorpaySignature } from '../../lib/razorpay'
+import { razorpayEventId, verifyRazorpaySignature } from '../../lib/razorpay'
 import { pushCover } from '../../lib/gallery-cover'
 import { GRAPH_VERSION, whatsappInboundMessages, whatsappOptChanges, whatsappStatusUpdates } from '../../lib/whatsapp'
 import { routeStudioWhatsapp } from '../../lib/studio-whatsapp-inbound'
@@ -432,8 +432,12 @@ export const webhooksRouter = new Hono<AppEnv>()
     } catch {
       fail(422, 'Malformed event body.')
     }
-    const eventId = body!.id ?? ''
-    if (!eventId) fail(422, 'Missing event id.')
+    // Razorpay sends the event's id in a header, not in the body (audit, 22
+    // Dec: every real event was answered 422 "Missing event id", so a payment
+    // whose window was closed never got its plan). A body id is still taken,
+    // and failing both, the body's own hash: an event is never turned away
+    // for want of an id, and a resend of the same body is still one event.
+    const eventId = razorpayEventId(c.req.header('x-razorpay-event-id'), body!.id, raw)
 
     const fresh = await attempt(c, 'webhooks.razorpay.record', () =>
       withService(c.env, async (sql) => {
@@ -464,12 +468,13 @@ export const webhooksRouter = new Hono<AppEnv>()
           const [order] = await sql<{ id: string }[]>`
             select id from payment_orders where razorpay_order_id = ${orderId}`
           if (!order) return 'no_order' as const
-          await sql`
-            select * from activate_subscription(
+          const [r] = await sql<{ held: boolean }[]>`
+            select held from activate_subscription(
               p_order_id => ${order.id},
               p_payment_id => ${paymentId}
             )`
-          return 'ok' as const
+          // Held (0343): recorded for Platform -> Payments; Razorpay is told it arrived.
+          return r?.held ? ('held' as const) : ('ok' as const)
         }),
       )
       // The Drive gallery cover follows the plan (0307), best effort.

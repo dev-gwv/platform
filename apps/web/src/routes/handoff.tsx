@@ -5,6 +5,7 @@ import { callApi, markCookieSession } from '@/shared/api/client'
 import { setTokens } from '@/shared/auth/token'
 import { safeRedirect } from '@/shared/auth/safe-redirect'
 import { Wordmark } from '@/shared/ui/wordmark'
+import { inStoreApp } from '@/shared/platform/store-app'
 
 /**
  * /handoff#code=… (0329): the phone app opens a screen it shows as the website,
@@ -22,6 +23,14 @@ export function HandoffPage() {
     void navigate({ href: '/handoff', replace: true })
     if (!code) {
       setFailed('This link is missing its sign-in code. Open it again from the app.')
+      return
+    }
+    // Inside the phone app this page is the app signing its own person in. In
+    // an ordinary browser a /handoff link can only have been sent by someone
+    // else, and would quietly sign this browser into THEIR account (audit, 22
+    // Dec): there it is refused.
+    if (!inStoreApp()) {
+      setFailed('This link opens only inside the Studio AutoPilot phone app.')
       return
     }
     void callApi('/auth/handoff', { method: 'POST', body: { code }, responseSchema: authToken.extend({ next: z.string() }) })

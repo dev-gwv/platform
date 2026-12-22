@@ -201,7 +201,9 @@ async function studiosOf(sql: TransactionSql, uid: string) {
  * script on the page ever sees the 30-day credential.
  */
 function pair(c: Context<AppEnv>, accessToken: string, refresh: string): AuthToken {
-  const viaCookie = cookieMode(c.env)
+  // A phone app keeps its own refresh token (secure storage) and has no cookie
+  // jar to speak of: it always gets the token in the body, cookie mode or not.
+  const viaCookie = cookieMode(c.env) && !c.req.header('x-app-platform')
   if (viaCookie) setRefreshCookie(c, refresh)
   return authToken.parse({
     access_token: accessToken,
@@ -335,9 +337,16 @@ export const authRouter = new Hono<AppEnv>()
 
   // 0329: open the website signed in from the app (the screens it shows as
   // the website). The code works once, within two minutes, for this login.
-  .post('/web-link', requireAuth, async (c) => {
+  // Token-only, like /complete-setup: a login just made with Google or Apple
+  // has no studio yet (requireAuth would refuse it), and naming the studio is
+  // done on the website, which the app opens through this very link.
+  .post('/web-link', async (c) => {
+    const [scheme, token] = (c.req.header('Authorization') ?? '').split(' ')
+    if (scheme !== 'Bearer' || !token) fail(401, 'Please sign in to continue.')
+    const claims = await verifyToken(c.env, token)
+    if (!claims) fail(401, 'Your session has expired. Please sign in again.')
     const body = (await c.req.json().catch(() => ({}))) as { next?: unknown }
-    const link = await attempt(c, 'auth.web_link', () => makeHandoff(c.env, c.get('auth').userId, typeof body.next === 'string' ? body.next : null))
+    const link = await attempt(c, 'auth.web_link', () => makeHandoff(c.env, claims.uid, typeof body.next === 'string' ? body.next : null))
     if (!link) fail(503, 'Try again in a moment.')
     return c.json({ url: link.url, expires_at: link.expiresAt })
   })
@@ -347,6 +356,11 @@ export const authRouter = new Hono<AppEnv>()
     const got = await attempt(c, 'auth.handoff', () => redeemHandoff(c.env, typeof body.code === 'string' ? body.code : ''))
     if (!got) fail(401, 'This sign-in link has already been used or has run out. Open it again from the app.')
     // The same studio the app is signed into: the code was made for that login.
+    // A login with no studio yet is sent to name one.
+    const member = await attempt(c, 'auth.handoff_member', () =>
+      withService(c.env, async (sql) => (await sql`select 1 from users where user_id = ${got.userId} and deleted_at is null limit 1`).length > 0),
+    )
+    if (!member) return c.json({ ...(await signIn(c, got.userId)), needs_setup: true, next: '/complete-setup' })
     return c.json({ ...(await signIn(c, got.userId, got.userId)), next: got.next })
   })
 

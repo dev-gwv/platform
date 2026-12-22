@@ -11,6 +11,7 @@ import { LegalLinks } from '@/features/legal/LegalPage'
 import { LEGAL, PLANS, TRIAL_DAYS } from '@/features/legal/legal'
 import { callApi } from '@/shared/api/client'
 import { PlanPicker } from '@/features/billing/PlanPicker'
+import { inStoreApp, STORE_APP_PLAN_LINE } from '@/shared/platform/store-app'
 
 /**
  * What a stranger sees at the front door: who we are, what the software does,
@@ -177,6 +178,8 @@ function PublicPrice({ fallback }: { fallback: ReactNode }) {
     staleTime: 5 * 60_000,
     retry: false,
   })
+  // The store app shows no prices at all, the fallback cards and the "buy now" line included (audit, 22 Dec).
+  if (inStoreApp()) return <p className="rounded-xl border bg-card p-4 text-center text-sm">{STORE_APP_PLAN_LINE}</p>
   if (!regular.data || regular.data.length === 0) return <>{fallback}</>
   const signUp = () => void navigate({ to: '/login', search: { mode: 'register' } as never })
   return (

@@ -337,7 +337,7 @@ function SubmitForm({
           />
           <button
             type="button"
-            disabled={room <= 0 || busy}
+            disabled={room <= 0 || busy || shrinking > 0}
             onClick={() => input.current?.click()}
             className={cn(
               'flex min-h-[88px] w-full flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed px-4 py-3 text-[17px] font-semibold disabled:opacity-60',

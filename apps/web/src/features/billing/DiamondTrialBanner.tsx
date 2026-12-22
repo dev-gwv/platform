@@ -9,6 +9,7 @@ import { Button } from '@/shared/ui/button'
 import { Input } from '@/shared/ui/input'
 import { cn } from '@/shared/ui/cn'
 import { diamondOutcomeWords } from './diamond-phone'
+import { inStoreApp } from '@/shared/platform/store-app'
 
 /**
  * "IPC Diamond member? Activate your 30-day free trial" (owner, 21 Oct):
@@ -29,7 +30,8 @@ export function DiamondTrialBanner() {
   })
   const [done, setDone] = useState<string | null>(null)
   const s = status.data
-  if (!owner || !s) return null
+  // Member prices are not offered inside the store app (shared/platform/store-app.ts).
+  if (!owner || !s || inStoreApp()) return null
   if (done) return <Activated until={done} />
   if (s.member_tier !== 'outsider' || s.plan_source !== 'trial') return null
   return <Ask onVerified={setDone} />

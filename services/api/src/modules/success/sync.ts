@@ -61,7 +61,7 @@ export async function syncMissionFromZoom(
         await sql<ZoomMission[]>`
           select m.id, m.batch_id, m.company_id, m.number, m.live_at, m.duration_min,
                  coalesce(m.zoom_meeting_id, b.zoom_meeting_id) as meeting_id,
-                 company_can(m.company_id, 'success_zoom') as zoom_on
+                 st_zoom_allowed(m.company_id) as zoom_on
             from st_missions m join st_batches b on b.id = m.batch_id
            where m.id = ${missionId}`
       )[0] ?? null,
@@ -278,7 +278,7 @@ export async function runSuccessSync(env: Env, fetchImpl?: Fetch): Promise<Succe
           select m.id from st_missions m join st_batches b on b.id = m.batch_id
            where b.status = 'active' and coalesce(m.zoom_meeting_id, b.zoom_meeting_id) is not null
              and m.zoom_synced_at is null and m.attendance_source is distinct from 'csv'
-             and company_can(b.company_id, 'success_zoom')
+             and st_zoom_allowed(b.company_id)
              and m.live_at + make_interval(mins => m.duration_min + 30) < now()
              and m.live_at > now() - interval '14 days'
            order by m.live_at desc limit 20`

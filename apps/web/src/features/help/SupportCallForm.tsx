@@ -75,8 +75,9 @@ export function SupportCallForm({ links, open, onClose }: { links: CallLink[]; o
   })
 
   async function addShot(file: File | undefined) {
-    if (!file) return
-    if (!file.type.startsWith('image/')) {
+    if (!file || uploading) return
+    // A picture only (the server takes PNG, JPG or WEBP): never an SVG or a GIF.
+    if (!/^image\/(png|jpe?g|webp)$/.test(file.type)) {
       toast.error('Add a picture (a screenshot, JPG or PNG).')
       return
     }
@@ -96,7 +97,8 @@ export function SupportCallForm({ links, open, onClose }: { links: CallLink[]; o
   // A screenshot pasted anywhere in the form (Ctrl+V after Print Screen) is added.
   function onPaste(e: ClipboardEvent) {
     const file = Array.from(e.clipboardData.files).find((f) => f.type.startsWith('image/'))
-    if (file) {
+    // One at a time: a second paste while the first uploads would race it.
+    if (file && !uploading) {
       e.preventDefault()
       void addShot(file)
     }

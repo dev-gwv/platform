@@ -218,10 +218,30 @@ describe('a signed body that is not an event', () => {
     expect(db.calls).toEqual([])
   })
 
-  it('is 422 without an event id', async () => {
-    const body = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: 'pay_1', order_id: 'order_1' } } } })
+})
+
+// Razorpay's real events carry no id in the body: it is in the
+// x-razorpay-event-id header (audit, 22 Dec: this used to be answered 422, so
+// no real event was ever recorded and a closed payment window lost its plan).
+describe('an event shaped as Razorpay really sends it', () => {
+  const body = JSON.stringify({ entity: 'event', event: 'payment.captured', payload: { payment: { entity: { id: 'pay_1', order_id: 'order_1' } } } })
+
+  it('is recorded under the header id and starts the plan', async () => {
+    const res = await app.request(
+      '/webhooks/razorpay',
+      { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-razorpay-signature': sign(body), 'x-razorpay-event-id': 'evt_HEADER1' } },
+      env,
+    )
+    expect(res.status).toBe(200)
+    expect(ledgerWrites()).toHaveLength(1)
+    expect(JSON.stringify(ledgerWrites()[0])).toContain('evt_HEADER1')
+    expect(activations()).toHaveLength(1)
+  })
+
+  it('is still taken with no id anywhere, under the hash of its body', async () => {
     const res = await post(body)
-    expect(res.status).toBe(422)
-    expect(db.calls).toEqual([])
+    expect(res.status).toBe(200)
+    expect(JSON.stringify(ledgerWrites()[0])).toMatch(/body:[0-9a-f]{64}/)
+    expect(activations()).toHaveLength(1)
   })
 })

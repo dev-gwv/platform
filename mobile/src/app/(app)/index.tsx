@@ -8,6 +8,7 @@ import { AttendanceCard } from '@/ui/AttendanceCard'
 import { DayRow } from '@/ui/DayRow'
 import { Button, Card, Wordmark, s } from '@/ui/kit'
 import { colors } from '@/ui/theme'
+import { can } from '@/lib/can'
 
 /**
  * Home is the person's day (Phase 2): attendance, then Today (late first,
@@ -136,12 +137,16 @@ export default function Home() {
         <>
           <Text style={s.h2}>The studio</Text>
           <View style={{ flexDirection: 'row', gap: 8 }}>
-            <View style={{ flex: 1 }}>
-              <Button label="+ Add lead" tone="navy" onPress={() => router.push('/add-lead')} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Button label="Payment received" tone="teal" onPress={() => router.push('/payment')} />
-            </View>
+            {can(session, 'crm.create') ? (
+              <View style={{ flex: 1 }}>
+                <Button label="+ Add lead" tone="navy" onPress={() => router.push('/add-lead')} />
+              </View>
+            ) : null}
+            {can(session, 'billing.create') ? (
+              <View style={{ flex: 1 }}>
+                <Button label="Payment received" tone="teal" onPress={() => router.push('/payment')} />
+              </View>
+            ) : null}
           </View>
           <Places items={STUDIO} />
         </>

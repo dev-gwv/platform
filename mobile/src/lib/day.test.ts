@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { daysFrom, dueWords, indiaDate, indiaTime, myDay, type DayEdit, type DaySlot, type DayTask } from './day'
+import { daysFrom, dueWords, indiaDate, indiaTime, myDay, taskAction, type DayEdit, type DaySlot, type DayTask } from './day'
 
 // 15 Dec 2026, 10:00 am in India.
 const NOW = Date.parse('2026-12-15T04:30:00Z')
@@ -63,5 +63,28 @@ describe("a team member's day", () => {
   it('leaves out finished work', () => {
     const d = myDay({ slots: [], edits: [edit({ status: 'completed', estimated_date: '2026-12-15' })], tasks: [task({ status: 'completed', due_date: '2026-12-15' })] }, NOW)
     expect(d.today).toEqual([])
+  })
+})
+
+describe('buttons the server would refuse are not shown (audit, 22 Dec)', () => {
+  it('never offers to mark a task done: start it, then send it for review', () => {
+    expect(taskAction({ status: 'to_do' })).toBe('start_task')
+    expect(taskAction({ status: 'in_progress' })).toBe('review_task')
+    expect(taskAction({ status: 'review' })).toBeNull()
+    expect(taskAction({ status: 'blocked' })).toBeNull()
+    expect(taskAction({ status: 'to_do', routine_id: 'r1' })).toBe('daily_done')
+  })
+
+  it("has no I've reached on a shoot they declined, or one that has ended", () => {
+    const declined = myDay({ slots: [slot({ response: 'declined' })], edits: [], tasks: [] }, NOW)
+    expect(declined.today[0]!.action).toBeNull()
+    expect(declined.today[0]!.line).toContain("can't make it")
+    const ended = myDay({ slots: [slot({ start_at: '2026-12-15T01:30:00Z', end_at: '2026-12-15T03:30:00Z' })], edits: [], tasks: [] }, NOW)
+    expect(ended.today[0]!.action).toBeNull()
+  })
+
+  it('has nothing to press on an edit waiting for review', () => {
+    const d = myDay({ slots: [], edits: [edit({ status: 'review', started_at: '2026-12-01T00:00:00Z', estimated_date: '2026-12-15' })], tasks: [] }, NOW)
+    expect(d.today[0]!.action).toBeNull()
   })
 })

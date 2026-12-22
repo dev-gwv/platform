@@ -5,6 +5,7 @@ import { registerForPush, watchPushToken } from '@/lib/push'
 import { useAfterCallPrompt } from '@/lib/calls'
 import { useSession } from '@/lib/session'
 import { colors } from '@/ui/theme'
+import { can } from '@/lib/can'
 
 const glyph = (g: string) => ({ color }: { color: ColorValue }) => <Text style={{ color, fontSize: 18 }}>{g}</Text>
 
@@ -12,7 +13,7 @@ const glyph = (g: string) => ({ color }: { color: ColorValue }) => <Text style={
 export default function AppTabs() {
   const { session } = useSession()
   // Leads is for whoever runs the studio; a team member's own leads are under Home.
-  const runsStudio = !!session && (session.is_owner || ['super_admin', 'admin', 'manager'].includes(session.role))
+  const runsStudio = can(session, 'crm')
   useAfterCallPrompt()
   useEffect(() => {
     void registerForPush().catch(() => undefined)

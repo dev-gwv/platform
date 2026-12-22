@@ -19,7 +19,8 @@
 --     always means its batch; the bare address keeps taking new numbers only
 --     for the batches that were running before this release (bare_join).
 --   * The server's Zoom keys serve only studios switched on for them
---     (entitlement 'success_zoom'): the studio using the tracker today.
+--     (st_zoom_allowed): the platform's own studios (0343), and any other
+--     once it is switched on ('success_zoom').
 --
 -- Safe to run twice: add column / create ... if not exists, constraints and
 -- policies guarded, functions replaced (dropped first where the arguments
@@ -384,20 +385,27 @@ revoke all on function st_issue_certificate(uuid, text, uuid) from public, anon,
 grant execute on function st_issue_certificate(uuid, text, uuid) to service_role;
 
 -- ── The server's Zoom keys serve only studios switched on for them ─────
--- One Zoom account's keys sit on the server; before this any studio could
--- read that account's participants by typing a meeting ID. The studio whose
--- students are on the tracker today keeps Zoom (the same one that keeps the
--- bare address, above); any other is switched on from the platform.
+-- One Zoom account's keys sit on the server; before 0343 any studio could
+-- read that account's participants by typing a meeting ID. 0343 kept them to
+-- the platform's own studios; this adds a switch for any other studio
+-- (Platform -> the studio -> Zoom attendance), off until someone turns it on.
 alter table company_entitlements drop constraint if exists company_entitlements_key_check;
 alter table company_entitlements add constraint company_entitlements_key_check
   check (key in ('sequences_auto', 'whatsapp_api', 'white_label', 'instagram_dm', 'success_zoom'));
-insert into company_entitlements (company_id, key, enabled)
-select x.company_id, 'success_zoom', true
-  from (select m.company_id from st_members m where m.archived_at is null
-         group by m.company_id order by count(*) desc, m.company_id limit 1) x
- -- Only the first time: a second run must not hand it to whoever has most students that day.
- where not exists (select 1 from company_entitlements e where e.key = 'success_zoom')
-on conflict (company_id, key) do nothing;
+
+-- May this studio use the server's Zoom keys? The platform's own studios
+-- always (0343's is_platform_studio); any other once it is switched on.
+create or replace function st_zoom_allowed(p_company uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select is_platform_studio(p_company) or company_can(p_company, 'success_zoom')
+$$;
+revoke all on function st_zoom_allowed(uuid) from public, anon;
+grant execute on function st_zoom_allowed(uuid) to authenticated, service_role;
 
 -- ── Sign-in (0327's body, changed) ─────────────────────────────────────
 -- Running batches a new number may join. With a join code: that batch alone.

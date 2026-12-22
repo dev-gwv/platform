@@ -64,6 +64,9 @@ export function sniffMime(b: Uint8Array): FileMime | null {
 }
 
 /** How many times today (India) this send's row already shows it was sent: all of them, when its first send was today. */
+/** AI checks one student gets on one assignment, ever, before a coach takes over (audit, 22 Dec). */
+const AI_MAX_TRIES = 5
+
 export const sentToday = (prev: { first_submitted_at: string; attempts: number } | undefined, now: number): number =>
   prev && indiaDayOf(prev.first_submitted_at) === indiaDayOf(now) ? prev.attempts : 0
 
@@ -143,6 +146,10 @@ export const studentWorkRoutes = new Hono<AppEnv>()
     if (buffers.some((b) => !b.mime))
       fail(422, 'One of your files is not a photo, a screenshot or a PDF. For a video or any other file, paste a Google Drive link.')
 
+    // The December audit's lasting limits (kept on the row, so a restart or a new day does not reset them): after
+    // five tries a coach checks it instead of the AI, and after twenty the assignment takes no more.
+    const tries = prev?.attempts ?? 0
+    if (tries >= AI_MAX_TRIES * 4) fail(429, 'This has been sent many times. Your coach will look at what you sent.')
     const countKey = `${memberId}|${id}`
     const already = sentToday(prev, now)
     if (!sendCounts.take(countKey, SENDS_PER_DAY, already))
@@ -153,7 +160,9 @@ export const studentWorkRoutes = new Hono<AppEnv>()
     const onTime = prev ? prev.on_time : isOnTime(sentAt, dueOf(ctx.d, a, me.created_at))
     const ai = !aiConfigured(c.env)
       ? ('off' as const)
-      : takeAiCheck(ctx.company, { member: memberId, assignment: id, floor: already }, ctx.checkedToday)
+      : tries >= AI_MAX_TRIES
+        ? ('student' as const)
+        : takeAiCheck(ctx.company, { member: memberId, assignment: id, floor: already }, ctx.checkedToday)
     const status = ai === 'ok' ? 'ai_checking' : 'needs_review'
     const aiError =
       ai === 'ok' ? null : ai === 'off' ? 'The AI check is not switched on, so this one waits for you.' : AI_CAP_WORDS[ai]

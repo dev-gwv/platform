@@ -116,7 +116,10 @@ export const useReached = () =>
 export const useStartEdit = () => useWrite((id: string) => api.request(`/projects/deliverables/${id}/start`, { method: 'POST', body: {} }), [['me', 'edits']])
 
 export const useTaskStatus = () =>
-  useWrite((v: { id: string; status: 'in_progress' | 'completed' }) => api.request(`/tasks/my/${v.id}/status`, { method: 'PATCH', body: { status: v.status } }), [['me', 'tasks']])
+  useWrite((v: { id: string; status: 'in_progress' | 'review' }) => api.request(`/tasks/my/${v.id}/status`, { method: 'PATCH', body: { status: v.status } }), [['me', 'tasks']])
+
+/** A daily task is done for today in one tap (0305). */
+export const useDailyDone = () => useWrite((id: string) => api.request(`/tasks/daily/${id}/done`, { method: 'POST', body: { done: true } }), [['me', 'tasks']])
 
 export const useHandIn = () =>
   useWrite(

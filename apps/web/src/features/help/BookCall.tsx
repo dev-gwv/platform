@@ -64,8 +64,14 @@ export function openSupportCall(links: CallLink[]): void {
  * itself, or the chooser when two people take calls.
  */
 function CallDialog({ links, open, onClose, signedIn }: { links: CallLink[]; open: boolean; onClose: () => void; signedIn: boolean }) {
+  // Loaded on the first open, then kept: what was typed is still there when
+  // the form is closed by a stray tap and opened again (audit, 22 Dec).
+  const [everOpen, setEverOpen] = useState(false)
+  useEffect(() => {
+    if (open) setEverOpen(true)
+  }, [open])
   if (!signedIn) return <CallChooser links={links} open={open} onClose={onClose} />
-  if (!open) return null
+  if (!open && !everOpen) return null
   return (
     <Suspense fallback={null}>
       <SupportCallForm links={links} open={open} onClose={onClose} />

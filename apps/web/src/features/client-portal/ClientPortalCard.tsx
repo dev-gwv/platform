@@ -36,13 +36,6 @@ function recall(linkId: string): string | null {
     return null
   }
 }
-function remember(linkId: string, url: string) {
-  try {
-    localStorage.setItem(remembered(linkId), url)
-  } catch {
-    /* private window: the link is still on screen for now */
-  }
-}
 
 const EXPIRY_OPTIONS = [
   { value: '', label: 'Never expires' },
@@ -95,7 +88,7 @@ export function ClientPortalCard({
       allow_feedback: link?.allow_feedback ?? true,
     })
     const full = absolutePortalUrl(issued.url, window.location.origin)
-    remember(issued.link.id, full)
+    // The server keeps the live link (0252): no copy is left in this browser's storage (audit, 22 Dec).
     setFresh({ id: issued.link.id, url: full })
     toast.success('Client link ready. Copy it or send it on WhatsApp.')
   }

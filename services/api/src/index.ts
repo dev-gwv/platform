@@ -262,6 +262,13 @@ app.use(
   // Per address, so a whole class on one carrier fits; each student has their own limit in the route (0344).
   rateLimit({ windowMs: 10 * 60_000, limit: 40, scope: 'ip', message: 'That is a lot of sends. Please wait a few minutes.' }),
 )
+// The whole-program leaderboard loads every batch of it, and a Zoom sync spends
+// the platform's Zoom quota (audit, 22 Dec): each gets its own, lower ceiling.
+// Only the whole-program board (?scope=all) is the heavy one; a batch's own board is one batch, like Home,
+// and a class on one mobile carrier opens it from one address (0344).
+const allTimeBoardLimit = rateLimit({ windowMs: 60_000, limit: 10, scope: 'ip' })
+app.use('/public/success/leaders', async (c, next) => (c.req.query('scope') === 'all' ? allTimeBoardLimit(c, next) : next()))
+app.use('/success/missions/:id/zoom-sync', rateLimit({ windowMs: 60_000, limit: 6 }))
 app.use('/public/forms/:key', async (c, next) => (c.req.method === 'POST' ? formSendLimiter(c, next) : next()))
 // Meta, WhatsApp and Razorpay sign every post (checked in the router), and
 // every studio's traffic arrives from the same few Meta addresses to one

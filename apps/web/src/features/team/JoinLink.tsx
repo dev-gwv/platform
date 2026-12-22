@@ -83,11 +83,14 @@ export function JoinLinkCard() {
             <Button size="sm" onClick={() => void copy(l.url, 'Join link copied')} disabled={!l.is_on}>
               <Copy /> Copy link
             </Button>
-            <Button size="sm" variant="outline" asChild disabled={!l.is_on}>
-              <a href={waShare(shareText(l.url))} target="_blank" rel="noreferrer">
-                <MessageCircle /> Send on WhatsApp
-              </a>
-            </Button>
+            {/* An <a> ignores `disabled`: a link that is off has no share button at all (audit, 22 Dec). */}
+            {l.is_on && (
+              <Button size="sm" variant="outline" asChild>
+                <a href={waShare(shareText(l.url))} target="_blank" rel="noreferrer">
+                  <MessageCircle /> Send on WhatsApp
+                </a>
+              </Button>
+            )}
             <Button
               size="sm"
               variant="outline"
@@ -139,6 +142,12 @@ function WaitingRow({ r }: { r: JoinRequest }) {
     mutationFn: (v: { kind: 'added' | 'decline'; user?: string }) =>
       callApi(`/team/join-requests/${r.id}/${v.kind}`, { method: 'POST', body: v.user ? { member_user_id: v.user } : {}, responseSchema: z.object({ ok: z.boolean() }) }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: KEY }),
+    // The person is already on the team by now: say so, so Add is not pressed
+    // again and a second copy of them made (audit, 22 Dec).
+    onError: (_e, v) => {
+      if (v.kind === 'added') toast.error(`${r.name} is on your team now, but this line could not be cleared. Press Decline to take it off the list.`)
+      else toast.error('We could not take that off the list. Please try again.')
+    },
   })
   const busy = add.isPending || done.isPending
   const roles = [...r.role_names, ...(r.other_roles ? [r.other_roles] : [])].join(', ')
@@ -159,6 +168,8 @@ function WaitingRow({ r }: { r: JoinRequest }) {
               create_login: false,
               name: r.name,
               phone: r.phone,
+              // What they typed on the form comes along (audit, 22 Dec: it was dropped).
+              ...(r.email ? { email: r.email } : {}),
               role: 'employee',
               role_ids: r.role_ids,
               pay_components: [],

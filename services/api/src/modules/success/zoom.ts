@@ -21,13 +21,15 @@ export const zoomConfigured = (env: Partial<ZoomKeys>): boolean =>
   !!env.ZOOM_ACCOUNT_ID?.trim() && !!env.ZOOM_CLIENT_ID?.trim() && !!env.ZOOM_CLIENT_SECRET?.trim()
 
 /**
- * May this studio read attendance from Zoom? The keys are set and the studio
- * is switched on for them. Before 0344 any studio could read the one Zoom
- * account's participants by typing a meeting ID.
+ * May this studio read attendance from Zoom? The keys are set, and the studio
+ * is one of the platform's own (`is_platform_studio`, the December audit) or
+ * has been switched on for them (`success_zoom`, Platform → the studio).
+ * Before that any studio could read the one Zoom account's participants by
+ * typing a meeting ID.
  */
 export async function zoomAllowed(env: Partial<ZoomKeys>, sql: TransactionSql, companyId: string): Promise<boolean> {
   if (!zoomConfigured(env)) return false
-  const [r] = await sql<{ ok: boolean }[]>`select company_can(${companyId}, 'success_zoom') as ok`
+  const [r] = await sql<{ ok: boolean }[]>`select st_zoom_allowed(${companyId}) as ok`
   return !!r?.ok
 }
 

@@ -67,11 +67,15 @@ export function watchPushToken(): () => void {
   return () => sub.remove()
 }
 
-/** Signing out: this phone stops getting this person's alerts. */
+/**
+ * Signing out: this phone stops getting this person's alerts. The token is
+ * asked for again when this launch never registered (it was offline then), so
+ * a phone registered on an earlier launch is still taken off (audit, 22 Dec).
+ */
 export async function forgetPush(): Promise<void> {
-  if (!registered) return
-  const token = registered
+  const token = registered ?? (Device.isDevice ? await tokenForServer().catch(() => null) : null)
   registered = null
+  if (!token) return
   await api.request('/me/devices', { method: 'DELETE', body: { token } })
 }
 
