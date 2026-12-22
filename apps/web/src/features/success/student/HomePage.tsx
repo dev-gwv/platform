@@ -1,255 +1,208 @@
 import { Link } from '@tanstack/react-router'
-import { CalendarDays, Check, ChevronRight, Clock3, Flame, Video, X } from 'lucide-react'
-import type { StStudentAssignment, StStudentMission, StStudentState } from '@ipc/contracts'
+import { Check, CheckCircle2, ChevronRight, RotateCcw, Upload, Video } from 'lucide-react'
+import type { StStudentAssignment, StStudentState } from '@ipc/contracts'
 import { cn } from '@/shared/ui/cn'
-import { dueWords, istWhen } from '../format'
+import { sendQueue, tileOf, workByMission, type SendItem, type TileState } from './journey'
+import { CountingLine, JourneyCard } from './JourneyCard'
+import { nextStep, type NextStep } from './next-step'
+import { PointsRow } from './PointsSheet'
 import { Initials, TrackerTitle } from './StudentShell'
-import { DueCard, homeAssignment } from './WorkCards'
-import { PointsCard } from './PointsCard'
+import { CARD, OUTLINE, PRIMARY, QUIET, Tile, useNow } from './ui'
+import { W, missionName, missionShort } from './words'
 
-/** The student's Home (0324): how they are doing, their weeks, and the next live. */
+/**
+ * Home, in this order and nothing else: the journey to graduating, the one
+ * next step (the only amber thing), what else is still to send, and the
+ * missions as a strip. One quiet row opens how points are earned.
+ */
 export function StudentHome({ s }: { s: StStudentState }) {
-  const p = s.progress
-  const next = s.missions.find((m) => m.state === 'next')
-  const onTrack = p.past === 0 || p.success_pct >= p.certificate_pct
-  const due = homeAssignment(s.assignments)
-  // A monthly one still to send gets its own line when the big card is about something else.
-  const month = s.assignments.find(
-    (a) =>
-      a.kind === 'monthly' &&
-      a.open &&
-      a.id !== due?.id &&
-      (!a.submission || a.submission.status === 'needs_redo'),
-  )
+  const now = useNow()
+  const step = nextStep(s, now)
+  const queue = sendQueue(s, now)
+  // The next step already shows one of them.
+  const rest = queue.filter((i) => !(step && 'a' in step && step.a.id === i.a.id))
   return (
     <div className="space-y-4">
-      <header className="flex h-[48px] items-center justify-between">
-        <TrackerTitle title={s.app_title} className="text-[20px]" />
-        <Link to="/success/app/me" aria-label="Me">
+      <header className="flex h-[48px] items-center justify-between gap-3">
+        <TrackerTitle title={s.app_title} className="min-w-0 flex-1 text-[20px]" />
+        <Link to="/success/app/me" aria-label={W.home.me} className="shrink-0 rounded-full">
           <Initials text={s.me.initials} tone="blue" size={44} />
         </Link>
       </header>
 
-      <div>
-        <h1 className="text-[26px] font-bold leading-tight tracking-tight">
-          Hi {s.me.first_name} 👋
-        </h1>
-        <p className="text-[15px] text-muted-foreground">
-          {s.program_name} · {s.batch_name}
-        </p>
-      </div>
+      <JourneyCard s={s} now={now} />
+      <CountingLine s={s} now={now} />
+      {step && <NextStepCard s={s} step={step} now={now} />}
+      {rest.length > 0 && <StillToSend items={rest} />}
+      <MissionStrip s={s} />
+      <PointsRow lines={s.how_points} />
+    </div>
+  )
+}
 
-      <section className="flex items-center gap-4 rounded-3xl bg-gradient-to-br from-tone-blue to-tone-violet p-4 text-white shadow-md">
-        <Ring pct={p.success_pct} />
-        <div className="min-w-0 space-y-1.5">
-          <p className="text-[18px] font-semibold leading-snug">
-            {p.past === 0
-              ? 'Your first live is coming'
-              : onTrack
-                ? 'You are on track'
-                : 'Let’s catch up'}
-          </p>
-          <p className="text-[14px] leading-snug text-white/85">
-            Rank {p.rank} of {p.of} · {p.points.toLocaleString('en-IN')} points
-            {p.past > 0 && !onTrack ? ` · ${p.certificate_pct}% gets your certificate` : ''}
-          </p>
-          {p.streak >= 2 && (
-            <span className="inline-flex h-[30px] items-center gap-1.5 rounded-full bg-white/20 px-3 text-[13px] font-medium">
-              <Flame className="size-4" aria-hidden /> {p.streak}-week streak
-            </span>
-          )}
-        </div>
+const sendTo = (a: StStudentAssignment) => ({ to: '/success/app/work/$id/send', params: { id: a.id } }) as const
+
+/** A weekly assignment's own title, when the coach wrote one (not the automatic "Mission 9 assignment"). */
+const ownTitle = (a: StStudentAssignment): string | null =>
+  a.mission_number !== null && a.title.trim() && !/^mission \d+ assignment$/i.test(a.title.trim()) ? a.title.trim() : null
+
+function NextStepCard({ s, step, now }: { s: StStudentState; step: NextStep; now: number }) {
+  if (step.kind === 'done') {
+    return (
+      <section className="flex items-center gap-3 rounded-2xl border border-tone-green/40 bg-tone-green-soft/60 p-4">
+        <CheckCircle2 className="size-7 shrink-0 text-tone-green" aria-hidden />
+        <p className="min-w-0 flex-1 text-[16px] font-semibold leading-snug">{step.mission.live_at ? W.next.allDone(step.mission.live_at, now) : ''}</p>
       </section>
+    )
+  }
 
-      <div className="grid grid-cols-2 gap-2.5">
-        <Tile value={p.points.toLocaleString('en-IN')} label="Points" tone="text-tone-amber" />
-        <Tile value={`${p.attended}/${p.past}`} label="Attended" tone="text-tone-green" />
-        <Tile value={`${p.stayed}/${p.attended}`} label="Stayed till end" tone="text-tone-teal" />
-        <Tile
-          value={`${p.work_passed}/${p.work_due}`}
-          label="Assignments"
-          tone="text-tone-violet"
-        />
-      </div>
+  // After graduating, a send-again is a favour to the coach: said calmly, and the certificate stays.
+  if (step.kind === 'again' && step.graduated) {
+    return (
+      <section className={cn(CARD, 'space-y-3')}>
+        <div className="flex items-start gap-3">
+          <Tile icon={RotateCcw} tone="muted" />
+          <p className="min-w-0 flex-1 text-[16px] font-medium leading-snug">{W.next.better(step.a)}</p>
+        </div>
+        <Link {...sendTo(step.a)} className={OUTLINE}>
+          <Upload className="size-5" aria-hidden /> {W.next.againButton}
+        </Link>
+      </section>
+    )
+  }
 
-      {due && <DueCard a={due} />}
-      {month && <MonthRow a={month} />}
+  const amber = 'rounded-2xl border-2 border-tone-amber/50 bg-tone-amber-soft/60 p-4'
+  if (step.kind === 'join') {
+    const m = step.mission
+    return (
+      <section className={amber}>
+        <p className="text-[13px] font-semibold uppercase tracking-[0.08em] text-tone-amber">{W.home.nextStep}</p>
+        <div className="mt-2 flex items-start gap-3">
+          <Tile icon={Video} tone="amber" className="bg-card" />
+          <div className="min-w-0 flex-1">
+            <p className="flex items-center gap-2 text-[19px] font-bold leading-tight tracking-tight">
+              {step.live && <span className="size-2.5 shrink-0 animate-pulse rounded-full bg-tone-amber" aria-hidden />}
+              {step.live || !m.live_at ? W.next.liveNow : W.next.liveToday(m.live_at, now)}
+            </p>
+            <p className="mt-0.5 truncate text-[14px] text-muted-foreground">{missionName(m.number, m.title)}</p>
+          </div>
+        </div>
+        <p className="mt-3 text-[14.5px] leading-snug">
+          {W.next.zoomName.before}
+          <strong className="font-semibold">{s.me.name}</strong>
+          {W.next.zoomName.after}
+        </p>
+        {m.join_url ? (
+          <a href={m.join_url} target="_blank" rel="noreferrer" className={cn(PRIMARY, 'mt-3')}>
+            <Video className="size-5" aria-hidden /> {W.next.join}
+          </a>
+        ) : (
+          <p className="mt-3 rounded-xl border border-tone-amber/30 bg-card px-3.5 py-3 text-[15px] font-medium">{W.next.noLink}</p>
+        )}
+      </section>
+    )
+  }
 
-      <Weeks missions={s.missions} />
-
-      {next && <NextLive m={next} />}
-
-      <PointsCard lines={s.how_points} />
-    </div>
-  )
-}
-
-function Ring({ pct }: { pct: number }) {
-  const r = 46
-  const c = 2 * Math.PI * r
+  const a = step.a
+  const again = step.kind === 'again'
+  const title = again ? W.next.again(a) : step.catchUp ? W.next.catchUp(a) : W.next.send(a)
+  const line = again
+    ? (step.note ?? W.next.againNoNote)
+    : step.catchUp
+      ? W.next.fromBefore
+      : step.kind === 'late' && a.due_at
+        ? W.next.wasDue(a.due_at)
+        : a.due_at
+          ? W.next.due(a.due_at, now)
+          : W.next.noDue
+  const own = ownTitle(a)
   return (
-    <div className="relative size-[112px] shrink-0">
-      <svg viewBox="0 0 112 112" className="size-full -rotate-90" aria-hidden>
-        <circle
-          cx="56"
-          cy="56"
-          r={r}
-          fill="none"
-          stroke="currentColor"
-          strokeOpacity={0.25}
-          strokeWidth="10"
-        />
-        <circle
-          cx="56"
-          cy="56"
-          r={r}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="10"
-          strokeLinecap="round"
-          strokeDasharray={c}
-          strokeDashoffset={c * (1 - Math.min(100, pct) / 100)}
-        />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-[28px] font-bold leading-none">{pct}%</span>
-        <span className="text-[13px] text-white/85">success</span>
+    <section className={amber}>
+      <p className="text-[13px] font-semibold uppercase tracking-[0.08em] text-tone-amber">{W.home.nextStep}</p>
+      <div className="mt-2 flex items-start gap-3">
+        <Tile icon={again ? RotateCcw : Upload} tone="amber" className="bg-card" />
+        <div className="min-w-0 flex-1">
+          <p className="text-[19px] font-bold leading-tight tracking-tight">{title}</p>
+          {own && !again && <p className="mt-0.5 truncate text-[14px] text-muted-foreground">{own}</p>}
+          <p className={cn('mt-1 text-[15px] leading-snug', again && 'line-clamp-2')}>{again && step.note ? `“${line}”` : line}</p>
+        </div>
       </div>
-    </div>
-  )
-}
-
-function Tile({ value, label, tone }: { value: string; label: string; tone: string }) {
-  return (
-    <div className="rounded-2xl border border-border bg-card px-2 py-3 text-center shadow-sm">
-      <p className={cn('text-[22px] font-bold leading-tight', tone)}>{value}</p>
-      <p className="text-[13px] text-muted-foreground">{label}</p>
-    </div>
-  )
-}
-
-const DOT: Record<StStudentMission['state'], string> = {
-  done: 'bg-tone-green text-white',
-  left: 'bg-tone-amber-soft text-tone-amber',
-  missed: 'bg-tone-rose-soft text-tone-rose',
-  next: 'border-2 border-dashed border-tone-blue text-tone-blue font-semibold',
-  later: 'border border-border text-muted-foreground',
-}
-
-function Weeks({ missions }: { missions: StStudentMission[] }) {
-  return (
-    <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
-      <div className="mb-3 flex items-baseline justify-between">
-        <h2 className="text-[17px] font-semibold">Your {missions.length} weeks</h2>
-        <span className="text-[13px] text-muted-foreground">Tap a week</span>
-      </div>
-      <ol className="grid grid-cols-6 gap-y-3">
-        {missions.map((m) => (
-          <li key={m.number} className="flex justify-center">
-            <Link
-              to="/success/app/missions/$n"
-              params={{ n: String(m.number) }}
-              className="flex min-h-[44px] flex-col items-center gap-1"
-              aria-label={`Week ${m.number}: ${STATE_WORD[m.state]}`}
-            >
-              <span
-                className={cn(
-                  'flex size-[40px] items-center justify-center rounded-full text-[14px]',
-                  DOT[m.state],
-                )}
-              >
-                {m.state === 'done' ? (
-                  <Check className="size-[18px]" />
-                ) : m.state === 'left' ? (
-                  <Clock3 className="size-[18px]" />
-                ) : m.state === 'missed' ? (
-                  <X className="size-[18px]" />
-                ) : (
-                  m.number
-                )}
-              </span>
-              <span className="text-[12px] text-muted-foreground">W{m.number}</span>
-            </Link>
-          </li>
-        ))}
-      </ol>
-      <div className="mt-3 flex justify-center gap-4 text-[13px]">
-        <Legend dot="bg-tone-green" label="Done" tone="text-tone-green" />
-        <Legend dot="bg-tone-amber" label="Left early" tone="text-tone-amber" />
-        <Legend dot="bg-tone-rose" label="Missed" tone="text-tone-rose" />
-      </div>
+      <Link {...sendTo(a)} className={cn(PRIMARY, 'mt-3')}>
+        <Upload className="size-5" aria-hidden /> {again ? W.next.againButton : W.next.sendButton}
+      </Link>
     </section>
   )
 }
 
-export const STATE_WORD: Record<StStudentMission['state'], string> = {
-  done: 'Complete',
-  left: 'Left early',
-  missed: 'Missed',
-  next: 'Next live',
-  later: 'Coming up',
-}
-
-function Legend({ dot, label, tone }: { dot: string; label: string; tone: string }) {
+function StillToSend({ items }: { items: SendItem[] }) {
+  const now = useNow()
+  const shown = items.slice(0, 3)
+  const more = items.length - shown.length
   return (
-    <span className={cn('inline-flex items-center gap-1.5', tone)}>
-      <span className={cn('size-2.5 rounded-full', dot)} aria-hidden /> {label}
-    </span>
-  )
-}
-
-function NextLive({ m }: { m: StStudentMission }) {
-  return (
-    <section className="flex items-center gap-3 rounded-2xl border border-border bg-card p-4 shadow-sm">
-      <span
-        className="flex size-[48px] shrink-0 items-center justify-center rounded-xl bg-tone-blue-soft text-tone-blue"
-        aria-hidden
-      >
-        <Video className="size-6" />
-      </span>
-      <Link
-        to="/success/app/missions/$n"
-        params={{ n: String(m.number) }}
-        className="min-w-0 flex-1"
-      >
-        <p className="text-[15px] font-semibold">Next live: {istWhen(m.live_at)}</p>
-        <p className="text-[14px] leading-snug text-muted-foreground">
-          {m.title === `Mission ${m.number}` ? m.title : `Mission ${m.number} · ${m.title}`}
-        </p>
-      </Link>
-      {m.join_url && (
-        <a
-          href={m.join_url}
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex h-[44px] shrink-0 items-center rounded-full bg-tone-blue-soft px-4 text-[15px] font-semibold text-tone-blue"
-        >
-          Join
-        </a>
+    <section>
+      <h2 className="mb-2 px-1 text-[17px] font-semibold">{W.home.stillToSend}</h2>
+      <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+        {shown.map((i) => {
+          const a = i.a
+          const own = ownTitle(a)
+          const name = a.mission_number !== null ? (own ? missionName(a.mission_number, own) : missionShort(a.mission_number)) : a.title
+          const line =
+            i.kind === 'again' ? W.home.rowAgain : i.catchUp ? W.home.rowBefore : !a.due_at ? W.home.rowNoDue : i.kind === 'late' ? W.home.rowWasDue(a.due_at) : W.next.due(a.due_at, now)
+          return (
+            <li key={a.id}>
+              <Link {...sendTo(a)} className="flex min-h-[64px] items-center gap-3 px-3.5 py-2.5">
+                <Tile icon={i.kind === 'again' ? RotateCcw : Upload} tone="blue" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[16px] font-semibold">{name}</span>
+                  <span className="block truncate text-[14px] text-muted-foreground">{line}</span>
+                </span>
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              </Link>
+            </li>
+          )
+        })}
+      </ul>
+      {more > 0 && (
+        <Link to="/success/app/missions" className={cn(QUIET, 'mt-2')}>
+          {W.home.andMore(more)} <ChevronRight className="size-4" aria-hidden />
+        </Link>
       )}
     </section>
   )
 }
 
-/** "This month: a full mock wedding album · Due in 16 days". */
-function MonthRow({ a }: { a: StStudentAssignment }) {
+const TILE_BOX: Record<TileState, string> = {
+  done: 'bg-tone-green text-white',
+  send: 'border-2 border-tone-blue bg-card font-bold text-tone-blue',
+  later: 'border border-border bg-muted/60 text-muted-foreground',
+}
+
+/** The missions as small tiles, one state each: done, something to send, not yet. Tap opens the mission. */
+function MissionStrip({ s }: { s: StStudentState }) {
+  if (!s.missions.length) return null
+  const work = workByMission(s.assignments)
   return (
-    <Link
-      to="/success/app/work/$id"
-      params={{ id: a.id }}
-      className="flex min-h-[64px] items-center gap-3 rounded-2xl border border-border bg-card p-3.5 shadow-sm"
-    >
-      <span
-        className="flex size-[44px] shrink-0 items-center justify-center rounded-xl bg-tone-blue-soft text-tone-blue"
-        aria-hidden
-      >
-        <CalendarDays className="size-5" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[15px] font-semibold">This month: {a.title}</span>
-        <span className="block text-[13px] text-muted-foreground">{dueWords(a.due_at)}</span>
-      </span>
-      <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-    </Link>
+    <section className={CARD}>
+      <h2 className="mb-3 text-[17px] font-semibold">{W.home.missions}</h2>
+      <ol className="grid grid-cols-6 gap-y-2.5">
+        {s.missions.map((m) => {
+          const t = tileOf(m, work.get(m.number))
+          return (
+            <li key={m.number} className="flex justify-center">
+              <Link
+                to="/success/app/missions/$n"
+                params={{ n: String(m.number) }}
+                aria-label={W.home.tile[t](m.number)}
+                className="flex size-[48px] items-center justify-center"
+              >
+                <span className={cn('flex size-[42px] items-center justify-center rounded-full text-[15px]', TILE_BOX[t])}>
+                  {t === 'done' ? <Check className="size-[18px]" strokeWidth={3} aria-hidden /> : m.number}
+                </span>
+              </Link>
+            </li>
+          )
+        })}
+      </ol>
+    </section>
   )
 }

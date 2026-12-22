@@ -1,109 +1,231 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { stLeaders, stSignInResponse, stStudentState, z } from '@ipc/contracts'
+import { stCertificateDoc, stJoinInfo, stLeaders, stSignInResponse, stStudentState, stVerify, z, type StStudentState, type StStudentSubmission } from '@ipc/contracts'
 import { ApiError } from '@/shared/api/client'
 import { config } from '@/shared/config'
+import { W } from './student/words'
 
 /**
  * The student app's own small client (0324). A student is not signed in to
  * the studio: their token is their own, kept on their phone and sent as a
  * Bearer header to /public/success. The studio's screens are in `api.ts` and
  * `api-work.ts`.
+ *
+ * Every request says which client it is (0344, rule 12): the website updates
+ * before the API, and an API that knows this header answers in the new words
+ * (`live`, `pending`, `before`); one that does not is an old one, and the
+ * screens then hide what it cannot know (see `serverIsOld`).
  */
+const CLIENT = { 'X-Success-Client': '2' } as const
 
-// ── Student ────────────────────────────────────────────────────────────
+// ── What is kept on the phone ──────────────────────────────────────────
 
 const TOKEN_KEY = 'success-student-token'
+const TITLE_KEY = 'success-app-title'
+const JOIN_KEY = 'success-join-code'
+const JOINED_KEY = 'success-join-in'
 
-export function studentToken(): string | null {
+const read = (key: string): string | null => {
   try {
-    return localStorage.getItem(TOKEN_KEY)
+    return localStorage.getItem(key)
   } catch {
     return null
   }
 }
-
-export function setStudentToken(token: string | null): void {
+const write = (key: string, value: string | null): void => {
   try {
-    if (token) localStorage.setItem(TOKEN_KEY, token)
-    else localStorage.removeItem(TOKEN_KEY)
+    if (value) localStorage.setItem(key, value)
+    else localStorage.removeItem(key)
   } catch {
-    /* a private window: the session lasts as long as the tab */
-  }
-  memoryToken = token
-}
-
-const TITLE_KEY = 'success-app-title'
-
-/** The title the student app last showed on this phone, for the sign-in page (IPC's until then). */
-export function lastAppTitle(): string {
-  try {
-    return localStorage.getItem(TITLE_KEY) || 'IPC Success Tracker'
-  } catch {
-    return 'IPC Success Tracker'
+    /* a private window: nothing is kept */
   }
 }
 
-export function rememberAppTitle(title: string): void {
-  try {
-    localStorage.setItem(TITLE_KEY, title)
-  } catch {
-    /* nothing to keep */
-  }
-}
+export const studentToken = (): string | null => read(TOKEN_KEY)
 
 /** When storage is blocked, the token still lives for this tab. */
 let memoryToken: string | null = null
 export const currentToken = (): string | null => studentToken() ?? memoryToken
 
+export function setStudentToken(token: string | null): void {
+  write(TOKEN_KEY, token)
+  memoryToken = token
+}
+
+/** The title the student app last showed on this phone, for the sign-in page. */
+export const lastAppTitle = (): string => read(TITLE_KEY) || 'Success Tracker'
+export const rememberAppTitle = (title: string): void => write(TITLE_KEY, title)
+
+/** The batch's join code from `/success?j=`, remembered so the plain address still means that batch (0344). */
+export const joinCode = (): string | null => read(JOIN_KEY)
+export const rememberJoinCode = (code: string | null): void => write(JOIN_KEY, code)
+/** The code this phone's sign-in was made with: the same link opened again goes straight in. */
+export const signedInWith = (): string | null => read(JOINED_KEY)
+export const setSignedInWith = (code: string | null): void => write(JOINED_KEY, code)
+
+// ── Calls ──────────────────────────────────────────────────────────────
+
+// Every sentence a student reads is in `student/words.ts`, these too.
+const OFFLINE = W.common.offline
+
+const errorOf = (json: unknown, fallback: string): string =>
+  typeof json === 'object' && json && 'error' in json && typeof (json as { error: unknown }).error === 'string' ? (json as { error: string }).error : fallback
+
+/**
+ * An API from before 0344 does not know the client header, and a browser
+ * then refuses the whole request before it is sent (the pre-flight fails,
+ * which looks like no network). So a request that could not be made is tried
+ * once more without the header, and for the next two minutes the header is
+ * left off: the app keeps working against the old API in the old words.
+ */
+const PLAIN_KEY = 'success-plain-until'
+let plainUntil = (() => {
+  try {
+    return Number(sessionStorage.getItem(PLAIN_KEY)) || 0
+  } catch {
+    return 0
+  }
+})()
+const sayClient = (): boolean => Date.now() >= plainUntil
+const wentPlain = (): void => {
+  plainUntil = Date.now() + 120_000
+  try {
+    // Kept for the tab, so a page reload inside the two minutes does not ask the refused way again.
+    sessionStorage.setItem(PLAIN_KEY, String(plainUntil))
+  } catch {
+    /* kept in memory only */
+  }
+}
+
 async function studentCall<T extends z.ZodTypeAny>(
   path: string,
   schema: T,
-  init: { method?: string; body?: unknown } = {},
+  init: { method?: string; body?: unknown; anonymous?: boolean; once?: boolean } = {},
 ): Promise<z.infer<T>> {
-  const token = currentToken()
-  let res: Response
-  try {
-    res = await fetch(`${config.apiBaseUrl}/public/success${path}`, {
+  const token = init.anonymous ? null : currentToken()
+  const ask = (client: boolean) =>
+    fetch(`${config.apiBaseUrl}/public/success${path}`, {
       method: init.method ?? 'GET',
       headers: {
+        ...(client ? CLIENT : {}),
         ...(init.body === undefined ? {} : { 'Content-Type': 'application/json' }),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: init.body === undefined ? null : JSON.stringify(init.body),
       signal: AbortSignal.timeout(20_000),
     })
-  } catch {
-    throw new ApiError(0, 'Could not reach the server. Check your internet and try again.')
+  let res: Response
+  const client = sayClient()
+  try {
+    res = await ask(client)
+  } catch (first) {
+    // Only a request that never left (a TypeError), never one that timed out or may have arrived and must not be made twice.
+    if (!client || init.once || !(first instanceof TypeError)) throw new ApiError(0, OFFLINE)
+    try {
+      res = await ask(false)
+      wentPlain()
+    } catch {
+      throw new ApiError(0, OFFLINE)
+    }
   }
   const json: unknown = await res.json().catch(() => ({}))
-  if (!res.ok) {
-    const msg =
-      typeof json === 'object' && json && 'error' in json
-        ? String((json as { error: unknown }).error)
-        : 'Something went wrong.'
-    throw new ApiError(res.status, msg)
-  }
+  if (!res.ok) throw new ApiError(res.status, errorOf(json, W.common.wrong))
   return schema.parse(json)
 }
 
-export const studentSignIn = (phone: string, batchId?: string, name?: string) =>
+export interface SignInInput {
+  phone: string
+  batchId?: string | undefined
+  name?: string | undefined
+  join?: string | null | undefined
+}
+
+export const studentSignIn = (v: SignInInput) =>
   studentCall('/sign-in', stSignInResponse, {
     method: 'POST',
-    body: { phone, batch_id: batchId ?? null, name: name ?? null },
+    anonymous: true,
+    body: { phone: v.phone, batch_id: v.batchId ?? null, name: v.name ?? null, join: v.join ?? null },
   })
 
+/**
+ * A sign-in with the remembered join code. A code the server answers "nobody"
+ * to (404) is forgotten and the sign-in tried once without it: a number that
+ * is in another batch still gets in.
+ */
+export async function signInWithCode<R>(send: (join: string | null) => Promise<R>, join: string | null, forget: () => void): Promise<R> {
+  try {
+    return await send(join)
+  } catch (e) {
+    if (!join || !(e instanceof ApiError) || e.status !== 404) throw e
+    forget()
+    return send(null)
+  }
+}
+
+/** Whose batch a join link opens, for the first screen. 404: the link is old. */
+export const studentJoinInfo = (code: string) => studentCall(`/join/${encodeURIComponent(code)}`, stJoinInfo, { anonymous: true })
+
+export function useJoinInfo(code: string | null) {
+  return useQuery({
+    queryKey: ['session', 'success-join', code],
+    queryFn: () => studentJoinInfo(code!),
+    enabled: !!code,
+    staleTime: 5 * 60_000,
+    retry: (n, e) => !(e instanceof ApiError && e.status >= 400 && e.status < 500) && n < 2,
+  })
+}
+
 export async function studentSignOut(): Promise<void> {
-  await studentCall('/sign-out', z.object({ ok: z.boolean() }), { method: 'POST' }).catch(
-    () => undefined,
-  )
+  await studentCall('/sign-out', z.object({ ok: z.boolean() }), { method: 'POST' }).catch(() => undefined)
   setStudentToken(null)
+  setSignedInWith(null)
 }
 
 /** Keyed under 'session' so the device's query cache never keeps a student's data. */
 export const studentKeys = {
+  all: ['session', 'success-student'] as const,
   me: ['session', 'success-student', 'me'] as const,
   leaders: (scope: 'batch' | 'all') => ['session', 'success-student', 'leaders', scope] as const,
+  certificate: ['session', 'success-student', 'certificate'] as const,
+}
+
+const notRefused = (n: number, e: unknown) => !(e instanceof ApiError && (e.status === 401 || e.status === 404 || e.status === 410)) && n < 2
+
+/** How long a check has been running: from the newest send still being checked. Null when none is. */
+export function checkingAge(s: Pick<StStudentState, 'assignments'> | undefined, now: number): number | null {
+  const sent = (s?.assignments ?? [])
+    .filter((a) => a.submission?.status === 'ai_checking' || a.submission?.status === 'submitted')
+    .map((a) => new Date(a.submission!.submitted_at).getTime())
+  return sent.length ? Math.max(0, now - Math.max(...sent)) : null
+}
+
+/** A check that has run this long is no longer watched: the result is there the next time the app is opened. */
+export const CHECK_WATCH_MS = 3 * 60_000
+
+/**
+ * When to look at the server again by itself, in ms (false = not at all).
+ * While a send is being checked: every 4 s at first, then slower, and after
+ * three minutes not at all (a check that died is run again by the server's
+ * hourly pass; asking every 4 s for an hour used up the address's allowance).
+ * When a live class starts within six hours: at its start, so "Live now"
+ * shows by itself. While one is on: every five minutes.
+ */
+export function nextLook(s: Pick<StStudentState, 'assignments' | 'missions' | 'graduation'> | undefined, now: number): number | false {
+  if (!s) return false
+  const waits: number[] = []
+  const age = checkingAge(s, now)
+  if (age !== null && age < CHECK_WATCH_MS) waits.push(age < 20_000 ? 4000 : age < 60_000 ? 8000 : age < 120_000 ? 15_000 : 30_000)
+  // Everything met and no certificate yet: it is given within moments.
+  const g = s.graduation
+  if (g.rule !== '' && g.needed > 0 && g.left === 0 && g.blocked === null && !g.certificate) waits.push(30_000)
+  for (const m of s.missions) {
+    if (m.state === 'live') waits.push(5 * 60_000)
+    else if ((m.state === 'next' || m.state === 'later') && m.live_at) {
+      const until = new Date(m.live_at).getTime() - now
+      if (until > -60_000 && until < 6 * 3_600_000) waits.push(Math.max(5000, until + 3000))
+    }
+  }
+  return waits.length ? Math.min(...waits) : false
 }
 
 export function useStudentState() {
@@ -111,50 +233,167 @@ export function useStudentState() {
     queryKey: studentKeys.me,
     queryFn: () => studentCall('/me', stStudentState),
     enabled: !!currentToken(),
-    // While the AI is checking a send, look again every few seconds.
-    refetchInterval: (q) =>
-      q.state.data?.assignments.some((a) => a.submission?.status === 'ai_checking') ? 4000 : false,
-    retry: (n, e) => !(e instanceof ApiError && e.status === 401) && n < 2,
+    refetchInterval: (q) => nextLook(q.state.data, Date.now()),
+    // A student opens the app once or twice a week: coming back to it asks again (at most every 30 s).
+    refetchOnWindowFocus: true,
+    retry: notRefused,
   })
 }
 
-export function useStudentLeaders(scope: 'batch' | 'all') {
+export function useStudentLeaders(scope: 'batch' | 'all', enabled = true) {
   return useQuery({
     queryKey: studentKeys.leaders(scope),
     queryFn: () => studentCall(`/leaders?scope=${scope}`, stLeaders),
-    enabled: !!currentToken(),
-    retry: (n, e) => !(e instanceof ApiError && e.status === 401) && n < 2,
+    enabled: enabled && !!currentToken(),
+    retry: notRefused,
   })
 }
 
-// ── Student ────────────────────────────────────────────────────────────
+// ── The certificate (0344) ─────────────────────────────────────────────
+
+/** Everything needed to draw the student's own certificate. 404: none yet. 410: taken back. */
+export function useStudentCertificate(enabled: boolean) {
+  return useQuery({
+    queryKey: studentKeys.certificate,
+    queryFn: () => studentCall('/certificate', stCertificateDoc),
+    enabled: enabled && !!currentToken(),
+    staleTime: 5 * 60_000,
+    retry: notRefused,
+  })
+}
+
+/** The student corrects the spelling of their own name on the certificate, once. */
+export function useFixCertificateName() {
+  const qc = useQueryClient()
+  return useMutation({
+    // Once only on the server, so never sent twice by itself.
+    mutationFn: (name: string) => studentCall('/certificate/name', z.unknown(), { method: 'POST', body: { name }, once: true }),
+    // The page says what went wrong beside the box.
+    meta: { silent: true },
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: studentKeys.certificate }), qc.invalidateQueries({ queryKey: studentKeys.me })]),
+  })
+}
+
+/** The public "is this certificate real?" answer. No sign-in, and none is sent. */
+export const verifyCertificate = (code: string) => studentCall(`/verify/${encodeURIComponent(code)}`, stVerify, { anonymous: true })
+
+export function useVerifyCertificate(code: string) {
+  return useQuery({
+    queryKey: ['session', 'success-verify', code],
+    queryFn: () => verifyCertificate(code),
+    enabled: !!code,
+    staleTime: 60_000,
+    retry: (n, e) => !(e instanceof ApiError && e.status >= 400 && e.status < 500) && n < 2,
+  })
+}
+
+/** One of the student's own sent files, whole (for "Keep these" on a send-again). */
+export async function fetchStudentFile(id: string, signal?: AbortSignal): Promise<Blob> {
+  let res: Response
+  try {
+    res = await fetch(`${config.apiBaseUrl}/public/success/files/${id}`, {
+      headers: { Authorization: `Bearer ${currentToken() ?? ''}` },
+      ...(signal ? { signal } : {}),
+    })
+  } catch {
+    throw new ApiError(0, OFFLINE)
+  }
+  if (!res.ok) throw new ApiError(res.status, W.common.fileNotOpened)
+  return res.blob()
+}
+
+// ── Sending an assignment ──────────────────────────────────────────────
 
 export interface SendInput {
   assignmentId: string
   photos: File[]
   links: string[]
   note: string
+  /** One per press of Send, and the same again on a retry: the server never counts one send twice (0344). */
+  sendId: string
+}
+
+export interface SendProgress {
+  loaded: number
+  total: number
+  /** Every byte is up; the server is saving it. */
+  uploaded: boolean
+}
+
+/** The upload stopped moving, or the reply never came. Nothing is lost: the same send can be tried again. */
+export class SendStalled extends ApiError {
+  constructor() {
+    super(0, W.send.slow)
+    this.name = 'SendStalled'
+  }
+}
+
+export const STALL_MS = 60_000
+export const REPLY_MS = 120_000
+
+/**
+ * The watchdog of a send. A send is never cut off for taking long -- on weak
+ * data ten photos take minutes -- only when no bytes have moved for a minute,
+ * or when everything is up and no reply has come for two.
+ */
+export function stallWatch(onStall: () => void, stallMs = STALL_MS, replyMs = REPLY_MS) {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let last = -1
+  const arm = (ms: number) => {
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(onStall, ms)
+  }
+  arm(stallMs)
+  return {
+    /** Bytes sent so far: the clock starts again only when the number has grown. */
+    moved(loaded: number) {
+      if (loaded <= last) return
+      last = loaded
+      arm(stallMs)
+    },
+    uploaded() {
+      arm(replyMs)
+    },
+    stop() {
+      if (timer) clearTimeout(timer)
+      timer = null
+    },
+  }
 }
 
 /** Send an assignment. XHR, not fetch, so the big button can show how far the upload has got. */
-export function sendAssignment(
-  v: SendInput,
-  onProgress: (pct: number) => void,
-): Promise<{ status: 'ai_checking' | 'needs_review' }> {
+export function sendAssignment(v: SendInput, onProgress: (p: SendProgress) => void, client = sayClient()): Promise<{ status: 'ai_checking' | 'needs_review' }> {
   return new Promise((resolve, reject) => {
     const form = new FormData()
+    form.append('send_id', v.sendId)
     for (const p of v.photos) form.append('photos', p, p.name)
     for (const l of v.links) form.append('links', l)
     if (v.note.trim()) form.append('note', v.note.trim())
     const xhr = new XMLHttpRequest()
     xhr.open('POST', `${config.apiBaseUrl}/public/success/assignments/${v.assignmentId}/submit`)
+    if (client) xhr.setRequestHeader('X-Success-Client', CLIENT['X-Success-Client'])
     const token = currentToken()
     if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`)
-    xhr.timeout = 180_000
+    let stalled = false
+    let started = false
+    const watch = stallWatch(() => {
+      stalled = true
+      xhr.abort()
+    })
+    let total = v.photos.reduce((n, p) => n + p.size, 0)
     xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100))
+      started = true
+      watch.moved(e.loaded)
+      if (e.lengthComputable) total = e.total
+      onProgress({ loaded: Math.min(e.loaded, total), total, uploaded: false })
+    }
+    xhr.upload.onload = () => {
+      started = true
+      watch.uploaded()
+      onProgress({ loaded: total, total, uploaded: true })
     }
     xhr.onload = () => {
+      watch.stop()
       let json: unknown = {}
       try {
         json = JSON.parse(xhr.responseText)
@@ -162,39 +401,89 @@ export function sendAssignment(
         json = {}
       }
       if (xhr.status >= 200 && xhr.status < 300) {
-        const status =
-          (json as { status?: string }).status === 'needs_review' ? 'needs_review' : 'ai_checking'
-        resolve({ status })
+        resolve({ status: (json as { status?: string }).status === 'needs_review' ? 'needs_review' : 'ai_checking' })
         return
       }
-      const msg =
-        typeof json === 'object' && json && 'error' in json
-          ? String((json as { error: unknown }).error)
-          : 'We could not send it. Please try again.'
-      reject(new ApiError(xhr.status, msg))
+      reject(new ApiError(xhr.status, errorOf(json, W.send.failed)))
     }
-    xhr.onerror = () =>
-      reject(new ApiError(0, 'Could not reach the server. Check your internet and try again.'))
-    xhr.ontimeout = () =>
-      reject(
-        new ApiError(
-          0,
-          'The upload took too long. Try fewer or smaller photos, or a better connection.',
-        ),
-      )
+    xhr.onerror = () => {
+      watch.stop()
+      // Refused before a byte left, with the client header on: an old API. Once more without it (see `studentCall`).
+      if (client && !started) {
+        sendAssignment(v, onProgress, false).then((r) => {
+          wentPlain()
+          resolve(r)
+        }, reject)
+        return
+      }
+      reject(new ApiError(0, OFFLINE))
+    }
+    xhr.onabort = () => {
+      watch.stop()
+      reject(stalled ? new SendStalled() : new ApiError(0, OFFLINE))
+    }
     xhr.send(form)
   })
 }
 
+/**
+ * The student's state with a send written into it at once, so no screen says
+ * "Send" for something just sent while the fresh state is still on its way
+ * (or never arrives, on weak data). The files and the counts come with the
+ * next read.
+ */
+export function withSend(s: StStudentState, v: Pick<SendInput, 'assignmentId' | 'links' | 'note' | 'sendId'>, status: 'ai_checking' | 'needs_review', nowIso: string): StStudentState {
+  return {
+    ...s,
+    assignments: s.assignments.map((a) => {
+      if (a.id !== v.assignmentId) return a
+      const was = a.submission
+      const sub: StStudentSubmission = {
+        // The send's own id until the server's row arrives: a screen can tell "written here" from "read back".
+        id: v.sendId,
+        status,
+        files: [],
+        links: v.links,
+        note: v.note.trim() || null,
+        submitted_at: nowIso,
+        first_submitted_at: was?.first_submitted_at ?? nowIso,
+        on_time: was?.on_time ?? true,
+        attempts: (was?.attempts ?? 0) + 1,
+        link_checks: [],
+        ai_score: null,
+        ai_checks: [],
+        ai_summary: null,
+        ai_checked_at: null,
+        reviewed_by_name: null,
+        reviewed_at: null,
+        review_note: null,
+        decided_at: null,
+        files_removed: null,
+      }
+      return { ...a, submission: sub }
+    }),
+  }
+}
+
 export function useSendAssignment() {
   const qc = useQueryClient()
-  const [progress, setProgress] = useState(0)
+  const [progress, setProgress] = useState<SendProgress | null>(null)
   const m = useMutation({
     mutationFn: (v: SendInput) => {
-      setProgress(0)
+      setProgress({ loaded: 0, total: v.photos.reduce((n, p) => n + p.size, 0), uploaded: false })
       return sendAssignment(v, setProgress)
     },
-    onSuccess: () => qc.invalidateQueries({ queryKey: studentKeys.me }),
+    // The page says what went wrong under the button, with Try again: no toast on top of it.
+    meta: { silent: true },
+    onSuccess: (r, v) => {
+      qc.setQueryData<StStudentState>(studentKeys.me, (s) => (s ? withSend(s, v, r.status, new Date().toISOString()) : s))
+      // Not waited for: "Sent" shows at once, and the counts follow when the fresh state lands.
+      void qc.invalidateQueries({ queryKey: studentKeys.me })
+    },
+    onError: (e) => {
+      // Their sign-in has ended: reading the state again takes them to the sign-in page, and back here after it.
+      if (e instanceof ApiError && e.status === 401) void qc.invalidateQueries({ queryKey: studentKeys.me })
+    },
   })
   return { ...m, progress }
 }

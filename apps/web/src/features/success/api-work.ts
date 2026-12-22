@@ -1,5 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { stAssignment, stQueueItem, z } from '@ipc/contracts'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
+import { stAssignment, stQueueItem, stQueuePage, z } from '@ipc/contracts'
+import type { StQueueItem } from '@ipc/contracts'
 import { callApi } from '@/shared/api/client'
 import { adminKeys } from './api'
 
@@ -11,10 +12,15 @@ import { adminKeys } from './api'
 
 // ── Studio ─────────────────────────────────────────────────────────────
 
+export type QueueWhich = 'to_check' | 'all'
+/** '' = every mission, a mission's number, or 'monthly'. */
+export type QueueMission = string
+
 export const workKeys = {
   assignments: (batchId: string) => ['success-admin', 'assignments', batchId] as const,
-  queue: (batchId: string, which: 'to_check' | 'all') =>
-    ['success-admin', 'queue', batchId, which] as const,
+  queue: (batchId: string, which: QueueWhich, mission: QueueMission = '') =>
+    ['success-admin', 'queue', batchId, which, mission] as const,
+  sends: (batchId: string, mission: QueueMission) => ['success-admin', 'sends', batchId, mission] as const,
 }
 
 export const useAssignments = (batchId: string) =>
@@ -24,15 +30,72 @@ export const useAssignments = (batchId: string) =>
       callApi(`/success/batches/${batchId}/assignments`, { responseSchema: stAssignment.array() }),
   })
 
-export const useQueue = (batchId: string, which: 'to_check' | 'all') =>
-  useQuery({
-    queryKey: workKeys.queue(batchId, which),
-    queryFn: () =>
-      callApi(`/success/batches/${batchId}/submissions?which=${which}`, {
-        responseSchema: stQueueItem.array(),
-      }),
+export const QUEUE_PAGE = 30
+
+/** A page of the queue; a server from before 0344 answers the whole list, which reads as one last page. */
+const queuePage = z.union([stQueuePage, stQueueItem.array().transform((items) => ({ items, more: false }))])
+export type QueuePage = z.infer<typeof queuePage>
+
+export function queuePath(batchId: string, which: QueueWhich, mission: QueueMission, limit: number, before: string | null): string {
+  const q = new URLSearchParams({ which, limit: String(limit) })
+  if (mission) q.set('mission', mission)
+  if (before) q.set('before', before)
+  return `/success/batches/${batchId}/submissions?${q.toString()}`
+}
+
+/** The cursor of the next page: the oldest send on this one; null when there are no older ones. */
+export const olderThan = (page: QueuePage): string | null =>
+  page.more && page.items.length
+    ? page.items.reduce((min, x) => (x.submitted_at < min ? x.submitted_at : min), page.items[0]!.submitted_at)
+    : null
+
+/** The queue, thirty at a time (0344): `fetchNextPage` is "Show more". */
+export const useQueue = (batchId: string, which: QueueWhich, mission: QueueMission = '') =>
+  useInfiniteQuery({
+    queryKey: workKeys.queue(batchId, which, mission),
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) =>
+      callApi(queuePath(batchId, which, mission, QUEUE_PAGE, pageParam), { responseSchema: queuePage }),
+    getNextPageParam: (last) => olderThan(last),
     // A send the AI is still checking settles by itself.
-    refetchInterval: (q) => (q.state.data?.some((x) => x.status === 'ai_checking') ? 5000 : false),
+    refetchInterval: (q) =>
+      q.state.data?.pages.some((p) => p.items.some((x) => x.status === 'ai_checking')) ? 5000 : false,
+  })
+
+/** The pages as one list, a send shown once even when two pages both carry it. */
+export function queueItems(data: InfiniteData<QueuePage> | undefined): StQueueItem[] {
+  const seen = new Set<string>()
+  const out: StQueueItem[] = []
+  for (const p of data?.pages ?? []) {
+    for (const x of p.items) {
+      if (seen.has(x.id)) continue
+      seen.add(x.id)
+      out.push(x)
+    }
+  }
+  return out
+}
+
+/**
+ * Every send on one mission's assignment (or on the monthly ones), for "Who
+ * has not": read page after page until there are no older ones.
+ */
+export const useSendsOf = (batchId: string, mission: QueueMission | null) =>
+  useQuery({
+    queryKey: workKeys.sends(batchId, mission ?? ''),
+    enabled: mission !== null && mission !== '',
+    queryFn: async () => {
+      const all = new Map<string, StQueueItem>()
+      let before: string | null = null
+      for (let i = 0; i < 40; i++) {
+        const page: QueuePage = await callApi(queuePath(batchId, 'all', mission!, 100, before), { responseSchema: queuePage })
+        for (const x of page.items) all.set(x.id, x)
+        const next = olderThan(page)
+        if (!next || next === before) break
+        before = next
+      }
+      return [...all.values()]
+    },
   })
 
 const ok = z.object({ ok: z.boolean() })
@@ -67,14 +130,23 @@ export const useDeleteAssignment = () =>
     callApi(`/success/assignments/${id}`, { method: 'DELETE', responseSchema: ok }),
   )
 
+/** What a decision sends: a note only with a redo, a score only when the mentor picked one. */
+export function reviewBody(v: { decision: 'pass' | 'redo'; note: string; score: number | null; submitted_at?: string | undefined }) {
+  return {
+    decision: v.decision,
+    // A note is the redo's; one typed and then cancelled is never sent with a pass.
+    note: v.decision === 'redo' ? v.note.trim() || null : null,
+    // Left out on a pass with no pick: the AI's score stays.
+    ...(v.decision === 'pass' && v.score !== null ? { score: v.score } : {}),
+    // The version on the mentor's screen: the server refuses when a newer one has come.
+    ...(v.submitted_at ? { submitted_at: v.submitted_at } : {}),
+  }
+}
+
 export const useReview = () =>
   useAdminWrite(
-    (v: { id: string; decision: 'pass' | 'redo'; note: string; score: number | null }) =>
-      callApi(`/success/submissions/${v.id}/review`, {
-        method: 'POST',
-        body: { decision: v.decision, note: v.note.trim() || null, score: v.score },
-        responseSchema: ok,
-      }),
+    (v: { id: string; decision: 'pass' | 'redo'; note: string; score: number | null; submitted_at?: string | undefined }) =>
+      callApi(`/success/submissions/${v.id}/review`, { method: 'POST', body: reviewBody(v), responseSchema: ok }),
   )
 
 export const useRecheck = () =>

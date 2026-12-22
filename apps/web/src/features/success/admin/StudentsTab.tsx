@@ -1,222 +1,419 @@
-import { useEffect, useMemo, useState } from 'react'
-import { FileUp, Pencil, Plus, Search } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Award, Check, ChevronRight, Download, FileUp, Link2, ListFilter, Plus, QrCode, RefreshCw, Search, X } from 'lucide-react'
 import { toast } from 'sonner'
 import type { StBatch, StMember } from '@ipc/contracts'
-import { ApiError } from '@/shared/api/client'
+import { useUrlParam } from '@/shared/hooks/use-url-param'
 import { Button } from '@/shared/ui/button'
 import { Dialog, DialogContent, DialogFooter } from '@/shared/ui/dialog'
-import { Input, Textarea } from '@/shared/ui/input'
-import { Switch } from '@/shared/ui/switch'
+import { Input } from '@/shared/ui/input'
+import { IconTile } from '@/shared/ui/icon-tile'
+import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
+import { RowMenu } from '@/shared/ui/row-menu'
+import { Segmented } from '@/shared/ui/segmented'
 import { ErrorState } from '@/shared/ui/states'
 import { SkeletonCards } from '@/shared/ui/skeleton'
+import { downloadCsv, toCsv } from '@/shared/ui/csv'
+import { TONE_BG, TONE_CHIP, type ToneName } from '@/shared/ui/tones'
 import { cn } from '@/shared/ui/cn'
-import { useAddMember, useEditMember, useImportMembers, useMembers } from '../api'
-import { Field } from './MissionsTab'
+import { useOverview } from '../api'
+import { fetchCertificateDocs, useEditStudent, useIssueReady, useStudents, useSyncSheet } from '../api-graduation'
+import { certificatesPdf, saveFile } from '../certificate/render'
+import { istDay } from '../format'
+import { copyText, JoinQr, sayError, useGoTo } from './settings/kit'
+import { ImportDialog, StudentDialog } from './StudentDialogs'
+import { StudentDrawer } from './StudentDrawer'
+import {
+  barPct,
+  barWords,
+  exportName,
+  exportTable,
+  filterStudents,
+  givenWords,
+  initials,
+  joinLink,
+  readShow,
+  readyWords,
+  showCounts,
+  sortStudents,
+  stageChip,
+  STAGE_FILTERS,
+  writeShow,
+  type ReadyWords,
+  type SortBy,
+  type StageFilter,
+} from './students-logic'
 
-/** The batch's students with their scores: add one, paste a list, mark paid, edit (0324). */
+const FILTER: Record<StageFilter, { label: string; tone: ToneName }> = {
+  graduated: { label: 'Graduated', tone: 'green' },
+  ready: { label: 'Ready', tone: 'amber' },
+  close: { label: 'Close', tone: 'blue' },
+  behind: { label: 'Behind', tone: 'rose' },
+}
+
+/**
+ * The batch's students and how far each is from graduating (0344): one row a
+ * student, a drawer for everything about one, and the certificates given
+ * from here. The filter lives in the address (`?show=`), so This week can
+ * link straight to "Ready".
+ */
 export function StudentsTab({ batch }: { batch: StBatch }) {
-  const q = useMembers(batch.id)
-  const edit = useEditMember()
+  const q = useStudents(batch.id)
+  const ov = useOverview(batch.id)
+  const overview = ov.data
+  const sync = useSyncSheet()
+  const go = useGoTo()
+  const [showParam, setShowParam] = useUrlParam('show')
+  const show = readShow(showParam)
   const [search, setSearch] = useState('')
+  const [sort, setSort] = useState<SortBy>('name')
+  const [filterOpen, setFilterOpen] = useState(false)
+  const [openId, setOpenId] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [importing, setImporting] = useState(false)
-  const [editing, setEditing] = useState<StMember | null>(null)
-  const rows = useMemo(() => {
-    const s = search.trim().toLowerCase()
-    return (q.data ?? []).filter((m) => !s || m.name.toLowerCase().includes(s) || (m.phone ?? '').includes(s.replace(/\D/g, '') || '~'))
-  }, [q.data, search])
+  const [giving, setGiving] = useState(false)
+  const [qr, setQr] = useState(false)
+  const [removedOpen, setRemovedOpen] = useState(false)
+  const [pdf, setPdf] = useState<{ done: number; of: number } | null>(null)
 
-  if (q.isPending) return <SkeletonCards count={3} />
+  // Until the server knows graduation, nothing here speaks of it (it is updated after the website).
+  const fresh = !!overview && overview.graduation.rule !== ''
+  const work = batch.settings.graduation.work
+  const all = useMemo(() => q.data ?? [], [q.data])
+  const students = useMemo(() => all.filter((m) => !m.removed_at), [all])
+  const removed = useMemo(() => all.filter((m) => m.removed_at), [all])
+  const rows = useMemo(() => sortStudents(filterStudents(students, fresh ? show : { stage: null, unpaid: show.unpaid }, search), sort), [students, show, search, sort, fresh])
+  const counts = useMemo(() => showCounts(students), [students])
+  const ready = fresh ? readyWords(students) : null
+  const open = students.find((m) => m.id === openId) ?? null
+  const link = joinLink(window.location.origin, batch.join_code)
+  const hasSheet = !!batch.paid_sheet_url && !!batch.paid_sheet_map
+  const filtering = !!show.stage || show.unpaid
+  const setShow = (next: typeof show) => setShowParam(writeShow(next))
+
+  // The overview says whether the server knows graduation yet: wait for it, so rows do not change shape under the eye.
+  if (q.isPending || ov.isPending) return <SkeletonCards count={4} />
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />
-  const linked = q.data.filter((m) => m.linked_at).length
+
+  const syncNow = () =>
+    sync.mutate(batch.id, {
+      onSuccess: (r) => (r.ok ? toast.success(r.message) : toast.error(r.message)),
+      onError: (e) => toast.error(sayError(e, 'The sheet could not be read.')),
+    })
+  const copyJoin = () => void copyText(link, 'Join link copied. Send it to your students.')
+
+  async function downloadAll() {
+    if (pdf) return
+    setPdf({ done: 0, of: 0 })
+    try {
+      const docs = await fetchCertificateDocs(batch.id)
+      if (!docs.length) {
+        toast.info('No certificates to download yet.')
+        return
+      }
+      setPdf({ done: 0, of: docs.length })
+      saveFile(await certificatesPdf(docs, `${batch.name} certificates`, (done) => setPdf({ done, of: docs.length })))
+    } catch (e) {
+      toast.error(sayError(e, 'Could not make the certificates. Check your internet and try again.'))
+    } finally {
+      setPdf(null)
+    }
+  }
+
+  function exportList() {
+    const t = exportTable(rows, work, window.location.origin)
+    downloadCsv(exportName(batch.name, show), toCsv(t.headers, t.rows))
+  }
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-[220px] flex-1">
+        <div className="relative min-w-[200px] flex-1 basis-full lg:basis-0">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a student by name or number" className="pl-9" />
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a student by name or number" aria-label="Find a student" className="pl-9" />
         </div>
-        <span className="text-sm text-muted-foreground">
-          {q.data.length} students · {linked} linked their phone
-        </span>
-        <Button variant="outline" onClick={() => setImporting(true)}>
-          <FileUp aria-hidden /> Import list
+        <Button variant="outline" aria-expanded={filterOpen || filtering} onClick={() => setFilterOpen((o) => !o || filtering)}>
+          <ListFilter aria-hidden /> Filter
+          {filtering && <span className="rounded-full bg-primary px-1.5 text-xs font-semibold text-primary-foreground">{Number(!!show.stage) + Number(show.unpaid)}</span>}
         </Button>
-        <Button onClick={() => setAdding(true)}>
-          <Plus aria-hidden /> Add student
-        </Button>
+        <Segmented
+          label="Sort the students"
+          value={sort}
+          onChange={setSort}
+          options={[
+            { value: 'name', label: 'By name' },
+            { value: 'points', label: 'By points' },
+          ]}
+        />
+        {/* What changes the list: one row with the rest on a laptop, its own row on a phone. */}
+        <div className="flex basis-full items-center justify-end gap-2 sm:basis-auto sm:flex-1 lg:flex-none">
+          {fresh && (
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button variant="outline" className="hidden sm:inline-flex" onClick={copyJoin}>
+                  <Link2 aria-hidden /> Copy join link
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-64">
+                <JoinQr link={link} title={`${batch.program_name} · ${batch.name}`} />
+                <p className="mt-2 break-all text-center text-xs text-muted-foreground">{link}</p>
+              </PopoverContent>
+            </Popover>
+          )}
+          {hasSheet && (
+            <Button variant="outline" className="hidden sm:inline-flex" disabled={sync.isPending} onClick={syncNow}>
+              <RefreshCw className={cn(sync.isPending && 'animate-spin')} aria-hidden /> Sync now
+            </Button>
+          )}
+          <Button variant="outline" className="hidden sm:inline-flex" onClick={() => setImporting(true)}>
+            <FileUp aria-hidden /> Import list
+          </Button>
+          <Button className="flex-1 sm:flex-none" onClick={() => setAdding(true)}>
+            <Plus aria-hidden /> Add student
+          </Button>
+          <RowMenu
+            label="More for the student list"
+            variant="outline"
+            className="h-9 sm:hidden"
+            items={[
+              ...(fresh ? [{ label: 'Copy join link', icon: <Link2 aria-hidden />, onSelect: copyJoin }, { label: 'Show the join QR', icon: <QrCode aria-hidden />, onSelect: () => setQr(true) }] : []),
+              { label: 'Import list', icon: <FileUp aria-hidden />, onSelect: () => setImporting(true) },
+              ...(hasSheet ? [{ label: 'Sync now', icon: <RefreshCw aria-hidden />, onSelect: syncNow }] : []),
+            ]}
+          >
+            More
+          </RowMenu>
+        </div>
       </div>
-      <section className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] text-sm">
-            <thead>
-              <tr className="border-b border-border text-left text-muted-foreground">
-                <th className="w-12 px-4 py-2.5 font-medium">#</th>
-                <th className="py-2.5 font-medium">Student</th>
-                <th className="px-3 py-2.5 font-medium">Phone</th>
-                <th className="px-3 py-2.5 font-medium">Paid</th>
-                <th className="px-3 py-2.5 text-right font-medium">Attended</th>
-                <th className="px-3 py-2.5 text-right font-medium">Success</th>
-                <th className="px-3 py-2.5 font-medium">App</th>
-                <th className="px-4 py-2.5" />
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((m) => (
-                <tr key={m.id} className="border-b border-border last:border-b-0">
-                  <td className="px-4 py-2.5 text-muted-foreground">{m.rank}</td>
-                  <td className="py-2.5">
-                    <p className="flex flex-wrap items-center gap-1.5 font-semibold">
-                      {m.name}
-                      {m.source === 'self' && (
-                        <span className="rounded-full border border-tone-violet/40 bg-tone-violet-soft px-2 py-0.5 text-[11px] font-medium text-tone-violet">
-                          Joined themselves
-                        </span>
-                      )}
-                    </p>
-                    {m.email && <p className="text-xs text-muted-foreground">{m.email}</p>}
-                  </td>
-                  <td className="px-3 py-2.5 tabular-nums">{m.phone ?? '—'}</td>
-                  <td className="px-3 py-2.5">
-                    <button
-                      type="button"
-                      onClick={() => edit.mutate({ id: m.id, paid: !m.paid })}
-                      className={cn(
-                        'rounded-full border px-2.5 py-0.5 text-xs font-medium',
-                        m.paid ? 'border-tone-green/40 bg-tone-green-soft text-tone-green' : 'border-dashed border-tone-amber bg-tone-amber-soft text-tone-amber',
-                      )}
-                    >
-                      {m.paid ? 'Paid' : 'Mark paid'}
-                    </button>
-                  </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{m.attended}</td>
-                  <td className={cn('px-3 py-2.5 text-right font-semibold tabular-nums', m.at_risk ? 'text-tone-rose' : 'text-tone-blue')}>{m.success_pct}%</td>
-                  <td className="px-3 py-2.5">
-                    {m.linked_at ? <span className="text-tone-green">Signed in</span> : <span className="text-muted-foreground">Not yet</span>}
-                  </td>
-                  <td className="px-4 py-2.5 text-right">
-                    <Button variant="outline" size="sm" onClick={() => setEditing(m)}>
-                      <Pencil aria-hidden /> Edit
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-              {!rows.length && (
-                <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-muted-foreground">
-                    {q.data.length ? 'Nobody by that name or number.' : 'No students yet. Add one, import a list, or link the paid-list sheet in Settings.'}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+
+      {(filterOpen || filtering) && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-2.5">
+          {fresh &&
+            STAGE_FILTERS.map((k) => (
+              <FilterChip key={k} label={FILTER[k].label} tone={FILTER[k].tone} count={counts[k]} on={show.stage === k} onClick={() => setShow({ ...show, stage: show.stage === k ? null : k })} />
+            ))}
+          <FilterChip label="Not paid" tone="slate" count={counts.unpaid} on={show.unpaid} onClick={() => setShow({ ...show, unpaid: !show.unpaid })} />
+          {filtering && (
+            <button type="button" onClick={() => setShow({ stage: null, unpaid: false })} className="inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-sm text-muted-foreground hover:text-foreground">
+              <X className="size-3.5" aria-hidden /> Clear
+            </button>
+          )}
+          <span className="flex-1" />
+          {fresh && show.stage === 'graduated' && counts.graduated > 0 && (
+            <Button size="sm" variant="outline" disabled={!!pdf} onClick={() => void downloadAll()}>
+              <Download aria-hidden /> {pdf ? (pdf.of ? `Drawing ${Math.min(pdf.done + 1, pdf.of)} of ${pdf.of}…` : 'Getting them…') : 'Download all certificates'}
+            </Button>
+          )}
+          <Button size="sm" variant="outline" disabled={!rows.length} onClick={exportList}>
+            <Download aria-hidden /> Export
+          </Button>
         </div>
-      </section>
-      <StudentDialog open={adding || !!editing} member={editing} batchId={batch.id} onClose={() => (setAdding(false), setEditing(null))} />
+      )}
+
+      {ready && (
+        <ReadyBanner
+          words={ready}
+          designSaved={batch.certificate_saved}
+          onGive={() => setGiving(true)}
+          onDesign={() => go({ tab: 'settings', section: 'certificate' })}
+        />
+      )}
+
+      {rows.length > 0 ? (
+        <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+          {rows.map((m) => (
+            <li key={m.id}>
+              <StudentRow m={m} work={work} fresh={fresh} byPoints={sort === 'points'} onOpen={() => setOpenId(m.id)} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border bg-card px-4 py-12 text-center">
+          <p className="font-medium">{students.length ? 'Nobody matches.' : 'No students yet.'}</p>
+          {students.length ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setSearch('')
+                setShow({ stage: null, unpaid: false })
+              }}
+            >
+              Show everyone
+            </Button>
+          ) : (
+            <p className="max-w-sm text-sm text-muted-foreground">Add one, import a list, or send the join link to your students.</p>
+          )}
+        </div>
+      )}
+
+      <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
+        <span>
+          {rows.length === students.length ? `${students.length} student${students.length === 1 ? '' : 's'}` : `${rows.length} of ${students.length} students`}
+        </span>
+        {removed.length > 0 && (
+          <>
+            <span aria-hidden>·</span>
+            <span>{removed.length} removed</span>
+            <span aria-hidden>·</span>
+            <button type="button" aria-expanded={removedOpen} onClick={() => setRemovedOpen((o) => !o)} className="font-medium text-foreground underline underline-offset-4">
+              {removedOpen ? 'Hide' : 'Show'}
+            </button>
+          </>
+        )}
+      </p>
+      {removedOpen && removed.length > 0 && <Removed rows={removed} />}
+
+      <StudentDrawer member={open} batch={batch} overview={overview ?? null} fresh={fresh} of={students.length} onClose={() => setOpenId(null)} />
+      <StudentDialog open={adding} member={null} batchId={batch.id} onClose={() => setAdding(false)} />
       <ImportDialog open={importing} batchId={batch.id} onClose={() => setImporting(false)} />
+      {ready && <GiveDialog open={giving} words={ready} batch={batch} onClose={() => setGiving(false)} />}
+      <Dialog open={qr} onOpenChange={setQr}>
+        <DialogContent title="Join QR" className="max-w-xs">
+          <JoinQr link={link} title={`${batch.program_name} · ${batch.name}`} />
+          <p className="mt-2 break-all text-center text-xs text-muted-foreground">{link}</p>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
 
-function StudentDialog({ open, member, batchId, onClose }: { open: boolean; member: StMember | null; batchId: string; onClose: () => void }) {
-  const add = useAddMember()
-  const edit = useEditMember()
-  const [f, setF] = useState({ name: '', phone: '', email: '', paid: true })
-  useEffect(() => {
-    if (open) setF({ name: member?.name ?? '', phone: member?.phone ?? '', email: member?.email ?? '', paid: member?.paid ?? true })
-  }, [open, member])
-  const done = {
-    onSuccess: () => {
-      toast.success(member ? 'Student saved.' : 'Student added.')
-      onClose()
-    },
-    onError: (e: unknown) => toast.error(e instanceof ApiError ? e.message : 'We could not save the student.'),
-  }
-  const ready = f.name.trim() && f.phone.replace(/\D/g, '').length >= 10
+function FilterChip({ label, tone, count, on, onClick }: { label: string; tone: ToneName; count: number; on: boolean; onClick: () => void }) {
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent title={member ? 'Edit student' : 'Add a student'}>
-        <div className="space-y-3">
-          <Field label="Name">
-            <Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} className={!f.name.trim() ? 'border-tone-amber' : ''} />
-          </Field>
-          <Field label="Mobile number (they sign in with it)">
-            <Input inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="98765 43210" className={f.phone.replace(/\D/g, '').length < 10 ? 'border-tone-amber' : ''} />
-          </Field>
-          <Field label="Email (optional)">
-            <Input type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
-          </Field>
-          <Switch checked={f.paid} onChange={(paid) => setF({ ...f, paid })} label="Paid" description="With the student list only (Settings → Sign-in), unpaid students cannot sign in before Zoom has seen them." />
-        </div>
-        <DialogFooter className="mt-4">
-          {member && (
-            <Button
-              variant="ghost"
-              className="mr-auto hover:text-destructive"
-              onClick={() => window.confirm(`Remove ${member.name} from this batch?`) && edit.mutate({ id: member.id, archived: true }, done)}
-            >
-              Remove
-            </Button>
-          )}
-          <Button variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            disabled={!ready || add.isPending || edit.isPending}
-            onClick={() => {
-              const body = { name: f.name.trim(), phone: f.phone, email: f.email.trim() || null, paid: f.paid }
-              if (member) edit.mutate({ id: member.id, ...body }, done)
-              else add.mutate({ batchId, ...body }, done)
-            }}
-          >
-            {member ? 'Save' : 'Add student'}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onClick}
+      className={cn(
+        'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors',
+        on ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card hover:bg-accent',
+      )}
+    >
+      {on ? <Check className="size-3.5" aria-hidden /> : <span className={cn('size-2 rounded-full', TONE_BG[tone])} aria-hidden />}
+      {label}
+      <span className={cn('tabular-nums', on ? 'text-primary-foreground/80' : 'text-muted-foreground')}>{count}</span>
+    </button>
   )
 }
 
-function ImportDialog({ open, batchId, onClose }: { open: boolean; batchId: string; onClose: () => void }) {
-  const run = useImportMembers()
-  const [text, setText] = useState('')
-  useEffect(() => {
-    if (open) setText('')
-  }, [open])
+/** The one amber thing on the tab: students who finished and wait for their certificate. */
+function ReadyBanner({ words, designSaved, onGive, onDesign }: { words: ReadyWords; designSaved: boolean; onGive: () => void; onDesign: () => void }) {
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent title="Import students" description="One student on each line: name, phone, email. A CSV with a header row works too." className="max-w-xl">
-        <Textarea
-          rows={10}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder={'Priya Shah, 98765 43210, priya@mail.com\nRohan Verma, 98111 22233'}
-          className={cn('font-mono text-sm', !text.trim() && 'border-tone-amber')}
-        />
-        <label className="mt-2 inline-flex h-9 cursor-pointer items-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-medium">
-          <FileUp className="size-4" aria-hidden /> Choose a CSV file
-          <input type="file" accept=".csv,text/csv,text/plain" className="sr-only" onChange={async (e) => setText((await e.target.files?.[0]?.text()) ?? text)} />
-        </label>
-        <DialogFooter className="mt-4">
-          <Button variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
+    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-tone-amber/40 bg-tone-amber-soft px-4 py-3">
+      <IconTile icon={Award} tone="amber" />
+      <p className="min-w-0 flex-1 basis-48 text-sm">
+        <span className="font-semibold">{words.sentence}</span>{' '}
+        <span className="text-muted-foreground">{designSaved ? words.detail : 'Look at the certificate once, then give them.'}</span>
+      </p>
+      {designSaved ? <Button onClick={onGive}>{words.count === 1 ? 'Give the certificate' : 'Give their certificates'}</Button> : <Button onClick={onDesign}>Open the certificate</Button>}
+    </div>
+  )
+}
+
+function StudentRow({ m, work, fresh, byPoints, onOpen }: { m: StMember; work: 'sent' | 'passed'; fresh: boolean; byPoints: boolean; onOpen: () => void }) {
+  const chip = stageChip(m)
+  const full = m.work_needed > 0 && m.work_done >= m.work_needed
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-3 text-left transition-colors hover:bg-accent/50 focus-visible:bg-accent/50 focus-visible:outline-none sm:grid-cols-[auto_minmax(0,1fr)_13rem_7.5rem_auto]"
+    >
+      <span className="row-span-2 flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold tabular-nums text-muted-foreground sm:row-span-1" aria-hidden>
+        {byPoints ? m.rank : initials(m.name)}
+      </span>
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="truncate font-semibold">{m.name}</span>
+        {m.source === 'self' && <span className={cn('rounded-full border px-2 py-0.5 text-[11px] font-medium', TONE_CHIP.violet)}>Joined themselves</span>}
+        {!m.paid && <span className={cn('rounded-full border px-2 py-0.5 text-[11px] font-medium', TONE_CHIP.slate)}>Not paid</span>}
+        {byPoints && <span className="text-xs tabular-nums text-muted-foreground">{m.points.toLocaleString('en-IN')} points</span>}
+      </span>
+      {fresh ? (
+        <>
+          <span className="col-span-2 col-start-2 row-start-2 flex items-center gap-2 sm:col-span-1 sm:col-start-3 sm:row-start-1">
+            <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden>
+              <span className={cn('block h-full rounded-full', full ? 'bg-tone-green' : 'bg-tone-blue')} style={{ width: `${barPct(m)}%` }} />
+            </span>
+            <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{barWords(m, work)}</span>
+          </span>
+          <span className="col-start-3 row-start-1 flex justify-end sm:col-start-4">
+            <span className={cn('inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-medium', TONE_CHIP[chip.tone])}>
+              {m.stage === 'graduated' && <Check className="size-3" aria-hidden />}
+              {chip.label}
+            </span>
+          </span>
+        </>
+      ) : (
+        <span className="col-start-3 row-start-1 text-sm tabular-nums text-muted-foreground sm:col-start-4 sm:text-right">{m.success_pct}% success</span>
+      )}
+      <ChevronRight className="hidden size-4 text-muted-foreground sm:col-start-5 sm:block" aria-hidden />
+    </button>
+  )
+}
+
+/** Removed students stay removed until someone brings them back: the sheet, a paste and Pabbly leave them alone. */
+function Removed({ rows }: { rows: StMember[] }) {
+  const edit = useEditStudent()
+  return (
+    <ul className="divide-y divide-border overflow-hidden rounded-2xl border border-border bg-card">
+      {rows.map((m) => (
+        <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-medium">{m.name}</span>
+            <span className="block text-xs text-muted-foreground">
+              {[m.phone, m.removed_at ? `removed ${istDay(m.removed_at)}` : null].filter(Boolean).join(' · ')}
+            </span>
+          </span>
           <Button
-            disabled={!text.trim() || run.isPending}
+            size="sm"
+            variant="outline"
+            disabled={edit.isPending}
             onClick={() =>
-              run.mutate(
-                { batchId, text },
+              edit.mutate(
+                { id: m.id, archived: false },
                 {
-                  onSuccess: (r) => {
-                    toast.success(`${r.added} added, ${r.updated} already here${r.skipped ? `, ${r.skipped} lines without a mobile skipped` : ''}.`)
-                    onClose()
-                  },
-                  onError: (e) => toast.error(e instanceof ApiError ? e.message : 'We could not import that list.'),
+                  onSuccess: () => toast.success(`${m.name} is back in the batch.`),
+                  onError: (e) => toast.error(sayError(e, 'We could not bring them back.')),
                 },
               )
             }
           >
-            Import
+            Bring back
+          </Button>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function GiveDialog({ open, words, batch, onClose }: { open: boolean; words: ReadyWords; batch: StBatch; onClose: () => void }) {
+  const give = useIssueReady()
+  const run = (include_unpaid: boolean) =>
+    give.mutate(
+      { batchId: batch.id, include_unpaid },
+      {
+        onSuccess: (r) => {
+          toast.success(givenWords(r.given))
+          onClose()
+        },
+        onError: (e) => toast.error(sayError(e, 'We could not give the certificates.')),
+      },
+    )
+  // The batch's own rule picks the bold button: only the paid when it asks for the paid list.
+  const paidFirst = batch.settings.graduation.paid_only
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent title={words.title} description={[words.detail, 'A certificate stays theirs unless you take it back.'].filter(Boolean).join(' ')}>
+        <DialogFooter className="mt-2 flex-wrap">
+          <Button variant="outline" className="mr-auto" onClick={onClose}>
+            Cancel
+          </Button>
+          {words.onlyPaid && (
+            <Button variant={paidFirst ? 'default' : 'outline'} disabled={give.isPending} onClick={() => run(false)}>
+              {words.onlyPaid}
+            </Button>
+          )}
+          <Button variant={words.onlyPaid && paidFirst ? 'outline' : 'default'} disabled={give.isPending} onClick={() => run(true)}>
+            {words.all}
           </Button>
         </DialogFooter>
       </DialogContent>

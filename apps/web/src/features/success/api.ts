@@ -14,6 +14,8 @@ import {
   z,
 } from '@ipc/contracts'
 import type { StMissionPlan } from '@ipc/contracts'
+import type { Mark } from './admin/attendance'
+import { withMark } from './admin/attendance'
 import { callApi } from '@/shared/api/client'
 
 /**
@@ -73,7 +75,7 @@ export const useAttendance = (missionId: string | null) =>
 
 /** A write that refreshes everything the tracker shows. */
 function useWrite<TBody, TOut extends z.ZodTypeAny>(
-  method: 'POST' | 'PATCH' | 'DELETE',
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: (v: TBody) => string,
   schema: TOut,
   body?: (v: TBody) => unknown,
@@ -159,13 +161,103 @@ export const useImportMembers = () =>
     stImportResult,
     (v) => ({ text: v.text }),
   )
-export const useLinkAttendance = () =>
+type AttendanceView = z.infer<typeof stAttendanceView>
+
+/**
+ * Link a Zoom name to a student, set it aside ("not a student"), or take the
+ * link off. The dialog shows the answer at once: the row moves before the
+ * server replies, and comes back if the server says no. `remember: false` =
+ * for this mission only (nobody knew who it was).
+ */
+export function useLinkAttendance(missionId?: string | null) {
+  const qc = useQueryClient()
+  const key = adminKeys.attendance(missionId ?? '')
+  return useMutation({
+    mutationFn: (v: { id: string; member_id: string | null; ignore?: boolean; remember?: boolean; member_name?: string | undefined }) =>
+      callApi(`/success/attendance/${v.id}`, {
+        method: 'PATCH',
+        body: { member_id: v.member_id, ignore: !!v.ignore, remember: v.remember ?? true },
+        responseSchema: ok,
+      }),
+    onMutate: async (v) => {
+      if (!missionId) return { before: undefined }
+      await qc.cancelQueries({ queryKey: key })
+      const before = qc.getQueryData<AttendanceView>(key)
+      if (before) {
+        qc.setQueryData<AttendanceView>(key, {
+          ...before,
+          rows: before.rows.map((r) =>
+            r.key === v.id
+              ? { ...r, member_id: v.member_id, member_name: v.member_id ? (v.member_name ?? r.member_name) : null, matched_by: v.member_id ? 'manual' : v.ignore ? 'ignored' : null }
+              : r,
+          ),
+          absent: v.member_id ? before.absent.filter((a) => a.id !== v.member_id) : before.absent,
+        })
+      }
+      return { before }
+    },
+    onError: (_e, _v, ctx) => {
+      if (missionId && ctx?.before) qc.setQueryData(key, ctx.before)
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: adminKeys.all }),
+  })
+}
+
+/**
+ * Mark one student by hand (0344): came and stayed, left early, did not come,
+ * or `clear` to go back to what Zoom said. Shown at once; the server answers
+ * with the mission's attendance as it now stands.
+ */
+export function useMarkAttendance(missionId: string | null) {
+  const qc = useQueryClient()
+  const key = adminKeys.attendance(missionId ?? '')
+  return useMutation({
+    mutationFn: (v: { member_id: string; name: string; mark: Mark | 'clear' }) =>
+      callApi(`/success/missions/${missionId}/attendance/manual`, {
+        method: 'PUT',
+        body: { member_id: v.member_id, mark: v.mark },
+        responseSchema: stAttendanceView,
+      }),
+    onMutate: async (v) => {
+      await qc.cancelQueries({ queryKey: key })
+      const before = qc.getQueryData<AttendanceView>(key)
+      if (before) {
+        const length = before.session_minutes ?? before.mission.duration_min
+        qc.setQueryData<AttendanceView>(key, { ...before, ...withMark(before, v.member_id, v.name, v.mark, length) })
+      }
+      return { before }
+    },
+    onError: (_e, _v, ctx) => {
+      if (ctx?.before) qc.setQueryData(key, ctx.before)
+    },
+    onSuccess: (view) => qc.setQueryData(key, view),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['success-admin', 'overview'] })
+      void qc.invalidateQueries({ queryKey: ['success-admin', 'members'] })
+    },
+  })
+}
+
+/** "Done · everyone else did not come": the rest are marked absent and the mission counts. */
+export function useCloseAttendance(missionId: string | null) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () =>
+      callApi(`/success/missions/${missionId}/attendance/close`, { method: 'POST', responseSchema: stAttendanceView }),
+    onSuccess: (view) => {
+      qc.setQueryData(adminKeys.attendance(missionId ?? ''), view)
+      void qc.invalidateQueries({ queryKey: adminKeys.all })
+    },
+  })
+}
+
+/** Take a Zoom name back off the batch's "not a student" list. */
+export const useIgnoreUndo = () =>
   useWrite(
-    'PATCH',
-    (v: { id: string; member_id: string | null; ignore?: boolean }) =>
-      `/success/attendance/${v.id}`,
-    ok,
-    (v) => ({ member_id: v.member_id, ignore: !!v.ignore }),
+    'POST',
+    (v: { batchId: string; name: string }) => `/success/batches/${v.batchId}/zoom-ignore/remove`,
+    z.unknown(),
+    (v) => ({ name: v.name }),
   )
 export const useZoomSync = () =>
   useWrite('POST', (id: string) => `/success/missions/${id}/zoom-sync`, stSyncResult)
@@ -187,12 +279,12 @@ export function useAttendanceCsv() {
       missionId: string
       csv: string
       offset_min: number
-      links: Record<string, string | null>
+      links?: Record<string, string | null>
       save: boolean
     }) =>
       callApi(`/success/missions/${v.missionId}/attendance/csv`, {
         method: 'POST',
-        body: { csv: v.csv, offset_min: v.offset_min, links: v.links, save: v.save },
+        body: { csv: v.csv, offset_min: v.offset_min, links: v.links ?? {}, save: v.save },
         responseSchema: stCsvPreview,
       }),
     onSuccess: (r) => {

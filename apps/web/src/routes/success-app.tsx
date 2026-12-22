@@ -1,15 +1,13 @@
 import { useParams } from '@tanstack/react-router'
 import { StudentShell } from '@/features/success/student/StudentShell'
 import { StudentHome } from '@/features/success/student/HomePage'
-import {
-  StudentMission,
-  StudentMissions,
-  StudentWork,
-} from '@/features/success/student/MissionPages'
+import { StudentMission, StudentMissions, StudentWork } from '@/features/success/student/MissionPages'
 import { StudentSubmit } from '@/features/success/student/SubmitPage'
-import { StudentLeaders, StudentMe } from '@/features/success/student/LeadersPage'
+import { StudentLeaders } from '@/features/success/student/LeadersPage'
+import { StudentMe } from '@/features/success/student/MePage'
+import { StudentCertificate } from '@/features/success/student/CertificatePage'
 
-/** The student app's pages (0324): Home, Missions, a mission, Leaders, Me. */
+/** The student app's pages (0324): Home, Missions, a mission, Leaders, Me; the certificate (0344). */
 export function StudentHomePage() {
   return <StudentShell tab="home">{(s) => <StudentHome s={s} />}</StudentShell>
 }
@@ -41,4 +39,13 @@ export function StudentWorkPage() {
 export function StudentSubmitPage() {
   const { id } = useParams({ strict: false }) as { id?: string }
   return <StudentShell tab="home">{(s) => <StudentSubmit s={s} id={id ?? ''} />}</StudentShell>
+}
+
+/** The student's own certificate, or how far it is (0344). The graduation moment never opens over it. */
+export function StudentCertificatePage() {
+  return (
+    <StudentShell tab="home" moment={false}>
+      {(s) => <StudentCertificate s={s} />}
+    </StudentShell>
+  )
 }

@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogFooter } from '@/shared/ui/dialog'
 import { Input } from '@/shared/ui/input'
 import { usePlanMissions } from '../api'
 import { istInstant, istParts } from '../format'
-import { Field } from './MissionsTab'
+import { Field } from './parts'
 
 /**
  * Change the dates (0332): "mission 8 is on 15 Dec, then one a week to 12".
@@ -39,7 +39,8 @@ export function PlanDialog({
       date: p.date,
       time: p.time || '11:00',
     })
-  }, [open, missions])
+    // Only when the dialog opens: a refresh of the missions behind it must not wipe what was typed.
+  }, [open])
   const from = Math.round(Number(f.from))
   const to = Math.round(Number(f.to))
   const ok = from >= 1 && from <= 100 && to >= from && to <= 100 && to - from < 60 && !!f.date
@@ -88,7 +89,7 @@ export function PlanDialog({
                 type="date"
                 value={f.date}
                 onChange={(e) => setF({ ...f, date: e.target.value })}
-                className={!f.date ? 'border-tone-amber' : ''}
+                className={f.date ? 'border-tone-green/50' : 'border-tone-amber'}
               />
             </Field>
             <Field label="At (India time)">

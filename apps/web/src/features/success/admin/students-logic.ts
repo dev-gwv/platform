@@ -1,0 +1,339 @@
+import type { StAssignment, StMember, StQueueItem } from '@ipc/contracts'
+import { phoneNorm, rosterFromPaste, workStateOf } from '@ipc/domain'
+import type { ToneName } from '@/shared/ui/tones'
+import { indiaDay } from '../certificate/render'
+
+/**
+ * What the Students tab and a student's drawer say, worked out apart from the
+ * screen so it can be tested: the filter in the address, the stage chip, the
+ * sentences ("2 to go: Mission 5 and Mission 9") and the export.
+ */
+
+// ── The filter (`?show=`) ───────────────────────────────────────────────
+export const STAGE_FILTERS = ['graduated', 'ready', 'close', 'behind'] as const
+export type StageFilter = (typeof STAGE_FILTERS)[number]
+export interface Show {
+  stage: StageFilter | null
+  unpaid: boolean
+}
+
+/** `?show=ready`, `?show=unpaid`, or both as `ready,unpaid`. Anything else is no filter. */
+export function readShow(raw: string): Show {
+  const parts = raw.split(',').map((s) => s.trim())
+  return { stage: STAGE_FILTERS.find((s) => parts.includes(s)) ?? null, unpaid: parts.includes('unpaid') }
+}
+export const writeShow = (f: Show): string => [f.stage, f.unpaid ? 'unpaid' : null].filter(Boolean).join(',')
+
+type Row = Pick<StMember, 'name' | 'phone' | 'email' | 'paid' | 'stage'>
+
+export function filterStudents<T extends Row>(rows: ReadonlyArray<T>, show: Show, search: string): T[] {
+  const s = search.trim().toLowerCase()
+  const digits = s.replace(/\D/g, '')
+  return rows.filter(
+    (m) =>
+      (!show.stage || m.stage === show.stage) &&
+      (!show.unpaid || !m.paid) &&
+      (!s ||
+        m.name.toLowerCase().includes(s) ||
+        (digits.length >= 3 && (m.phone ?? '').includes(digits)) ||
+        (m.email ?? '').toLowerCase().includes(s)),
+  )
+}
+
+export type SortBy = 'name' | 'points'
+export function sortStudents<T extends Pick<StMember, 'name' | 'rank'>>(rows: ReadonlyArray<T>, by: SortBy): T[] {
+  const byName = (a: T, b: T) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' })
+  return [...rows].sort(by === 'points' ? (a, b) => a.rank - b.rank || byName(a, b) : byName)
+}
+
+export function showCounts(rows: ReadonlyArray<Pick<StMember, 'stage' | 'paid'>>): Record<StageFilter | 'unpaid', number> {
+  const of = (stage: StageFilter) => rows.filter((m) => m.stage === stage).length
+  return { graduated: of('graduated'), ready: of('ready'), close: of('close'), behind: of('behind'), unpaid: rows.filter((m) => !m.paid).length }
+}
+
+// ── A row ───────────────────────────────────────────────────────────────
+const s = (n: number) => (n === 1 ? '' : 's')
+
+/** Green = done, amber = waits for the admin, red = a real problem; the rest stay calm. */
+export function stageChip(m: Pick<StMember, 'stage' | 'work_done' | 'work_needed'>): { label: string; tone: ToneName } {
+  switch (m.stage) {
+    case 'graduated':
+      return { label: 'Graduated', tone: 'green' }
+    case 'ready':
+      return { label: 'Ready', tone: 'amber' }
+    case 'taken_back':
+      return { label: 'Taken back', tone: 'slate' }
+    case 'close':
+      return { label: `${Math.max(1, m.work_needed - m.work_done)} to go`, tone: 'blue' }
+    case 'behind':
+      return { label: 'Behind', tone: 'rose' }
+    default:
+      return { label: 'On the way', tone: 'slate' }
+  }
+}
+
+/** "9 of 12 sent" (or "passed", when the batch asks for a pass). */
+export const barWords = (m: Pick<StMember, 'work_done' | 'work_needed'>, work: 'sent' | 'passed'): string =>
+  m.work_needed > 0 ? `${m.work_done} of ${m.work_needed} ${work}` : 'No assignments yet'
+
+export const barPct = (m: Pick<StMember, 'work_done' | 'work_needed'>): number =>
+  m.work_needed > 0 ? Math.min(100, Math.round((m.work_done / m.work_needed) * 100)) : 0
+
+/** "PN" for the round tile beside a name. */
+export function initials(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean)
+  return ((words[0]?.[0] ?? '') + (words.length > 1 ? (words[words.length - 1]?.[0] ?? '') : '')).toUpperCase() || '?'
+}
+
+/** "7,650 points · 91% success · rank 3 of 14". */
+export const scoreWords = (m: Pick<StMember, 'points' | 'success_pct' | 'rank'>, of: number): string =>
+  `${m.points.toLocaleString('en-IN')} points · ${m.success_pct}% success · rank ${m.rank} of ${Math.max(of, m.rank)}`
+
+/** "Came 8 of 9 live classes · stayed till the end in 6". */
+export function cameWords(m: Pick<StMember, 'attended' | 'stayed' | 'past'>): string {
+  if (m.past <= 0) return 'No live class has been counted yet'
+  const stayed = m.attended > 0 ? ` · stayed till the end in ${m.stayed}` : ''
+  return `Came ${m.attended} of ${m.past} live class${m.past === 1 ? '' : 'es'}${stayed}`
+}
+
+// ── "Give their certificates" ───────────────────────────────────────────
+export interface ReadyWords {
+  count: number
+  paid: number
+  unpaid: number
+  /** "3 students finished." */
+  sentence: string
+  /** "Give certificates to 5 students?" */
+  title: string
+  /** "2 are not marked paid.", "None of them is marked paid.", or '' */
+  detail: string
+  all: string
+  /** null when there is nobody paid, or nobody unpaid, to tell apart. */
+  onlyPaid: string | null
+}
+
+export function readyWords(rows: ReadonlyArray<Pick<StMember, 'stage' | 'paid'>>): ReadyWords | null {
+  const ready = rows.filter((m) => m.stage === 'ready')
+  const count = ready.length
+  if (!count) return null
+  const unpaid = ready.filter((m) => !m.paid).length
+  const paid = count - unpaid
+  return {
+    count,
+    paid,
+    unpaid,
+    sentence: `${count} student${s(count)} finished.`,
+    title: count === 1 ? 'Give the certificate to 1 student?' : `Give certificates to ${count} students?`,
+    detail: !unpaid ? '' : unpaid < count ? `${unpaid} ${unpaid === 1 ? 'is' : 'are'} not marked paid.` : count === 1 ? 'Not marked paid.' : 'None of them is marked paid.',
+    all: unpaid && paid ? `Give to all ${count}` : count === 1 ? 'Give the certificate' : 'Give certificates',
+    onlyPaid: unpaid && paid ? `Only the ${paid} paid` : null,
+  }
+}
+
+export const givenWords = (n: number): string =>
+  n === 0 ? 'Nobody was waiting for a certificate.' : n === 1 ? '1 certificate given.' : `${n} certificates given.`
+
+// ── A student's work, for the drawer ────────────────────────────────────
+/**
+ * `done` counts towards graduating; `checking` is sent and waits for a check
+ * (only when the batch asks for a pass); `again` was asked to be sent again;
+ * `late` is open and past its deadline; `open` can be sent now; `later` is
+ * not open yet; `none` (a mission tile only) has nothing to send.
+ */
+export type WorkState = 'done' | 'checking' | 'again' | 'late' | 'open' | 'later'
+export type TileState = WorkState | 'none'
+
+export interface WorkLine {
+  id: string
+  /** "Mission 5", or a monthly assignment's own title. */
+  label: string
+  mission: number | null
+  state: WorkState
+}
+
+type AssignmentLite = Pick<StAssignment, 'id' | 'kind' | 'title' | 'mission_number' | 'opens_at' | 'due_at'>
+
+export function studentWork(input: {
+  assignments: ReadonlyArray<AssignmentLite>
+  /** This student's sends only. */
+  sends: ReadonlyArray<Pick<StQueueItem, 'assignment_id' | 'status'>>
+  /** The numbers of the missions whose live class has run. */
+  ran: ReadonlySet<number>
+  work: 'sent' | 'passed'
+  now: number
+}): WorkLine[] {
+  const status = new Map(input.sends.map((x) => [x.assignment_id, x.status]))
+  const ordered = [...input.assignments].sort((a, b) => {
+    const [na, nb] = [a.mission_number, b.mission_number]
+    if (na !== null && nb !== null) return na - nb
+    if (na !== null) return -1
+    if (nb !== null) return 1
+    return (a.due_at ?? '').localeCompare(b.due_at ?? '')
+  })
+  return ordered.map((a) => {
+    const sent = workStateOf(status.get(a.id))
+    const counts = input.work === 'passed' ? sent === 'passed' : sent === 'sent' || sent === 'checking' || sent === 'passed'
+    const open = a.opens_at
+      ? new Date(a.opens_at).getTime() <= input.now
+      : a.kind === 'monthly' || a.mission_number === null || input.ran.has(a.mission_number)
+    const late = !!a.due_at && new Date(a.due_at).getTime() < input.now
+    const state: WorkState = counts
+      ? 'done'
+      : sent === 'redo'
+        ? 'again'
+        : sent !== 'none'
+          ? 'checking'
+          : !open
+            ? 'later'
+            : late
+              ? 'late'
+              : 'open'
+    return { id: a.id, label: a.mission_number !== null ? `Mission ${a.mission_number}` : a.title, mission: a.mission_number, state }
+  })
+}
+
+const STATE_WORDS: Record<TileState, string> = {
+  done: 'sent',
+  checking: 'sent, waiting for a check',
+  again: 'asked to send it again',
+  late: 'not sent, past the deadline',
+  open: 'not sent yet',
+  later: 'not open yet',
+  none: 'nothing to send',
+}
+export const stateWords = (state: TileState, work: 'sent' | 'passed'): string =>
+  state === 'done' && work === 'passed' ? 'passed' : STATE_WORDS[state]
+
+export interface MissionTile {
+  number: number
+  state: TileState
+  /** "Mission 9 · Albums that sell · not sent yet", for the tile's own label. */
+  words: string
+}
+
+/** One tile a mission, one state each: where its assignment stands for this student. */
+export function missionStrip(
+  missions: ReadonlyArray<{ number: number; title: string; past: boolean }>,
+  lines: ReadonlyArray<WorkLine>,
+  work: 'sent' | 'passed',
+): MissionTile[] {
+  const byMission = new Map(lines.filter((l) => l.mission !== null).map((l) => [l.mission, l]))
+  return [...missions]
+    .sort((a, b) => a.number - b.number)
+    .map((m) => {
+      const state: TileState = byMission.get(m.number)?.state ?? (m.past ? 'none' : 'later')
+      const title = m.title && m.title !== `Mission ${m.number}` ? ` · ${m.title}` : ''
+      return { number: m.number, state, words: `Mission ${m.number}${title} · ${stateWords(state, work)}` }
+    })
+}
+
+/** "A", "A and B", "A, B and C"; past `max` names the rest are counted. */
+export function listWords(names: ReadonlyArray<string>, max = 4): string {
+  const shown = names.length > max ? [...names.slice(0, max - 1), `${names.length - max + 1} more`] : [...names]
+  if (shown.length <= 1) return shown[0] ?? ''
+  return `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`
+}
+
+/** What can be sent today: asked again, late or open. */
+export const sendNow = (lines: ReadonlyArray<WorkLine>): WorkLine[] =>
+  lines.filter((l) => l.state === 'again' || l.state === 'late' || l.state === 'open')
+
+/**
+ * "2 to go: Mission 5 and Mission 9". `left` is the student's own count (the
+ * batch may let them miss some); the names are what they can send today.
+ */
+export function toGoWords(left: number, lines: ReadonlyArray<WorkLine>): string | null {
+  if (left <= 0) return null
+  const now = sendNow(lines).map((l) => l.label)
+  if (!now.length) {
+    const waiting = lines.filter((l) => l.state === 'checking').length
+    return waiting >= left ? `${left} to go: sent, waiting for a check` : `${left} to go: not open yet`
+  }
+  if (now.length > left) return `${left} to go, from ${listWords(now)}`
+  const later = left - now.length
+  return `${left} to go: ${listWords(later > 0 ? [...now, `${later} not open yet`] : now)}`
+}
+
+/** The WhatsApp nudge: only what they can send today, and where. */
+export function nudgeText(input: { name: string; program: string; batch: string; lines: ReadonlyArray<WorkLine>; link: string }): string {
+  const first = input.name.trim().split(/\s+/)[0] ?? ''
+  const names = sendNow(input.lines).map((l) => l.label)
+  const n = names.length
+  return `Hi ${first}, you have ${n} assignment${s(n)} still to send for ${input.program} (${input.batch}): ${listWords(names, 6)}. Send ${n === 1 ? 'it' : 'them'} here: ${input.link}`
+}
+
+/** Why there is no certificate yet, in the admin's words. */
+export function waitingWords(m: Pick<StMember, 'stage' | 'waits_for' | 'work_done' | 'work_needed'>, work: 'sent' | 'passed'): string {
+  const left = Math.max(0, m.work_needed - m.work_done)
+  if (m.stage === 'ready') {
+    if (m.waits_for === 'unpaid') return 'Finished everything, but is not marked paid.'
+    if (m.waits_for === 'design') return 'Finished everything. Look at the certificate once in Settings, then it can be given.'
+    if (m.waits_for === 'coach') return 'Finished everything, and waits for you to give the certificate.'
+    return 'Finished everything. The certificate is on its way.'
+  }
+  if (m.work_needed <= 0) return 'This batch has no assignments yet.'
+  if (left === 0) return `Everything is ${work} so far. The certificate comes once the course has ended.`
+  return `${left} assignment${s(left)} to go before the certificate.`
+}
+
+// ── Import and export ───────────────────────────────────────────────────
+/** "5 added · 37 already here · 3 lines skipped (no mobile number) · 1 removed here, left out". */
+export function importWords(r: { added: number; updated: number; skipped: number; removed?: number }): string {
+  return [
+    `${r.added} added`,
+    r.updated ? `${r.updated} already here` : null,
+    r.skipped ? `${r.skipped} line${s(r.skipped)} skipped (no mobile number)` : null,
+    r.removed ? `${r.removed} removed here, left out` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+type ExportRow = Pick<StMember, 'name' | 'phone' | 'paid' | 'attended' | 'past' | 'work_done' | 'work_needed' | 'stage' | 'certificate'>
+
+/** The list as it is filtered, for a spreadsheet. A certificate taken back keeps its number and has no check link. */
+export function exportTable(rows: ReadonlyArray<ExportRow>, work: 'sent' | 'passed', origin: string): { headers: string[]; rows: (string | number)[][] } {
+  return {
+    headers: ['Name', 'Phone', 'Paid', 'Came', work === 'passed' ? 'Passed' : 'Sent', 'Stage', 'Certificate number', 'Certificate date', 'Check link'],
+    rows: rows.map((m) => [
+      m.name,
+      m.phone ?? '',
+      m.paid ? 'Yes' : 'No',
+      `${m.attended} of ${m.past}`,
+      `${m.work_done} of ${m.work_needed}`,
+      stageChip(m).label,
+      m.certificate?.number ?? '',
+      m.certificate ? indiaDay(m.certificate.issued_at) : '',
+      m.certificate && !m.certificate.revoked_at ? `${origin}/c/${m.certificate.code}` : '',
+    ]),
+  }
+}
+
+/** "batch-7-graduated.csv". */
+export function exportName(batch: string, show: Show): string {
+  const safe = (v: string) => v.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+  return `${[safe(batch) || 'batch', show.stage, show.unpaid ? 'not-paid' : null, !show.stage && !show.unpaid ? 'students' : null].filter(Boolean).join('-')}.csv`
+}
+
+/** Where a student opens this batch: the link the coach shares. */
+export const joinLink = (origin: string, code: string): string => `${origin}/success?j=${encodeURIComponent(code)}`
+
+/**
+ * A pasted list as the server will read it (the same reader), for the preview
+ * before Import: who was found, and how many lines will be left out.
+ */
+export function previewRoster(text: string): { rows: { name: string; phone: string; email: string | null }[]; lines: number; skipped: number } {
+  const lines = text.split(/\r?\n/).filter((l) => l.trim())
+  if (!lines.length) return { rows: [], lines: 0, skipped: 0 }
+  const rows = rosterFromPaste(text).map((r) => ({ name: r.name, phone: r.phone, email: r.email }))
+  const header = lines[0]!.split(/[,\t]/).some((c) => phoneNorm(c)) ? 0 : 1
+  return { rows, lines: lines.length, skipped: Math.max(0, lines.length - header - rows.length) }
+}
+
+/** "42 students found · 3 lines left out (no mobile number, or the same number twice)". */
+export function previewWords(p: { rows: unknown[]; lines: number; skipped: number }): string {
+  if (!p.lines) return ''
+  if (!p.rows.length) return 'No mobile numbers found. Put one student on each line: name, phone, email.'
+  const found = `${p.rows.length} student${s(p.rows.length)} found`
+  return p.skipped ? `${found} · ${p.skipped} line${s(p.skipped)} left out (no mobile number, or the same number twice)` : found
+}

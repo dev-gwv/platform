@@ -1,197 +1,298 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import {
   AlertTriangle,
   Check,
   CheckCircle2,
   FileText,
+  HardDrive,
+  ImageOff,
+  Link2,
   Loader2,
+  Play,
   RotateCcw,
   Sparkles,
   UserCheck,
 } from 'lucide-react'
 import { toast } from 'sonner'
-import type { StBatch, StQueueItem } from '@ipc/contracts'
+import { shortLink, videoLink } from '@ipc/domain'
+import type { StBatch, StLinkCheck, StQueueItem } from '@ipc/contracts'
 import { ApiError } from '@/shared/api/client'
+import { useUrlParam } from '@/shared/hooks/use-url-param'
+import { Avatar } from '@/shared/ui/avatar'
 import { Button } from '@/shared/ui/button'
+import { useConfirm } from '@/shared/ui/confirm'
 import { Select, Textarea } from '@/shared/ui/input'
 import { Segmented } from '@/shared/ui/segmented'
-import { ErrorState } from '@/shared/ui/states'
 import { SkeletonCards } from '@/shared/ui/skeleton'
+import { ErrorState } from '@/shared/ui/states'
 import { cn } from '@/shared/ui/cn'
-import { useQueue, useRecheck, useReview } from '../api-work'
+import { useOverview } from '../api'
+import { queueItems, useQueue, useRecheck, useReview, workKeys, type QueuePage, type QueueWhich } from '../api-work'
 import { usePhotoUrl } from '../photo'
 import { istDay, sentWords } from '../format'
-import { SentLink } from '../student/WorkCards'
-import { Initials, toneFor } from '../student/StudentShell'
-import { initials } from './work-chips'
+import { Panel, Pill } from './parts'
+import { canRecheck, missionOfChip, photosGoSoon, queueChips, removedWords } from './sends'
 
 /**
- * "To check" (0326): every send the AI was unsure of (or that came in with no
- * AI key), photos large, links with what the server found, the AI's note on
- * each check, and the mentor's Pass or Ask to redo -- which overrides the AI
- * and shows the student "Mentor <name> confirmed".
+ * "To check" (0326, 0344): the sends that wait for a mentor, thirty at a
+ * time, by mission when more than one has something waiting. Photos load as
+ * a card comes into view; after Pass the next card moves up into view. A
+ * mentor's Pass or Ask to redo overrides the AI and the student sees who
+ * confirmed it.
  */
 export function ToCheckTab({ batch }: { batch: StBatch }) {
-  const [which, setWhich] = useState<'to_check' | 'all'>('to_check')
-  const q = useQueue(batch.id, which)
+  const [whichParam, setWhich] = useUrlParam('which')
+  const [chip, setChip] = useUrlParam('m')
+  const which: QueueWhich = whichParam === 'all' ? 'all' : 'to_check'
+  const mission = missionOfChip(chip)
+  const overview = useOverview(batch.id).data
+  const q = useQueue(batch.id, which, mission)
+  const qc = useQueryClient()
+  const chips = overview ? queueChips(overview, which) : []
+  const items = queueItems(q.data)
+
+  // A mission picked from a link that has nothing left to pick: back to all of them.
+  const gone = !!overview && !!chip && !chips.some((c) => c.value === chip)
+  useEffect(() => {
+    if (gone) setChip('')
+  }, [gone, setChip])
+
+  /** After a decision on "Waiting for your check" the card goes and the next one comes into view. */
+  function decided(id: string) {
+    if (which !== 'to_check') return
+    const next = items[items.findIndex((x) => x.id === id) + 1]?.id
+    qc.setQueryData<InfiniteData<QueuePage>>(workKeys.queue(batch.id, which, mission), (old) =>
+      old ? { ...old, pages: old.pages.map((p) => ({ ...p, items: p.items.filter((x) => x.id !== id) })) } : old,
+    )
+    if (!next) return
+    requestAnimationFrame(() => document.getElementById(`send-${next}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+  }
+
   return (
     <div className="flex flex-col gap-4">
-      <Segmented
-        label="Which sends"
-        value={which}
-        onChange={setWhich}
-        options={[
-          { value: 'to_check', label: 'Waiting for your check' },
-          { value: 'all', label: 'Every send' },
-        ]}
-        className="self-start"
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <Segmented
+          label="Which sends"
+          value={which}
+          onChange={(v) => setWhich(v === 'all' ? 'all' : '')}
+          options={[
+            { value: 'to_check', label: 'Waiting for your check' },
+            { value: 'all', label: 'Every send' },
+          ]}
+        />
+        {chips.map((c) => {
+          const on = c.value === chip
+          return (
+            <button
+              key={c.value || 'all'}
+              type="button"
+              aria-pressed={on}
+              onClick={() => setChip(c.value)}
+              className={cn(
+                'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm font-medium transition-colors',
+                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                on ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card hover:bg-accent',
+              )}
+            >
+              {c.label}
+              <span className={cn('rounded-full px-1.5 text-xs tabular-nums', on ? 'bg-primary-foreground/20' : 'bg-muted text-muted-foreground')}>{c.count}</span>
+            </button>
+          )
+        })}
+      </div>
       {q.isPending ? (
         <SkeletonCards count={2} />
       ) : q.isError ? (
         <ErrorState error={q.error} onRetry={() => void q.refetch()} />
-      ) : q.data.length === 0 ? (
-        <section className="rounded-2xl border border-border bg-card px-5 py-12 text-center shadow-sm">
+      ) : items.length === 0 ? (
+        <Panel className="px-5 py-12 text-center">
           <CheckCircle2 className="mx-auto size-8 text-tone-green" aria-hidden />
-          <p className="mt-2 font-medium">
-            {which === 'to_check' ? 'Nothing waiting for you.' : 'No sends yet.'}
-          </p>
-          {which === 'to_check' && (
-            <p className="text-sm text-muted-foreground">
-              The AI passes or asks for a redo by itself; what it is unsure of comes here.
-            </p>
-          )}
-        </section>
+          <p className="mt-2 font-medium">{which === 'to_check' ? 'Nothing waiting for you.' : 'No sends yet.'}</p>
+        </Panel>
       ) : (
-        q.data.map((x) => <SendCard key={x.id} x={x} />)
+        <>
+          {items.map((x) => (
+            <SendCard key={x.id} x={x} keepDays={batch.settings.keep_files_days} onDecided={() => decided(x.id)} onStale={() => void q.refetch()} />
+          ))}
+          {q.hasNextPage && (
+            <Button variant="outline" className="self-center" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
+              {q.isFetchingNextPage ? 'Loading…' : 'Show more'}
+            </Button>
+          )}
+        </>
       )}
     </div>
   )
 }
 
-const STATUS: Record<StQueueItem['status'], { word: string; tone: string }> = {
-  needs_review: { word: 'Waiting for you', tone: 'bg-tone-violet-soft text-tone-violet' },
-  ai_checking: { word: 'AI checking', tone: 'bg-muted text-muted-foreground' },
-  submitted: { word: 'Sent', tone: 'bg-muted text-muted-foreground' },
-  passed: { word: 'Passed', tone: 'bg-tone-green-soft text-tone-green' },
-  needs_redo: { word: 'Redo asked', tone: 'bg-tone-amber-soft text-tone-amber' },
+const STATUS: Record<StQueueItem['status'], { word: string; tone: 'green' | 'neutral' }> = {
+  needs_review: { word: 'Waiting for you', tone: 'neutral' },
+  ai_checking: { word: 'AI is checking', tone: 'neutral' },
+  submitted: { word: 'Sent', tone: 'neutral' },
+  passed: { word: 'Passed', tone: 'green' },
+  needs_redo: { word: 'Redo asked', tone: 'neutral' },
 }
+
+/** True once the element has come near the screen: a card's photos are fetched only then. */
+function useSeen<T extends Element>(): [React.RefObject<T | null>, boolean] {
+  const ref = useRef<T>(null)
+  const [seen, setSeen] = useState(false)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || seen) return
+    if (typeof IntersectionObserver === 'undefined') {
+      setSeen(true)
+      return
+    }
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setSeen(true)
+      },
+      { rootMargin: '300px 0px' },
+    )
+    io.observe(el)
+    return () => {
+      io.disconnect()
+    }
+  }, [seen])
+  return [ref, seen]
+}
+
+const TILE = 'flex aspect-[4/3] items-center justify-center rounded-xl bg-muted text-sm text-muted-foreground'
 
 function Photo({ id, n, mime }: { id: string; n: number; mime?: string }) {
   const { url, failed } = usePhotoUrl(id, 'studio')
   if (!url) {
-    return (
-      <span className="flex aspect-[4/3] items-center justify-center rounded-xl bg-muted text-sm text-muted-foreground">
-        {failed ? (
-          'Could not load'
-        ) : (
-          <Loader2 className="size-5 animate-spin" aria-label="Loading" />
-        )}
-      </span>
-    )
+    return <span className={TILE}>{failed ? 'Could not load' : <Loader2 className="size-5 animate-spin" aria-label="Loading" />}</span>
   }
   if (mime === 'application/pdf')
     return (
-      <a
-        href={url}
-        target="_blank"
-        rel="noreferrer"
-        className="flex aspect-[4/3] flex-col items-center justify-center gap-1 rounded-xl border border-border bg-muted text-sm text-muted-foreground"
-      >
-        <FileText className="size-7 text-tone-rose" aria-hidden /> Open PDF {n}
+      <a href={url} target="_blank" rel="noreferrer" className={cn(TILE, 'flex-col gap-1 border border-border')}>
+        <FileText className="size-7 text-muted-foreground" aria-hidden /> Open PDF {n}
       </a>
     )
   return (
     <a href={url} target="_blank" rel="noreferrer" title="Open full size">
-      <img
-        src={url}
-        alt={`Photo ${n}`}
-        className="aspect-[4/3] w-full rounded-xl bg-muted object-contain"
-      />
+      <img src={url} alt={`Photo ${n}`} className="aspect-[4/3] w-full rounded-xl bg-muted object-contain" />
     </a>
   )
 }
 
-function SendCard({ x }: { x: StQueueItem }) {
+/** A link the student sent, with what the server found at it. */
+function LinkRow({ url, check }: { url: string; check: StLinkCheck | undefined }) {
+  const kind = videoLink(url)?.kind ?? 'web'
+  const Icon = kind === 'youtube' ? Play : kind === 'drive' ? HardDrive : Link2
+  return (
+    <a href={url} target="_blank" rel="noreferrer" className="flex min-h-12 items-center gap-3 rounded-xl border border-border bg-card px-3.5 py-2 hover:bg-accent">
+      <Icon className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium">{check?.title || shortLink(url)}</span>
+        <span className={cn('block truncate text-sm', check?.opens === false ? 'text-tone-rose' : 'text-muted-foreground')}>
+          {check?.opens === false ? (check.note ?? 'This link does not open') : check?.title ? shortLink(url) : (check?.note ?? '')}
+        </span>
+      </span>
+      <Pill>{kind === 'youtube' ? 'YouTube' : kind === 'drive' ? 'Drive' : 'Link'}</Pill>
+    </a>
+  )
+}
+
+function SendCard({ x, keepDays, onDecided, onStale }: { x: StQueueItem; keepDays: number; onDecided: () => void; onStale: () => void }) {
   const review = useReview()
   const recheck = useRecheck()
+  const confirm = useConfirm()
   const [redo, setRedo] = useState(false)
   const [note, setNote] = useState('')
-  const [score, setScore] = useState<number | null>(x.ai_score)
+  // The mentor's pick stands only for the AI check it was made against: a newer score shows again.
+  const [picked, setPicked] = useState<{ at: string | null; score: number | null } | null>(null)
+  const [ref, seen] = useSeen<HTMLElement>()
+  const mine = picked && picked.at === x.ai_checked_at ? picked.score : null
   const busy = review.isPending || recheck.isPending
-  const decide = (decision: 'pass' | 'redo') =>
+  const first = x.member_name.split(' ')[0] ?? x.member_name
+  const checking = x.status === 'ai_checking'
+  const goSoon = photosGoSoon(x, keepDays)
+
+  const failed = (e: unknown, fallback: string) => {
+    toast.error(e instanceof ApiError ? e.message : fallback)
+    // They sent a new version, or someone else decided: show what is there now.
+    if (e instanceof ApiError && e.status === 409) onStale()
+  }
+
+  function decide(decision: 'pass' | 'redo') {
     review.mutate(
-      { id: x.id, decision, note, score: decision === 'pass' ? score : null },
+      { id: x.id, decision, note, score: decision === 'pass' ? mine : null, submitted_at: x.submitted_at },
       {
-        onSuccess: () =>
-          toast.success(
-            decision === 'pass'
-              ? `Passed. ${x.member_name.split(' ')[0]} will see you confirmed it.`
-              : 'Sent back to redo, with your note.',
-          ),
-        onError: (e) => toast.error(e instanceof ApiError ? e.message : 'We could not save that.'),
+        onSuccess: () => {
+          toast.success(decision === 'pass' ? `Passed. ${first} will see you confirmed it.` : 'Sent back to redo, with your note.')
+          setRedo(false)
+          setNote('')
+          onDecided()
+        },
+        onError: (e) => failed(e, 'We could not save that.'),
       },
     )
+  }
+
+  async function askRedo() {
+    // Taking back a pass costs the student its points until it passes again: ask first.
+    if (x.status === 'passed') {
+      const yes = await confirm({
+        title: `Ask ${first} to send it again?`,
+        description: 'This one has passed. Its points go until the new one passes.',
+        confirmLabel: 'Ask to redo',
+      })
+      if (!yes) return
+    }
+    setRedo(true)
+  }
+
   const st = STATUS[x.status]
   return (
-    <article className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+    <article id={`send-${x.id}`} ref={ref} className="scroll-mt-20 rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5">
       <header className="flex flex-wrap items-center gap-3">
-        <Initials text={initials(x.member_name)} tone={toneFor(x.member_name)} size={40} />
+        <Avatar name={x.member_name} size="lg" />
         <div className="min-w-0 flex-1">
-          <p className="font-semibold">{x.member_name}</p>
-          <p className="text-sm text-muted-foreground">
-            {x.kind === 'monthly' ? 'Monthly' : `M${x.mission_number}`} · {x.assignment_title}
+          <p className="truncate font-semibold">{x.member_name}</p>
+          <p className="truncate text-sm text-muted-foreground">
+            {x.kind === 'monthly' ? 'Monthly' : `Mission ${x.mission_number}`} · {x.assignment_title}
           </p>
         </div>
-        <span className={cn('rounded-full px-2.5 py-0.5 text-sm font-medium', st.tone)}>
-          {st.word}
-        </span>
+        <Pill tone={st.tone}>{st.word}</Pill>
       </header>
-      <p className={cn('mt-2 text-sm', x.on_time ? 'text-muted-foreground' : 'text-tone-rose')}>
+      <p className="mt-2 text-sm text-muted-foreground">
         {sentWords(x.submitted_at, x.due_at)}
         {x.attempts > 1 ? ` · sent ${x.attempts} times` : ''}
-        {!x.on_time ? ' · late' : ''}
       </p>
 
       <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <div className="space-y-3">
-          {x.files.length > 0 && (
-            <div className={cn('grid gap-2', x.files.length === 1 ? 'grid-cols-1' : 'grid-cols-2')}>
-              {x.files.map((f, i) => (
-                <Photo key={f.id} id={f.id} n={i + 1} mime={f.mime} />
-              ))}
-            </div>
-          )}
-          {x.links.map((l) => {
-            const c = x.link_checks.find((k) => k.url === l)
-            return (
-              <div key={l} className="space-y-1">
-                <SentLink url={l} check={c} />
-                {c?.title && (
-                  <p className="px-1 text-sm text-muted-foreground">
-                    Title: “{c.title}”{c.note && c.opens ? ` · ${c.note}` : ''}
-                  </p>
-                )}
+          {x.files_removed ? (
+            <p className="flex items-center gap-2 rounded-xl border border-border bg-muted px-4 py-3 text-sm text-muted-foreground">
+              <ImageOff className="size-4 shrink-0" aria-hidden /> {removedWords(x.files_removed)}
+            </p>
+          ) : (
+            x.files.length > 0 && (
+              <div className={cn('grid gap-2', x.files.length === 1 ? 'grid-cols-1 sm:max-w-lg' : 'grid-cols-2')}>
+                {x.files.map((f, i) => (seen ? <Photo key={f.id} id={f.id} n={i + 1} mime={f.mime} /> : <span key={f.id} className={TILE} />))}
               </div>
             )
-          })}
-          {x.note && <p className="rounded-xl bg-muted px-4 py-3 text-sm">“{x.note}”</p>}
-          {!x.files.length && !x.links.length && !x.note && (
-            <p className="text-sm text-muted-foreground">Nothing attached.</p>
           )}
+          {goSoon && <Pill tone="amber">{goSoon}</Pill>}
+          {x.links.map((l) => (
+            <LinkRow key={l} url={l} check={x.link_checks.find((k) => k.url === l)} />
+          ))}
+          {x.note && <p className="rounded-xl bg-muted px-4 py-3 text-sm">“{x.note}”</p>}
+          {!x.files.length && !x.files_removed && !x.links.length && !x.note && <p className="text-sm text-muted-foreground">Nothing attached.</p>}
         </div>
 
         <div className="space-y-3">
-          <section className="rounded-xl border border-tone-violet/30 bg-tone-violet-soft p-4">
+          <section className="rounded-xl border border-border bg-muted/40 p-4">
             <div className="flex items-center gap-2">
               <Sparkles className="size-4 text-tone-violet" aria-hidden />
-              <p className="flex-1 font-semibold text-tone-violet">AI check</p>
-              {x.ai_score !== null && (
-                <span className="rounded-full bg-card px-2 py-0.5 text-sm font-semibold text-tone-violet">
-                  {x.ai_score}/10
-                </span>
-              )}
+              <p className="flex-1 font-semibold">AI check</p>
+              {x.ai_score !== null && <Pill>{x.ai_score}/10</Pill>}
             </div>
+            {checking && <p className="mt-1.5 text-sm text-muted-foreground">The AI is checking it now.</p>}
             {x.ai_error && <p className="mt-1.5 text-sm text-muted-foreground">{x.ai_error}</p>}
             {x.ai_checks.length > 0 && (
               <ul className="mt-2 space-y-1.5 text-sm">
@@ -200,10 +301,7 @@ function SendCard({ x }: { x: StQueueItem }) {
                     {c.ok ? (
                       <Check className="mt-0.5 size-4 shrink-0 text-tone-green" aria-label="Yes" />
                     ) : (
-                      <AlertTriangle
-                        className="mt-0.5 size-4 shrink-0 text-tone-amber"
-                        aria-label="No"
-                      />
+                      <AlertTriangle className="mt-0.5 size-4 shrink-0 text-tone-amber" aria-label="No" />
                     )}
                     <span>
                       {c.criterion}
@@ -221,12 +319,14 @@ function SendCard({ x }: { x: StQueueItem }) {
               </ul>
             )}
             {x.ai_summary && <p className="mt-2 text-sm">{x.ai_summary}</p>}
+            {!checking && !x.ai_error && !x.ai_checks.length && !x.criteria.length && !x.ai_summary && (
+              <p className="mt-1.5 text-sm text-muted-foreground">The AI has not checked this one.</p>
+            )}
           </section>
 
           {x.reviewed_at ? (
             <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-              <UserCheck className="size-4" aria-hidden /> {x.reviewed_by_name} decided on{' '}
-              {istDay(x.reviewed_at)}
+              <UserCheck className="size-4" aria-hidden /> {x.reviewed_by_name} decided on {istDay(x.reviewed_at)}
               {x.review_note ? `: “${x.review_note}”` : ''}
             </p>
           ) : null}
@@ -239,65 +339,71 @@ function SendCard({ x }: { x: StQueueItem }) {
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="What to change, in a line the student will read"
-                className={cn(!note.trim() && 'border-tone-amber')}
+                aria-label="What to change"
+                className={cn(note.trim() ? 'border-tone-green/50' : 'border-tone-amber')}
               />
-              <div className="flex gap-2">
-                <Button variant="outline" onClick={() => setRedo(false)} disabled={busy}>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => {
+                    // A note typed and cancelled is gone: it must never ride along with a later Pass.
+                    setRedo(false)
+                    setNote('')
+                  }}
+                >
                   Cancel
                 </Button>
-                <Button
-                  disabled={busy || !note.trim()}
-                  onClick={() => decide('redo')}
-                  className="bg-tone-amber text-white hover:bg-tone-amber/90"
-                >
+                <Button disabled={busy || !note.trim()} onClick={() => decide('redo')}>
                   Send back to redo
                 </Button>
               </div>
             </div>
           ) : (
             <div className="space-y-2">
-              <label className="flex items-center gap-2 text-sm">
-                Quality
-                <Select
-                  value={score === null ? '' : String(score)}
-                  onChange={(e) => setScore(e.target.value === '' ? null : Number(e.target.value))}
-                  className="h-9 w-32"
-                  aria-label="Quality score out of 10"
-                >
-                  <option value="">No score</option>
-                  {Array.from({ length: 11 }, (_, i) => 10 - i).map((n) => (
-                    <option key={n} value={n}>
-                      {n}/10
-                    </option>
-                  ))}
-                </Select>
-              </label>
+              {x.status !== 'passed' && (
+                <label className="flex items-center gap-2 text-sm">
+                  Quality
+                  <Select
+                    value={mine === null ? '' : String(mine)}
+                    onChange={(e) => setPicked({ at: x.ai_checked_at, score: e.target.value === '' ? null : Number(e.target.value) })}
+                    className="h-9 w-48"
+                    aria-label="Quality score out of 10"
+                    disabled={checking}
+                  >
+                    {/* Left alone, a pass keeps the AI's newest score. */}
+                    <option value="">{x.ai_score !== null ? `The AI’s ${x.ai_score}/10` : 'No score'}</option>
+                    {Array.from({ length: 11 }, (_, i) => 10 - i).map((n) => (
+                      <option key={n} value={n}>
+                        {n}/10
+                      </option>
+                    ))}
+                  </Select>
+                </label>
+              )}
               <div className="flex flex-wrap gap-2">
-                <Button
-                  disabled={busy || x.status === 'passed'}
-                  onClick={() => decide('pass')}
-                  className="bg-tone-green text-white hover:bg-tone-green/90"
-                >
-                  <Check aria-hidden /> Pass
-                </Button>
-                <Button variant="outline" disabled={busy} onClick={() => setRedo(true)}>
+                {x.status !== 'passed' && (
+                  <Button variant="success" disabled={busy || checking} onClick={() => decide('pass')}>
+                    <Check aria-hidden /> Pass
+                  </Button>
+                )}
+                <Button variant="outline" disabled={busy || checking} onClick={() => void askRedo()}>
                   Ask to redo
                 </Button>
-                <Button
-                  variant="ghost"
-                  disabled={busy || x.status === 'ai_checking'}
-                  onClick={() =>
-                    recheck.mutate(x.id, {
-                      onSuccess: () => toast.success('The AI is checking it again.'),
-                      onError: (e) =>
-                        toast.error(
-                          e instanceof ApiError ? e.message : 'We could not start the check.',
-                        ),
-                    })
-                  }
-                >
-                  <RotateCcw aria-hidden /> Check again with AI
-                </Button>
+                {canRecheck(x) && (
+                  <Button
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() =>
+                      recheck.mutate(x.id, {
+                        onSuccess: () => toast.success('The AI is checking it again.'),
+                        onError: (e) => failed(e, 'We could not start the check.'),
+                      })
+                    }
+                  >
+                    <RotateCcw aria-hidden /> Check again with AI
+                  </Button>
+                )}
               </div>
             </div>
           )}

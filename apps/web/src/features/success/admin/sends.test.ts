@@ -1,0 +1,119 @@
+import { describe, expect, it } from 'vitest'
+import { at, testId, testMission, testOverview } from './fixtures'
+import {
+  aboutWhat,
+  atRiskWords,
+  canRecheck,
+  chipOf,
+  groupWords,
+  missionOfChip,
+  notSent,
+  notSentWords,
+  nudgeWords,
+  photosGoAt,
+  photosGoSoon,
+  queueChips,
+  removedWords,
+  studentLink,
+} from './sends'
+
+const A = testId(900)
+const member = (n: number, name: string, over = {}) => ({ id: testId(n), name, phone: `98765000${String(n).padStart(2, '0')}`, paid: true, removed_at: null, ...over })
+const send = (n: number, status: 'passed' | 'needs_redo' | 'needs_review' | 'ai_checking' | 'submitted', assignment = A) => ({ assignment_id: assignment, member_id: testId(n), status })
+
+describe('who has not sent', () => {
+  const members = [member(1, 'Priya Nair'), member(2, 'Arjun Mehta', { paid: false }), member(3, 'Zoya Khan'), member(4, 'Gone Away', { removed_at: '2026-12-01T00:00:00.000Z' })]
+
+  it('lists students with no send, and those asked to send again, by name', () => {
+    const rows = notSent(members, [send(1, 'passed'), send(3, 'needs_redo'), send(2, 'passed', testId(901))], A)
+    expect(rows.map((r) => `${r.name}:${r.state}:${r.paid}`)).toEqual(['Arjun Mehta:none:false', 'Zoya Khan:redo:true'])
+    expect(notSentWords(rows)).toBe('1 has not sent · 1 asked to send again')
+    expect(notSentWords([])).toBe('Everyone has sent it')
+  })
+
+  it('counts a send that is waiting for a check as sent', () => {
+    expect(notSent(members, [send(1, 'needs_review'), send(2, 'ai_checking'), send(3, 'submitted')], A)).toEqual([])
+  })
+
+  it('writes the reminder and the group message', () => {
+    const now = at('2026-12-22T10:00')
+    const about = { what: aboutWhat(9, 'Albums that sell'), dueAt: new Date('2026-12-24T23:59:00+05:30').toISOString(), link: studentLink('https://app.example', 'ABCD2345') }
+    expect(nudgeWords({ name: 'Arjun Mehta', state: 'none' }, about, now)).toBe(
+      'Hi Arjun, your Mission 9 assignment is still to send. It is due Thu 24 Dec. Send it here: https://app.example/success?j=ABCD2345',
+    )
+    expect(nudgeWords({ name: 'Zoya Khan', state: 'redo' }, about, now)).toBe(
+      'Hi Zoya, please send your Mission 9 assignment again. The note on what to change is in your app: https://app.example/success?j=ABCD2345',
+    )
+    expect(groupWords([{ name: 'Arjun Mehta' }, { name: 'Zoya Khan' }, { name: 'Meera' }], about, now)).toBe(
+      'Mission 9 assignment: still to send from Arjun M., Zoya K. and Meera. It is due Thu 24 Dec. Send it here: https://app.example/success?j=ABCD2345',
+    )
+    // After the deadline the door is still open; a monthly one goes by its own title; an older server has no join code.
+    expect(nudgeWords({ name: 'Arjun Mehta', state: 'none' }, { ...about, what: aboutWhat(null, ' My best album '), link: studentLink('https://app.example', '') }, at('2026-12-26T10:00'))).toBe(
+      'Hi Arjun, your “My best album” is still to send. It was due Thu 24 Dec, and you can still send it. Send it here: https://app.example/success',
+    )
+    expect(atRiskWords({ id: testId(1), name: 'Pooja Mehta', phone: null, reason: 'Missed missions 8 and 9' }, 'Wedding Photography Mastery', 'https://app.example/success')).toContain(
+      'Hi Pooja, we missed you at the last two live classes of Wedding Photography Mastery.',
+    )
+  })
+})
+
+describe("a send's photos", () => {
+  const files = [{ id: testId(5), name: 'a.jpg', mime: 'image/jpeg' }]
+  const base = { files, files_removed: null, submitted_at: '2026-12-01T10:00:00.000Z', decided_at: null as string | null }
+
+  it('go N days after a pass; a send still waiting keeps them 30 days at most', () => {
+    expect(photosGoAt({ ...base, status: 'passed', decided_at: '2026-12-10T10:00:00.000Z' }, 7)).toBe('2026-12-17T10:00:00.000Z')
+    expect(photosGoAt({ ...base, status: 'needs_review' }, 7)).toBe('2026-12-31T10:00:00.000Z')
+    expect(photosGoAt({ ...base, status: 'needs_redo', decided_at: '2026-12-05T10:00:00.000Z' }, 7)).toBe('2027-01-04T10:00:00.000Z')
+    expect(photosGoAt({ ...base, status: 'needs_review' }, 45)).toBe('2027-01-15T10:00:00.000Z')
+  })
+
+  it('never go when the batch keeps files, or there are none', () => {
+    expect(photosGoAt({ ...base, status: 'passed', decided_at: '2026-12-10T10:00:00.000Z' }, 0)).toBeNull()
+    expect(photosGoAt({ ...base, files: [], status: 'needs_review' }, 7)).toBeNull()
+    expect(photosGoAt({ ...base, files: [], files_removed: { count: 3, at: '2026-12-29T03:00:00.000Z' }, status: 'passed' }, 7)).toBeNull()
+  })
+
+  it('are announced only in the last three days', () => {
+    const waiting = { ...base, status: 'needs_review' as const }
+    expect(photosGoSoon(waiting, 7, new Date('2026-12-20T10:00:00.000Z').getTime())).toBeNull()
+    expect(photosGoSoon(waiting, 7, new Date('2026-12-29T10:00:00.000Z').getTime())).toBe('Photos go on 31 Dec')
+    expect(photosGoSoon(waiting, 7, new Date('2027-01-02T10:00:00.000Z').getTime())).toBe('Photos go within the hour')
+  })
+
+  it('say so once removed, and "Check again with AI" is only for a waiting send that still has them', () => {
+    expect(removedWords({ count: 3, at: '2026-12-29T03:00:00.000Z' })).toBe('3 photos · removed on 29 Dec · result kept')
+    expect(canRecheck({ status: 'needs_review', files_removed: null })).toBe(true)
+    expect(canRecheck({ status: 'needs_redo', files_removed: null })).toBe(true)
+    expect(canRecheck({ status: 'passed', files_removed: null })).toBe(false)
+    expect(canRecheck({ status: 'ai_checking', files_removed: null })).toBe(false)
+    expect(canRecheck({ status: 'needs_review', files_removed: { count: 2, at: '2026-12-29T03:00:00.000Z' } })).toBe(false)
+  })
+})
+
+describe('the chips above To check', () => {
+  const work = (n: number, submitted: number, to_check: number) => ({ id: testMission(n, null).work!.id, submitted, passed: 0, to_check, due_at: null })
+  const o = testOverview({
+    missions: [testMission(7, null, { work: work(7, 9, 0) }), testMission(8, null, { work: work(8, 8, 1) }), testMission(9, null, { work: work(9, 7, 2) })],
+    monthly: [{ id: testId(700), title: 'Album', due_at: null, submitted: 4, passed: 2, to_check: 1 }],
+  })
+
+  it('show only missions with something waiting, with counts, and All first', () => {
+    expect(queueChips(o, 'to_check').map((c) => `${c.label} ${c.count}`)).toEqual(['All 4', 'Mission 8 1', 'Mission 9 2', 'Monthly 1'])
+    expect(queueChips(o, 'to_check').map((c) => c.value)).toEqual(['', 'm8', 'm9', 'monthly'])
+    expect(queueChips(o, 'all').map((c) => `${c.label} ${c.count}`)).toEqual(['All 28', 'Mission 7 9', 'Mission 8 8', 'Mission 9 7', 'Monthly 4'])
+  })
+
+  it('keep a mission in the address in a shape the router hands back unchanged', () => {
+    // JSON reads "9" as a number, so the router would write the string back in quotes; "m9" stays as it is.
+    expect(chipOf(9)).toBe('m9')
+    expect(() => JSON.parse(chipOf(9))).toThrow()
+    expect([missionOfChip('m9'), missionOfChip('monthly'), missionOfChip(''), missionOfChip('"9"'), missionOfChip('mx')]).toEqual(['9', 'monthly', '', '', ''])
+  })
+
+  it('are not shown when there is only one place to look', () => {
+    const one = testOverview({ missions: [testMission(9, null, { work: work(9, 7, 2) })] })
+    expect(queueChips(one, 'to_check')).toEqual([])
+    expect(queueChips(testOverview(), 'to_check')).toEqual([])
+  })
+})

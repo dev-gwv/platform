@@ -1,7 +1,7 @@
 {
   "name": "Success Tracker",
   "short_name": "Success",
-  "description": "Your course progress: lives attended, points and your rank.",
+  "description": "Your course: live classes, assignments, points and your certificate.",
   "start_url": "/success/app",
   "scope": "/success",
   "display": "standalone",

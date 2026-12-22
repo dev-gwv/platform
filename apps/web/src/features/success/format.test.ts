@@ -8,6 +8,12 @@ import {
   minutesText,
   dueWords,
   sentWords,
+  comingWords,
+  dueShort,
+  istDayLong,
+  istWeekday,
+  listWords,
+  plural,
 } from './format'
 
 describe('Success Tracker times', () => {
@@ -51,5 +57,33 @@ describe('assignment deadlines', () => {
     expect(sentWords('2026-12-19T05:00:00.000Z', due)).toBe(
       'Sent Sat 19 Dec, 10:30 am · 1 day after the deadline',
     )
+  })
+})
+
+describe('words for the admin screens', () => {
+  const ist = (s: string) => new Date(`${s}:00+05:30`).getTime()
+  it('says when a live class is, by the India calendar', () => {
+    const live = '2026-12-27T14:30:00.000Z' // Sun 27 Dec, 8 pm IST
+    expect(comingWords(live, ist('2026-12-24T10:00'))).toBe('In 3 days')
+    expect(comingWords(live, ist('2026-12-26T23:50'))).toBe('Tomorrow at 8 pm')
+    expect(comingWords(live, ist('2026-12-27T00:10'))).toBe('Today at 8 pm')
+    expect(istDayLong(live)).toBe('Sun 27 Dec')
+    expect(istWeekday(live)).toBe('Sun')
+    expect(istDayLong(null)).toBe('')
+  })
+  it('puts a deadline inside a sentence', () => {
+    const due = '2026-12-24T18:29:00.000Z' // Thu 24 Dec, 11:59 pm IST
+    expect(dueShort(due, ist('2026-12-22T10:00'))).toBe('due Thu 24 Dec')
+    expect(dueShort(due, ist('2026-12-25T10:00'))).toBe('closed Thu 24 Dec')
+    expect(dueShort(null)).toBe('')
+  })
+  it('counts and lists', () => {
+    expect(plural(1, 'student')).toBe('1 student')
+    expect(plural(3, 'student')).toBe('3 students')
+    expect(plural(2, 'person', 'people')).toBe('2 people')
+    expect(listWords([8])).toBe('8')
+    expect(listWords([8, 9])).toBe('8 and 9')
+    expect(listWords([7, 8, 9])).toBe('7, 8 and 9')
+    expect(listWords([])).toBe('')
   })
 })

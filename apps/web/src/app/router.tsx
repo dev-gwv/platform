@@ -67,6 +67,9 @@ const StudentLeadersPage = lazyRouteComponent(() => import('@/routes/success-app
 const StudentMePage = lazyRouteComponent(() => import('@/routes/success-app'), 'StudentMePage')
 const StudentWorkPage = lazyRouteComponent(() => import('@/routes/success-app'), 'StudentWorkPage')
 const StudentSubmitPage = lazyRouteComponent(() => import('@/routes/success-app'), 'StudentSubmitPage')
+const StudentCertificatePage = lazyRouteComponent(() => import('@/routes/success-app'), 'StudentCertificatePage')
+// Anyone can check a Success Tracker certificate by the code printed on it (0344).
+const CertificateCheckPage = lazyRouteComponent(() => import('@/routes/certificate-check'), 'CertificateCheckPage')
 const DesignPublicPage = lazyRouteComponent(() => import('@/routes/design-public'), 'DesignPublicPage')
 const LeadSourcesPage = lazyRouteComponent(() => import('@/routes/lead-sources'), 'LeadSourcesPage')
 const ClientsListPage = lazyRouteComponent(() => import('@/routes/clients/list'), 'ClientsListPage')
@@ -291,6 +294,8 @@ const routeTree = rootRoute.addChildren([
   publicRoute('/success/app/me', StudentMePage),
   publicRoute('/success/app/work/$id', StudentWorkPage),
   publicRoute('/success/app/work/$id/send', StudentSubmitPage),
+  publicRoute('/success/app/certificate', StudentCertificatePage),
+  publicRoute('/c/$code', CertificateCheckPage),
 
   renewalLayout.addChildren([
     createRoute({
