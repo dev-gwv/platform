@@ -178,7 +178,7 @@ latest body of any SQL function is in the highest-numbered migration that define
 | Area | Session | Notes |
 | --- | --- | --- |
 | Quotation calculator (detailed) | parked (owner, 21 Dec) | The owner will give the details first; build nothing until then. |
-| AI brain: a studio's own ChatGPT key, a Studio AutoPilot API key for ChatGPT/Claude | parked (owner, 21 Dec) | A phased plan goes to the owner for approval first. Keys only on the server, never in chat. |
+| AI brain: chat over the studio, a studio's own AI key, Studio AutoPilot API keys | Success Tracker session | Building since 23 Dec, migration 0345. |
 
 If you are about to work in an area listed above that is not yours, pull
 first and check the recent log for that path before assuming it is free.
