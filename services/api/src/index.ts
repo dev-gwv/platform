@@ -73,6 +73,10 @@ import { publicOnboardingRouter } from './modules/onboarding/router'
 import { messagingRouter } from './modules/messaging/router'
 import { reportsRouter } from './modules/reports/router'
 import { publicSuccessRouter, successRouter } from './modules/success/router'
+import { brainRouter } from './modules/brain/router'
+import { platformBrainRouter } from './modules/brain/routes-platform'
+import { keyApiRouter, mcpRouter } from './modules/brain/mcp'
+import { useApp } from './modules/brain/caller'
 
 const app = new Hono<AppEnv>()
 
@@ -210,6 +214,16 @@ app.use('/auth/change-password', rateLimit({ windowMs: 60_000, limit: 10 }))
 // its whole team.
 const assistantLimiter = rateLimit({ windowMs: 60_000, limit: 10 })
 app.use('/assistant/ask', async (c, next) => (c.req.method === 'POST' ? assistantLimiter(c, next) : next()))
+// The brain (0345): a question costs money, and each try of a key asks the provider. The studio's daily count is in its router.
+const brainLimiter = rateLimit({ windowMs: 60_000, limit: 15 })
+app.use('/brain/ask', brainLimiter)
+app.use('/brain/setup/ai', async (c, next) => (c.req.method === 'PUT' ? brainLimiter(c, next) : next()))
+app.use('/brain/setup/ai/models', brainLimiter)
+// Every studio's ChatGPT and Claude call from their makers' few addresses; each key has its own 120 a minute in the router.
+const keyLimiter = rateLimit({ windowMs: 60_000, limit: 1200 })
+app.use('/mcp', keyLimiter)
+app.use('/mcp/*', keyLimiter)
+app.use('/v1/*', keyLimiter)
 // A thumb costs nothing to serve, but it is the only quality signal the feature
 // has, and an unlimited endpoint that flips it is an unlimited way to poison it.
 app.use('/assistant/feedback', rateLimit({ windowMs: 60_000, limit: 30 }))
@@ -379,11 +393,19 @@ app.route('/public', publicOnboardingRouter)
 app.route('/messaging', messagingRouter)
 app.route('/reports', reportsRouter)
 app.route('/success', successRouter)
+app.route('/brain', brainRouter)
+app.route('/platform', platformBrainRouter)
+// The same tools from outside, with a Studio AutoPilot key: MCP for Claude and ChatGPT, plain JSON for a custom GPT.
+app.route('/mcp', mcpRouter)
+app.route('/v1', keyApiRouter)
 app.route('/public', publicSuccessRouter)
 
 // Every failure leaves through here, in one JSON envelope the web client
 // can read. Hono's own handler would return the bare message instead.
 app.onError(errorHandler)
 app.notFound(notFoundHandler)
+
+// The brain looks and acts through this same app, as the person asking (0345).
+useApp(app)
 
 export default app

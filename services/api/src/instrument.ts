@@ -45,6 +45,8 @@ export function sampleRate(raw: string | undefined, fallback: number): number {
 export function scrubSensitive(text: string): string {
   return text
     .replace(/postgres(?:ql)?:\/\/[^\s'"]+/gi, 'postgres://[redacted]')
+    // A Studio AutoPilot key (it can sit in an address, /mcp/k/<key>) and an AI provider's.
+    .replace(/\b(sap_|sk-|gsk_|AIza)[A-Za-z0-9_-]{16,}/g, '$1[redacted]')
     .replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[jwt]')
 }
 
