@@ -5,11 +5,12 @@ import { Link } from '@tanstack/react-router'
  * The assistant answers in Markdown -- **bold** button names, numbered steps.
  * Shown as plain text the asterisks were left in the answer for the studio to
  * read around. This draws the little Markdown it uses: paragraphs, numbered
- * and bulleted lists, **bold**, *italic*, `code` and [links](/path).
+ * and bulleted lists, tables, **bold**, *italic*, `code` and [links](/path).
  *
  * Built from React elements, never HTML, so nothing a model writes can run.
  */
-export function RichText({ text }: { text: string }) {
+export function RichText({ text, outside = true }: { text: string; /** False: a link to another site is shown as words. The brain's answers hold text strangers typed. */ outside?: boolean }) {
+  const inline = (t: string) => inlineOf(t, outside)
   const blocks = toBlocks(tidy(text))
   return (
     // break-words so a long disk name or URL wraps instead of scrolling the
@@ -20,6 +21,32 @@ export function RichText({ text }: { text: string }) {
           <p key={i} className="font-semibold">
             {inline(b.lines.join(' '))}
           </p>
+        ) : b.kind === 'table' ? (
+          // Its own sideways scroll, so a wide table never moves the page.
+          <div key={i} className="max-w-full overflow-x-auto rounded-lg border border-border">
+            <table className="w-full border-collapse text-left text-[0.92em]">
+              <thead className="bg-muted/60">
+                <tr>
+                  {cells(b.lines[0]!).map((h, j) => (
+                    <th key={j} className="whitespace-nowrap px-3 py-2 font-semibold">
+                      {inline(h)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {b.lines.slice(1).map((l, r) => (
+                  <tr key={r} className="border-t border-border">
+                    {cells(l).map((x, j) => (
+                      <td key={j} className="px-3 py-2 align-top tabular-nums">
+                        {inline(x)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         ) : b.kind === 'p' ? (
           <p key={i}>{inline(b.lines.join('\n'))}</p>
         ) : b.kind === 'ol' ? (
@@ -61,12 +88,25 @@ export function tidy(text: string): string {
     .trim()
 }
 
-type Block = { kind: 'p' | 'ol' | 'ul' | 'h'; lines: string[] }
+type Block = { kind: 'p' | 'ol' | 'ul' | 'h' | 'table'; lines: string[] }
+
+/** The cells of a `| a | b |` row. */
+export const cells = (line: string): string[] => line.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim())
+const ROW = /^\s*\|.*\|\s*$/
+const RULE = /^\s*\|(\s*:?-{2,}:?\s*\|)+\s*$/
 
 export function toBlocks(text: string): Block[] {
   const blocks: Block[] = []
   for (const raw of text.split('\n')) {
     const line = raw.trimEnd()
+    if (ROW.test(line)) {
+      // The line of dashes under the headings only says "this is a table".
+      if (RULE.test(line)) continue
+      const above = blocks[blocks.length - 1]
+      if (above?.kind === 'table') above.lines.push(line)
+      else blocks.push({ kind: 'table', lines: [line] })
+      continue
+    }
     const ol = line.match(/^\s*\d+[.)]\s+(.*)$/)
     const ul = line.match(/^\s*[-*•]\s+(.*)$/)
     // The prompt hands the model `### ` headings, so it writes them back. Drawn
@@ -89,7 +129,7 @@ export function toBlocks(text: string): Block[] {
 const TOKEN = /(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\[[^\]]+\]\([^)\s]+\)|\*[^*\s][^*]*\*|_[^_\s][^_]*_)/g
 
 /** **bold**, *italic*, `code` and [links](...) inside one line or paragraph. */
-function inline(text: string): ReactNode {
+function inlineOf(text: string, outside: boolean): ReactNode {
   const parts = text.split(TOKEN)
   return parts.map((part, i) => {
     if (!part) return null
@@ -117,6 +157,7 @@ function inline(text: string): ReactNode {
           </Link>
         )
       }
+      if (!outside && !href!.startsWith('/')) return <Fragment key={i}>{`${label} (${href})`}</Fragment>
       if (/^https?:\/\//.test(href!)) {
         return (
           <a key={i} href={href} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline-offset-4 hover:underline">

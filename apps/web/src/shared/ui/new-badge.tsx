@@ -30,6 +30,8 @@ export const NEW_UNTIL = {
   crewPayouts: '2026-11-21',
   /** Today's calls one after another, and the after-call sheet (CRM step 2, 12 Dec). */
   afterCallSheet: '2026-12-19',
+  /** The studio brain and its keys for ChatGPT and Claude (23 Dec). */
+  studioBrain: '2026-12-31',
 } as const
 export type NewFeature = keyof typeof NEW_UNTIL
 

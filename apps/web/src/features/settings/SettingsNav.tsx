@@ -159,12 +159,14 @@ export const SETTINGS_GROUPS: readonly SettingsGroup[] = [
         label: 'Messaging',
         icon: Bell,
         module: 'settings',
-        also: ['/settings/whatsapp', '/settings/gallery'],
+        also: ['/settings/whatsapp', '/settings/gallery', '/settings/ai'],
         tabs: [
           { to: '/settings/messaging', label: 'Messages', module: 'settings' },
           { to: '/settings/whatsapp', label: 'WhatsApp', module: 'settings' },
           // Frameline, the photo gallery add-on: plan, wallet, Open Frameline.
           { to: '/settings/gallery', label: 'Gallery', module: 'settings', fresh: 'galleryDrive' },
+          // The studio's own AI for the brain, and its keys for ChatGPT and Claude (0345).
+          { to: '/settings/ai', label: 'AI', module: 'settings', fresh: 'studioBrain' },
         ],
       },
       {

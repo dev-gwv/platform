@@ -29,6 +29,7 @@ describe('the settings rail', () => {
         '/settings/messaging',
         '/settings/whatsapp',
         '/settings/gallery',
+        '/settings/ai',
         '/settings/system',
         // Pages that left the menu's "More" and the CRM group (audit, batch 4).
         '/activity',

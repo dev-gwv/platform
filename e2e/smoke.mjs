@@ -38,6 +38,8 @@ const PAGES = [
   ['/ai/ad-scripts', 'Ad scripts'],
   // A new studio has no batch yet: the page opens on its first-batch screen.
   ['/ai/success', 'Success Tracker'],
+  ['/ai/brain', 'Studio brain'],
+  ['/settings/ai', 'AI settings'],
   ['/galleries', 'Photo sharing'],
   ['/ai/referrals', 'Referral cards'],
   ['/settings/subscription', 'Plan & billing'],

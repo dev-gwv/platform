@@ -55,6 +55,8 @@ const AiPage = lazyRouteComponent(() => import('@/routes/ai'), 'AiPage')
 const AiDesignerPage = lazyRouteComponent(() => import('@/routes/ai-designer'), 'AiDesignerPage')
 const AiDesignerEditPage = lazyRouteComponent(() => import('@/routes/ai-designer-edit'), 'AiDesignerEditPage')
 const AiSequencesPage = lazyRouteComponent(() => import('@/routes/ai-sequences'), 'AiSequencesPage')
+const AiBrainPage = lazyRouteComponent(() => import('@/routes/ai-brain'), 'AiBrainPage')
+const AiSettingsPage = lazyRouteComponent(() => import('@/routes/settings/ai'), 'AiSettingsPage')
 const AiCaptionsPage = lazyRouteComponent(() => import('@/routes/ai-captions'), 'AiCaptionsPage')
 const AiAdScriptsPage = lazyRouteComponent(() => import('@/routes/ai-ad-scripts'), 'AiAdScriptsPage')
 const AiReferralsPage = lazyRouteComponent(() => import('@/routes/ai-referrals'), 'AiReferralsPage')
@@ -338,6 +340,7 @@ const routeTree = rootRoute.addChildren([
   route('/ai/ad-scripts', AiAdScriptsPage),
   route('/ai/referrals', AiReferralsPage),
   route('/ai/success', SuccessAdminPage),
+  route('/ai/brain', AiBrainPage),
   route('/ai/designer/$id', AiDesignerEditPage),
   route('/project-documents', ProjectDocumentsPage),
   route('/team/work-preview', TeamWorkPreviewPage),
@@ -454,6 +457,7 @@ const routeTree = rootRoute.addChildren([
   route('/platform/support-calls/tickets/$id', PlatformSupportTicketPage),
   route('/platform/studio-referrals', PlatformStudioReferralsPage),
   route('/settings/messaging', MessagingSettingsPage),
+  route('/settings/ai', AiSettingsPage),
   route('/settings/whatsapp', WhatsappSettingsPage),
   route('/settings/gallery', GallerySettingsPage),
   ]),
