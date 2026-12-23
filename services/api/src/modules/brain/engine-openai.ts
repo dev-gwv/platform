@@ -82,20 +82,26 @@ export function openAiEngine(provider: Exclude<AiProvider, 'claude'>, apiKey: st
           if (!res.ok || !res.body) {
             const said = (await res.text().catch(() => '')).slice(0, 600)
             console.error(`[brain] ${provider} refused ${res.status}: ${said.slice(0, 300)}`)
-            return { ok: false, ...whyRefused(res.status, label, said), used }
+            return { ok: false, ...whyRefused(res.status, label, said), used, partial: text.trim() }
           }
           const calls: WireCall[] = []
+          // Which call each `index` is on now: some providers send every parallel call as index 0 with its own id.
+          const at = new Map<number, WireCall>()
           let said = ''
           let finish = ''
+          let ended = false
           for await (const data of sseData(res.body)) {
-            if (data === '[DONE]') break
+            if (data === '[DONE]') {
+              ended = true
+              break
+            }
             let c: Chunk
             try {
               c = JSON.parse(data) as Chunk
             } catch {
               continue
             }
-            if (c.error) return { ok: false, ...whyRefused(500, label), used }
+            if (c.error) return { ok: false, ...whyRefused(500, label), used, partial: text.trim() }
             if (c.usage) {
               used.input += c.usage.prompt_tokens ?? 0
               used.output += c.usage.completion_tokens ?? 0
@@ -111,16 +117,22 @@ export function openAiEngine(provider: Exclude<AiProvider, 'claude'>, apiKey: st
             }
             for (const d of ch?.delta?.tool_calls ?? []) {
               const i = d.index ?? calls.length
-              const at = (calls[i] ??= { id: d.id || `call_${round}_${i}`, type: 'function', function: { name: '', arguments: '' } })
-              if (d.id) at.id = d.id
-              if (d.function?.name) at.function.name = d.function.name
-              if (d.function?.arguments) at.function.arguments += d.function.arguments
-              if (d.extra_content !== undefined) at.extra_content = d.extra_content
+              let call = at.get(i)
+              if (!call || (d.id && d.id !== call.id)) {
+                call = { id: d.id || `call_${round}_${calls.length}`, type: 'function', function: { name: '', arguments: '' } }
+                calls.push(call)
+                at.set(i, call)
+              }
+              if (d.function?.name) call.function.name = d.function.name
+              if (d.function?.arguments) call.function.arguments += d.function.arguments
+              if (d.extra_content !== undefined) call.extra_content = d.extra_content
             }
           }
-          const asked = calls.filter((x) => x?.function.name)
-          if (!asked.length || last || finish === 'length') {
-            if (finish === 'length') {
+          // A line that just stops is half an answer: never run its calls, and say it was cut.
+          const cut = finish === 'length' || (!finish && !ended)
+          const asked = calls.filter((x) => x.function.name)
+          if (!asked.length || last || cut) {
+            if (cut) {
               text += CUT_SHORT
               t.onText(CUT_SHORT)
             }
@@ -141,9 +153,9 @@ export function openAiEngine(provider: Exclude<AiProvider, 'claude'>, apiKey: st
           messages.push(...results)
         }
       } catch (e) {
-        if (t.signal.aborted) return { ok: false, error: 'That took too long. Please ask something narrower.', keyProblem: false, used }
+        if (t.signal.aborted) return { ok: false, error: 'That took too long. Please ask something narrower.', keyProblem: false, used, partial: text.trim() }
         console.error(`[brain] ${provider} failed`, e instanceof Error ? e.message : e)
-        return { ok: false, ...whyRefused(null, label), used }
+        return { ok: false, ...whyRefused(null, label), used, partial: text.trim() }
       }
     },
   }

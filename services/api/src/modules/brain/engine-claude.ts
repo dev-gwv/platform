@@ -72,14 +72,25 @@ export function claudeEngine(apiKey: string, model: string, client?: ClaudeClien
             text += add
             t.onText(add)
           })
+          // Counted as it is spent: a round that is cut off is billed like any other.
+          let written = 0
+          stream.on('streamEvent', (e) => {
+            if (e.type === 'message_start') {
+              const n = e.message.usage
+              const read = n.cache_read_input_tokens ?? 0
+              const wrote = n.cache_creation_input_tokens ?? 0
+              used.cacheRead += read
+              used.cacheWrite += wrote
+              used.input += n.input_tokens + read + wrote
+            } else if (e.type === 'message_delta') {
+              used.output += e.usage.output_tokens - written
+              written = e.usage.output_tokens
+            }
+          })
           const m = await stream.finalMessage()
           served = m.model || served
-          used.cacheRead += m.usage.cache_read_input_tokens ?? 0
-          used.cacheWrite += m.usage.cache_creation_input_tokens ?? 0
-          used.input += m.usage.input_tokens + (m.usage.cache_read_input_tokens ?? 0) + (m.usage.cache_creation_input_tokens ?? 0)
-          used.output += m.usage.output_tokens
 
-          if (m.stop_reason === 'refusal') return { ok: false, error: 'Claude would not answer that one. Please ask it another way.', keyProblem: false, used }
+          if (m.stop_reason === 'refusal') return { ok: false, error: 'Claude would not answer that one. Please ask it another way.', keyProblem: false, used, partial: text.trim() }
           if (m.stop_reason === 'pause_turn') {
             messages.push({ role: 'assistant', content: m.content })
             continue
@@ -102,10 +113,10 @@ export function claudeEngine(apiKey: string, model: string, client?: ClaudeClien
           messages.push({ role: 'user', content: results })
         }
       } catch (e) {
-        if (t.signal.aborted) return { ok: false, error: 'That took too long. Please ask something narrower.', keyProblem: false, used }
+        if (t.signal.aborted) return { ok: false, error: 'That took too long. Please ask something narrower.', keyProblem: false, used, partial: text.trim() }
         const status = e instanceof Anthropic.APIConnectionError ? null : e instanceof Anthropic.APIError ? (e.status ?? 500) : 500
         console.error('[brain] claude failed', status, e instanceof Error ? e.message.slice(0, 300) : e)
-        return { ok: false, ...whyRefused(status, 'Claude', e instanceof Error ? e.message : ''), used }
+        return { ok: false, ...whyRefused(status, 'Claude', e instanceof Error ? e.message : ''), used, partial: text.trim() }
       }
     },
   }

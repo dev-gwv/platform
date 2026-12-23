@@ -12,6 +12,8 @@
 --     so it sees what they see and stops when they leave.
 --   * brain_threads / brain_messages: the conversations. A person's own; not
 --     the studio's.
+--   * brain_usage: one row a question, kept when its chat is deleted: the limits
+--     and what the platform paid are counted here, never from the chats.
 --   * brain_actions: everything the brain or a key was asked to do, with what
 --     the person was shown before they pressed Confirm.
 --   * platform_settings: the brain on the platform's own Claude key costs the
@@ -76,13 +78,25 @@ create table if not exists brain_messages (
   own_key       boolean not null default false,
   input_tokens  integer not null default 0,
   output_tokens integer not null default 0,
-  -- What the platform paid for it, in millionths of a dollar; 0 on a studio's own key.
-  cost_micros   bigint not null default 0,
   created_at    timestamptz not null default now()
 );
 create index if not exists brain_messages_thread on brain_messages (thread_id, created_at);
-create index if not exists brain_messages_company_day on brain_messages (company_id, created_at) where role = 'user';
-create index if not exists brain_messages_cost on brain_messages (created_at) where cost_micros > 0;
+
+create table if not exists brain_usage (
+  -- The answer's id; the answer itself may be gone.
+  answer_id   uuid primary key,
+  company_id  uuid not null references companies(id) on delete cascade,
+  user_id     uuid not null,
+  own_key     boolean not null,
+  -- What the platform paid, in millionths of a dollar; 0 on a studio's own key.
+  cost_micros bigint not null default 0,
+  started_at  timestamptz not null default now(),
+  -- Null while the answer is being written.
+  ended_at    timestamptz
+);
+create index if not exists brain_usage_company_day on brain_usage (company_id, started_at);
+create index if not exists brain_usage_day on brain_usage (started_at);
+create index if not exists brain_usage_open on brain_usage (user_id) where ended_at is null;
 
 create table if not exists brain_actions (
   id          uuid primary key default gen_random_uuid(),
@@ -105,7 +119,7 @@ create index if not exists brain_actions_company on brain_actions (company_id, c
 do $$
 declare t text;
 begin
-  foreach t in array array['studio_ai', 'studio_api_keys', 'brain_threads', 'brain_messages', 'brain_actions'] loop
+  foreach t in array array['studio_ai', 'studio_api_keys', 'brain_threads', 'brain_messages', 'brain_usage', 'brain_actions'] loop
     execute format('alter table %I enable row level security', t);
     execute format('revoke all on %I from public, anon, authenticated', t);
     execute format('grant select, insert, update, delete on %I to service_role', t);
@@ -132,11 +146,9 @@ set search_path = public
 as $$
   with d as (select date_trunc('day', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata' as start)
   select
-    (select count(*)::int from brain_messages m, d
-      where m.company_id = p_company and m.role = 'user' and not m.own_key and m.created_at >= d.start),
-    (select count(*)::int from brain_messages m, d
-      where m.company_id = p_company and m.role = 'user' and m.own_key and m.created_at >= d.start),
-    (select coalesce(sum(m.cost_micros), 0)::bigint from brain_messages m, d where m.cost_micros > 0 and m.created_at >= d.start)
+    (select count(*)::int from brain_usage u, d where u.company_id = p_company and not u.own_key and u.started_at >= d.start),
+    (select count(*)::int from brain_usage u, d where u.company_id = p_company and u.own_key and u.started_at >= d.start),
+    (select coalesce(sum(u.cost_micros), 0)::bigint from brain_usage u, d where u.started_at >= d.start)
 $$;
 revoke all on function brain_used_today(uuid) from public, anon, authenticated;
 grant execute on function brain_used_today(uuid) to service_role;

@@ -90,9 +90,27 @@ describe('the tools', () => {
     const s = forModel({ total: 500, projects: Array.from({ length: 500 }, (_, i) => ({ id: i, name: `Project number ${i} with a long name` })) }, 4000)
     const back = JSON.parse(s) as { projects: unknown[]; cut_short: string }
     expect(s.length).toBeLessThan(4200)
-    expect(back.cut_short).toContain(`${back.projects.length} of 500`)
+    expect(back.cut_short).toContain(`projects: only the first ${back.projects.length} of 500`)
   })
 
+  it('cut the longest list, not the first', () => {
+    const r = (n: number) => Array.from({ length: n }, (_, i) => ({ project: `Wedding ${i}`, amount: 1000 }))
+    const back = JSON.parse(forModel({ not_due: r(3), no_invoice: r(400) }, 5000)) as { not_due: unknown[]; cut_short: string }
+    expect(back.not_due).toHaveLength(3)
+    expect(back.cut_short).toMatch(/^no_invoice: only the first \d+ of 400/)
+  })
+  it('do not call everyone free when who has what could not be read', async () => {
+    const r = await runRead(toolNamed('team_workload')!, fake({ '/team/members': members, '/projects/board': board }), {})
+    expect(r.text).not.toMatch(/"free"|open_deliverables/)
+    expect(r.text).toContain('do not say who is free')
+  })
+  it('keep a deal’s value and the bookings’ value from someone without money access', async () => {
+    const lead = { '/crm/leads/page': { total: 1, items: [{ id: P1, name: 'Riya', deal_value: 55000 }] }, '/reports/sales': { enquiries: 3, booking_value: 100000 } }
+    for (const [tool, args] of [['list_leads', {}], ['studio_reports', { report: 'sales' }]] as const) {
+      expect((await runRead(toolNamed(tool)!, fake(lead, false), args)).text).not.toMatch(/55000|100000/)
+      expect((await runRead(toolNamed(tool)!, fake(lead), args)).text).toMatch(/55000|100000/)
+    }
+  })
   it('start the year on 1 April', () => {
     expect(yearStart('2026-12-23')).toBe('2026-04-01')
     expect(yearStart('2027-03-31')).toBe('2026-04-01')
@@ -107,8 +125,14 @@ describe('what a person confirms', () => {
     if (t.kind !== 'act') throw new Error()
     expect(await t.plan(c(), { deliverable_id: D1, person_id: KAVYA, due_date: '2026-12-30' })).toEqual({
       ok: true,
-      plan: { title: 'Give work to Kavya', lines: ['Teaser · Sharma Wedding', 'Nobody on it → Kavya', 'Due 30 Dec 2026'] },
+      plan: { title: 'Give work to Kavya', lines: ['Teaser · Sharma Wedding', 'Nobody on it → Kavya', 'Not started → In progress', 'Due 30 Dec 2026'] },
     })
+  })
+  it('quotes the model’s own words, so they cannot pass for ours', async () => {
+    const t = toolNamed('add_task')!
+    if (t.kind !== 'act') throw new Error()
+    const p = await t.plan(c(), { title: 'Call the venue', details: 'For Kavya' })
+    expect(p.ok && p.plan.lines).toEqual(['“Call the venue”', 'Details: “For Kavya”', 'For nobody yet'])
   })
   it('refuses a person or work that is not there', async () => {
     const t = toolNamed('give_work')!
@@ -166,7 +190,7 @@ function turn(over: Partial<Turn> = {}): Turn & { words: string[]; ran: unknown[
   }
 }
 type Msg = Pick<Anthropic.Beta.BetaMessage, 'content' | 'stop_reason' | 'model'> & { usage: Record<string, number> }
-function claude(replies: (Partial<Msg> & { say?: string })[]) {
+function claude(replies: (Partial<Msg> & { say?: string; boom?: boolean })[]) {
   const bodies: Record<string, unknown>[] = []
   const client = {
     beta: {
@@ -175,8 +199,14 @@ function claude(replies: (Partial<Msg> & { say?: string })[]) {
           bodies.push(structuredClone(body))
           const r = replies[Math.min(bodies.length - 1, replies.length - 1)]!
           return {
-            on: (_e: string, f: (d: string) => void) => { if (r.say) f(r.say) },
-            finalMessage: async () => ({ model: 'claude-opus-5-6', content: [], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 100 }, ...r }),
+            on: (e: string, f: (d: unknown) => void) => {
+              if (e === 'text' && r.say) f(r.say)
+              if (e === 'streamEvent') {
+                f({ type: 'message_start', message: { usage: { input_tokens: 10, output_tokens: 1, cache_read_input_tokens: 100 } } })
+                f({ type: 'message_delta', usage: { output_tokens: 5 } })
+              }
+            },
+            finalMessage: async () => r.boom ? Promise.reject(new Error('line lost')) : ({ model: 'claude-opus-5-6', content: [], stop_reason: 'end_turn', usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 100 }, ...r }),
           }
         },
       },
@@ -214,6 +244,10 @@ describe('Claude', () => {
       expect(r.ok).toBe(stop_reason === 'max_tokens')
     }
   })
+  it('counts and keeps what was written before the line was lost', async () => {
+    const r = await claudeEngine('k', 'claude-opus-5-6', claude([{ say: 'Half an ans', boom: true }]).client).answer(turn())
+    expect(r).toMatchObject({ ok: false, partial: 'Half an ans', used: { input: 110, output: 5 } })
+  })
   it('asks older models without what they refuse', async () => {
     const { client, bodies } = claude([{ say: 'ok' }])
     await claudeEngine('k', 'claude-haiku-4-5', client).answer(turn())
@@ -248,6 +282,21 @@ describe('ChatGPT and the others', () => {
       { role: 'tool', tool_call_id: 'c1', content: 'seen' },
     ])
     expect(String(f.mock.calls[0]![0])).toBe('https://api.openai.com/v1/chat/completions')
+  })
+  it('keeps two calls apart when both come as index 0', async () => {
+    const replies = [
+      sse(delta({ tool_calls: [{ index: 0, id: 'a', function: { name: 'look', arguments: '{}' } }] }), delta({ tool_calls: [{ index: 0, id: 'b', function: { name: 'look', arguments: '{"show":"hot"}' } }] }, 'tool_calls'), '[DONE]'),
+      sse(delta({ content: 'ok' }, 'stop'), '[DONE]'),
+    ]
+    const t = turn()
+    await openAiEngine('gemini', 'k', 'm', (async () => replies.shift()!) as unknown as typeof fetch).answer(t)
+    expect(t.ran).toEqual([['look', {}], ['look', { show: 'hot' }]])
+  })
+  it('says so when the line stops half way, and runs nothing from it', async () => {
+    const t = turn()
+    const r = await openAiEngine('groq', 'k', 'm', (async () => sse(delta({ content: 'Sharma Wed' }), delta({ tool_calls: [{ index: 0, id: 'a', function: { name: 'look', arguments: '{}' } }] }))) as unknown as typeof fetch).answer(t)
+    expect(r.ok && r.text).toContain('cut short')
+    expect(t.ran).toEqual([])
   })
   it('reads events split anywhere, even inside a Hindi letter', async () => {
     const bytes = new TextEncoder().encode('data: {"x":"शादी"}\n\ndata: [DONE]\n\n')

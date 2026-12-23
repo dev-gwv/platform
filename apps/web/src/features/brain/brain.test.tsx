@@ -20,6 +20,8 @@ describe('hiding amounts in an answer', () => {
     expect(maskRupees('Down ₹14,000 of ₹1,25,000.50 on 24 Dec 2026, 3 people')).toBe('Down ₹ •••• of ₹ •••• on 24 Dec 2026, 3 people')
     expect(maskRupees('Rs. 2.5 lakh and INR 900 and ₹3 crore')).toBe('₹ •••• and ₹ •••• and ₹ ••••')
     expect(maskRupees('16% left, late by 12 days')).toBe('16% left, late by 12 days')
+    for (const t of ['₹−14,000', '−₹14,000', '₹**14,000**', '**₹14,000**', '14,000 rupees', '₹2–3 lakh', '14,000/-']) expect(maskRupees(t), t).not.toMatch(/\d/)
+    expect(maskRupees('Mission 12–14 on 24-12-2026')).toBe('Mission 12–14 on 24-12-2026')
   })
 })
 
@@ -33,6 +35,10 @@ describe('a table in an answer', () => {
     const html = renderToStaticMarkup(<RichText text={'| <img src=x> | B |\n|---|---|\n| 1 | 2 |'} />)
     expect(html).toContain('<th')
     expect(html).not.toContain('<img')
+  })
+  it('shows a link to another site as words: a stranger’s text could have put it there', () => {
+    const html = renderToStaticMarkup(<RichText text="See [this](https://evil.example/?v=125000)" outside={false} />)
+    expect(html).not.toContain('href')
   })
 })
 

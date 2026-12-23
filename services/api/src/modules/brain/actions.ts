@@ -11,6 +11,8 @@ export const MAX_CARDS = 10
 
 export const propose = (env: Env, o: Owner, p: { messageId: string; tool: string; args: Record<string, unknown>; plan: Plan }): Promise<BrainAction | null> =>
   withService(env, async (sql) => {
+    // Calls made together would each count before the others are written.
+    await sql`select 1 from brain_messages where id = ${p.messageId} for update`
     const [n] = await sql<{ n: number }[]>`select count(*)::int as n from brain_actions where message_id = ${p.messageId}`
     if ((n?.n ?? 0) >= MAX_CARDS) return null
     const [a] = await sql<BrainAction[]>`

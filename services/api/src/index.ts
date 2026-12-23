@@ -221,7 +221,7 @@ app.use('/brain/setup/ai', async (c, next) => (c.req.method === 'PUT' ? brainLim
 app.use('/brain/setup/ai/models', brainLimiter)
 // Every studio's ChatGPT and Claude call from their makers' few addresses; each key has its own 120 a minute in the router.
 const keyLimiter = rateLimit({ windowMs: 60_000, limit: 1200 })
-app.use('/mcp', keyLimiter)
+// '/mcp/*' is '/mcp' too.
 app.use('/mcp/*', keyLimiter)
 app.use('/v1/*', keyLimiter)
 // A thumb costs nothing to serve, but it is the only quality signal the feature

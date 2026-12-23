@@ -186,7 +186,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
     name: 'team_workload',
     step: 'who is busy and who is free',
     description:
-      'Everyone in the team: open and late deliverables on them, what is due this week, open tasks, whether they are on a shoot today, and shoots they are booked on in the next 30 days. `free` means no open edit. Use it for "who is free", "which editor has no project", "who is overloaded" and to get a person\'s id before giving them work.',
+      'Everyone in the team: open and late deliverables on them, what is due this week, open tasks and whether they are on a shoot today. `free` means no open edit. Use it for "who is free", "which editor has no project", "who is overloaded" and to get a person\'s id before giving them work.',
     ...fields({}),
     async run(c) {
       const today = todayInIndia()
@@ -196,17 +196,18 @@ export const READ_TOOLS: readonly ReadTool[] = [
       const board = new Map(rows(b.ok ? row(b.data)['people'] : []).map((x) => [x['user_id'], x]))
       return good({
         today,
+        // Not read is not the same as nothing on them: everybody would look free.
+        ...(w.ok ? {} : { work_per_person: 'not available to you: do not say who is free or busy' }),
         people: rows(m.data).map((p) => {
           const x = work.get(p['user_id'])
           const y = board.get(p['user_id'])
           return {
             ...only(p, ['user_id', 'name', 'role', 'role_names', 'engagement_type']),
-            open_deliverables: x?.['open'] ?? 0,
-            late_deliverables: x?.['late'] ?? 0,
-            due_in_7_days: x?.['due_week'] ?? 0,
+            ...(w.ok
+              ? { open_deliverables: x?.['open'] ?? 0, late_deliverables: x?.['late'] ?? 0, due_in_7_days: x?.['due_week'] ?? 0, free: !x?.['open'] }
+              : {}),
             ...(x?.['next_due'] ? { next_due: x['next_due'] } : {}),
             ...(y ? { open_tasks: y['open_tasks'], on_shoot_today: y['on_shoot_today'] } : {}),
-            free: !x?.['open'],
           }
         }),
       })
@@ -291,7 +292,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
       const r = await c.get('/crm/leads/page', { q: a['search'] as string | undefined, view, outcome, limit: 60, order: 'newest' })
       if (!r.ok) return r
       const d = row(r.data)
-      const keys = ['id', 'name', 'stage_name', 'status', 'source', 'quality', 'score', 'deal_value', 'event_type', 'event_date', 'city', 'assignee_name', 'follow_up_at', 'last_contacted_at', 'created_at', 'lost_reason', 'stuck_days']
+      const keys = ['id', 'name', 'stage_name', 'status', 'source', 'quality', 'score', ...(c.seesMoney ? ['deal_value'] : []), 'event_type', 'event_date', 'city', 'assignee_name', 'follow_up_at', 'last_contacted_at', 'created_at', 'lost_reason', 'stuck_days']
       return good({ total: d['total'], leads: rows(d['items']).map((l) => only(l, keys)) })
     },
   },
@@ -301,6 +302,11 @@ export const READ_TOOLS: readonly ReadTool[] = [
     step: 'the reports',
     description: 'The studio\'s reports for a period: sales (enquiries, bookings, conversion, sources, reasons lost), delivery (on time or late) and team (shoots, deliveries, leave per person).',
     ...fields({ report: pick('Which report', ['sales', 'delivery', 'team']), ...PERIOD }),
-    run: (c, a) => c.get(`/reports/${String(a['report'])}`, period(a)),
+    async run(c, a) {
+      const r = await c.get(`/reports/${String(a['report'])}`, period(a))
+      if (!r.ok || c.seesMoney) return r
+      const { booking_value: _money, ...rest } = row(r.data)
+      return good(rest)
+    },
   },
 ]

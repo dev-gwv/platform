@@ -20,7 +20,8 @@ export interface Used {
   cacheRead: number
   cacheWrite: number
 }
-export type TurnResult = { ok: true; text: string; model: string; used: Used } | { ok: false; error: string; keyProblem: boolean; used: Used }
+/** `partial`: what the person had already read when it failed. */
+export type TurnResult = { ok: true; text: string; model: string; used: Used } | { ok: false; error: string; keyProblem: boolean; used: Used; partial?: string }
 
 export interface Engine {
   provider: AiProvider

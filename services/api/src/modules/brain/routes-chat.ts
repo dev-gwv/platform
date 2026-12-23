@@ -58,9 +58,10 @@ export const chatRoutes = new Hono<AppEnv>()
 
   .delete('/threads/:id', async (c) => {
     const id = uuidParam(c)
-    const ok = await attempt(c, 'brain.thread_delete', async () => ((await deleteThread(c.env, owner(c), id)) ? 'ok' : 'missing'))
+    const ok = await attempt(c, 'brain.thread_delete', () => deleteThread(c.env, owner(c), id))
     if (!ok) fail(400, 'We could not delete this chat.')
     if (ok === 'missing') fail(404, 'That chat was not found.')
+    if (ok === 'busy') fail(409, 'This chat is still being answered. Delete it in a moment.')
     return c.body(null, 204)
   })
 

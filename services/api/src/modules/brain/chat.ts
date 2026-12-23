@@ -92,7 +92,7 @@ export async function writeAnswer(j: AnswerJob): Promise<void> {
     }
   }
   const message = await finish(j.env, j.answerId, {
-    text: result.ok ? result.text : '',
+    text: result.ok ? result.text : (('partial' in result ? result.partial : '') ?? ''),
     steps,
     error: result.ok ? null : j.own && result.keyProblem ? `${result.error} Check it in Settings → AI.` : j.own ? result.error : result.keyProblem ? 'The brain is not working right now. We have been told.' : result.error,
     provider: j.engine.provider,

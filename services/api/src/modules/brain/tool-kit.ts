@@ -79,13 +79,17 @@ export const good = (data: unknown): Answer => ({ ok: true, data })
 export function forModel(data: unknown, max = 24_000): string {
   const s = JSON.stringify(data)
   if (s.length <= max) return s
-  const o = row(data)
-  const key = Object.keys(o).find((k) => Array.isArray(o[k]))
-  if (key) {
-    const list = rows(o[key])
-    let n = list.length
-    while (n > 1 && JSON.stringify({ ...o, [key]: list.slice(0, n) }).length > max) n = Math.floor(n * 0.8)
-    return JSON.stringify({ ...o, [key]: list.slice(0, n), cut_short: `Only the first ${n} of ${list.length} are here. Ask for a narrower list.` })
+  const o: Row = { ...row(data) }
+  const whole: Record<string, number> = {}
+  // The longest list gives way first, and every list that did is named.
+  for (;;) {
+    const cut_short = Object.entries(whole).map(([k, n]) => `${k}: only the first ${rows(o[k]).length} of ${n} are here`)
+    const out = JSON.stringify({ ...o, ...(cut_short.length ? { cut_short: `${cut_short.join('; ')}. Ask for a narrower list.` } : {}) })
+    if (out.length <= max) return out
+    const key = Object.keys(o).filter((k) => rows(o[k]).length > 1).sort((a, b) => JSON.stringify(o[b]).length - JSON.stringify(o[a]).length)[0]
+    if (!key) break
+    whole[key] ??= rows(o[key]).length
+    o[key] = rows(o[key]).slice(0, Math.max(1, Math.floor(rows(o[key]).length * 0.8)))
   }
   return `${s.slice(0, max)} ... (cut short)`
 }

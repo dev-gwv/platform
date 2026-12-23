@@ -49,7 +49,7 @@ export function Answer({
   return (
     <div className="flex max-w-full flex-col gap-3 rounded-2xl rounded-bl-md border border-border bg-card p-4 text-sm leading-relaxed shadow-sm">
       {working && !m.text && <Steps steps={m.steps} working />}
-      {m.text && <RichText text={mask(m.text)} />}
+      {m.text && <RichText text={mask(m.text)} outside={false} />}
       {m.actions.map((a) => (
         <ActionCard key={a.id} action={a} busy={busy === a.id} onDecide={(yes) => onDecide(a.id, yes)} mask={mask} />
       ))}

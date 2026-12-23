@@ -14,12 +14,12 @@ async function answer(c: Context<AppEnv>) {
     withService(c.env, async (sql) => {
       const [r] = await sql`
         with d as (select date_trunc('day', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata' as today),
-             m as (select * from brain_messages where created_at >= now() - interval '30 days')
+             u as (select * from brain_usage where started_at >= now() - interval '30 days')
         select s.brain_enabled, s.brain_model, s.brain_daily_questions, s.brain_daily_usd::float8 as brain_daily_usd,
-               (select coalesce(sum(cost_micros), 0)::float8 / 1000000 from m, d where m.created_at >= d.today) as spent_today_usd,
-               (select coalesce(sum(cost_micros), 0)::float8 / 1000000 from m) as spent_30_days_usd,
-               (select count(*)::int from m where role = 'user') as questions_30_days,
-               (select count(distinct company_id)::int from m) as studios_30_days,
+               (select coalesce(sum(cost_micros), 0)::float8 / 1000000 from u, d where u.started_at >= d.today) as spent_today_usd,
+               (select coalesce(sum(cost_micros), 0)::float8 / 1000000 from u) as spent_30_days_usd,
+               (select count(*)::int from u) as questions_30_days,
+               (select count(distinct company_id)::int from u) as studios_30_days,
                (select count(*)::int from studio_ai where is_on) as own_key_studios
           from platform_settings s limit 1`
       return r ?? null

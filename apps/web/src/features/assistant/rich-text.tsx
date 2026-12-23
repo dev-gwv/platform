@@ -9,7 +9,8 @@ import { Link } from '@tanstack/react-router'
  *
  * Built from React elements, never HTML, so nothing a model writes can run.
  */
-export function RichText({ text }: { text: string }) {
+export function RichText({ text, outside = true }: { text: string; /** False: a link to another site is shown as words. The brain's answers hold text strangers typed. */ outside?: boolean }) {
+  const inline = (t: string) => inlineOf(t, outside)
   const blocks = toBlocks(tidy(text))
   return (
     // break-words so a long disk name or URL wraps instead of scrolling the
@@ -128,7 +129,7 @@ export function toBlocks(text: string): Block[] {
 const TOKEN = /(\*\*[^*]+\*\*|__[^_]+__|`[^`]+`|\[[^\]]+\]\([^)\s]+\)|\*[^*\s][^*]*\*|_[^_\s][^_]*_)/g
 
 /** **bold**, *italic*, `code` and [links](...) inside one line or paragraph. */
-function inline(text: string): ReactNode {
+function inlineOf(text: string, outside: boolean): ReactNode {
   const parts = text.split(TOKEN)
   return parts.map((part, i) => {
     if (!part) return null
@@ -156,6 +157,7 @@ function inline(text: string): ReactNode {
           </Link>
         )
       }
+      if (!outside && !href!.startsWith('/')) return <Fragment key={i}>{`${label} (${href})`}</Fragment>
       if (/^https?:\/\//.test(href!)) {
         return (
           <a key={i} href={href} target="_blank" rel="noopener noreferrer" className="font-medium text-primary underline-offset-4 hover:underline">

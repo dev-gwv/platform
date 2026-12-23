@@ -35,7 +35,7 @@ async function leadOf(c: Caller, lid: unknown): Promise<Row | null> {
   const r = await c.get(`/crm/leads/${String(lid)}`)
   if (!r.ok) return null
   const o = row(r.data)
-  return only(row(o['lead'] ?? o), ['id', 'name'])
+  return only(row(o['lead'] ?? o), ['id', 'name', 'assignee_name'])
 }
 async function projectName(c: Caller, pid: unknown): Promise<string | null> {
   const r = await c.get(`/projects/${String(pid)}`)
@@ -59,6 +59,8 @@ export const ACT_TOOLS: readonly ActTool[] = [
       return yes(`Give work to ${who}`, [
         where(found.d),
         now ? `Now with ${String(now)} → ${who}` : `Nobody on it → ${who}`,
+        // The database starts work the moment somebody is put on it.
+        found.d['status'] === 'pending' && 'Not started → In progress',
         a['due_date'] ? `Due ${dmy(a['due_date'])}` : found.d['estimated_date'] ? `Due stays ${dmy(found.d['estimated_date'])}` : 'No due date',
       ])
     },
@@ -144,7 +146,7 @@ export const ACT_TOOLS: readonly ActTool[] = [
       if (a['person_id'] && !who) return no('That person is not in the team.')
       if (a['project_id'] && !p) return no('That project was not found.')
       return yes('Add a task', [
-        String(a['title']), a['details'] ? String(a['details']) : null, who ? `For ${who}` : 'For nobody yet', p ? `Project: ${p}` : null,
+        `“${String(a['title'])}”`, a['details'] ? `Details: “${String(a['details'])}”` : null, who ? `For ${who}` : 'For nobody yet', p ? `Project: ${p}` : null,
         a['due_date'] ? `Due ${dmy(a['due_date'])}` : null, a['priority'] ? `Priority: ${String(a['priority'])}` : null,
       ])
     },
@@ -171,7 +173,7 @@ export const ACT_TOOLS: readonly ActTool[] = [
       const [lead, who] = await Promise.all([leadOf(c, a['lead_id']), a['person_id'] ? person(c, a['person_id']) : null])
       if (!lead) return no('That lead was not found.')
       if (a['person_id'] && !who) return no('That person is not in the team.')
-      return yes('Add a follow-up', [`${String(lead['name'])}: ${String(a['what'])}`, `${dmy(a['date'])}, ${String(a['time'] ?? '11:00')}`, who ? `For ${who}` : null])
+      return yes('Add a follow-up', [String(lead['name']), `“${String(a['what'])}”`, `${dmy(a['date'])}, ${String(a['time'] ?? '11:00')}`, who ? `For ${who}` : `For ${lead['assignee_name'] ? String(lead['assignee_name']) : 'you'}`])
     },
     run: (c, a) =>
       c.send('POST', '/crm/activities', {

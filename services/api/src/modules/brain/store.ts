@@ -29,7 +29,8 @@ export async function readThread(env: Env, o: Owner, id: string): Promise<(Brain
     const rows = await sql<(Omit<BrainMessage, 'actions'> & { stale: boolean })[]>`
       select id, role, text, steps, status, error, created_at,
              (status = 'working' and created_at < now() - make_interval(mins => ${STALE_MINUTES})) as stale
-        from brain_messages where thread_id = ${id} order by created_at, role desc limit 400`
+        from (select * from brain_messages where thread_id = ${id} order by created_at desc, role limit 400) latest
+       order by created_at, role desc`
     const acts = await sql<(BrainAction & { message_id: string })[]>`
       select a.id, a.message_id, a.title, a.lines, a.status, a.result from brain_actions a join brain_messages m on m.id = a.message_id
        where m.thread_id = ${id} order by a.created_at`
@@ -44,8 +45,17 @@ export async function readThread(env: Env, o: Owner, id: string): Promise<(Brain
   })
 }
 
-export const deleteThread = (env: Env, o: Owner, id: string) =>
-  withService(env, async (sql) => (await sql`delete from brain_threads where id = ${id} and user_id = ${o.userId} and company_id = ${o.companyId}`).count > 0)
+/** Not while it is being answered: the answer would have nowhere to go. What it used stays counted (brain_usage). */
+export const deleteThread = (env: Env, o: Owner, id: string): Promise<'ok' | 'missing' | 'busy'> =>
+  withService(env, async (sql) => {
+    const [t] = await sql`select 1 from brain_threads where id = ${id} and user_id = ${o.userId} and company_id = ${o.companyId} for update`
+    if (!t) return 'missing' as const
+    const [busy] = await sql`
+      select 1 from brain_messages where thread_id = ${id} and status = 'working' and created_at > now() - make_interval(mins => ${STALE_MINUTES}) limit 1`
+    if (busy) return 'busy' as const
+    await sql`delete from brain_threads where id = ${id}`
+    return 'ok' as const
+  })
 
 export const titleFrom = (q: string): string => {
   const one = q.replace(/\s+/g, ' ').trim()
@@ -66,8 +76,7 @@ export const begin = (env: Env, o: Owner, q: { threadId: string | null; text: st
     const [u] = await sql<{ platform_questions: number; own_questions: number }[]>`select platform_questions, own_questions from brain_used_today(${o.companyId})`
     if ((q.own ? u!.own_questions : u!.platform_questions) >= q.limit) return { ok: false, why: 'limit' }
     const [busy] = await sql`
-      select 1 from brain_messages m join brain_threads t on t.id = m.thread_id
-       where t.user_id = ${o.userId} and m.status = 'working' and m.created_at > now() - make_interval(mins => ${STALE_MINUTES}) limit 1`
+      select 1 from brain_usage where user_id = ${o.userId} and ended_at is null and started_at > now() - make_interval(mins => ${STALE_MINUTES}) limit 1`
     if (busy) return { ok: false, why: 'busy' }
 
     const [t] = q.threadId
@@ -89,6 +98,7 @@ export const begin = (env: Env, o: Owner, q: { threadId: string | null; text: st
     const [a] = await sql<{ id: string }[]>`
       insert into brain_messages (thread_id, company_id, role, status, own_key, created_at)
       values (${t.id}, ${o.companyId}, 'assistant', 'working', ${q.own}, now() + interval '1 millisecond') returning id`
+    await sql`insert into brain_usage (answer_id, company_id, user_id, own_key) values (${a!.id}, ${o.companyId}, ${o.userId}, ${q.own})`
     return { ok: true, thread: t, answerId: a!.id, history: remembered(before.reverse(), q.text) }
   })
 
@@ -125,10 +135,13 @@ export interface Finished {
 }
 export const finish = (env: Env, answerId: string, f: Finished): Promise<BrainMessage> =>
   withService(env, async (sql) => {
+    // First, and whatever became of the chat: this is what the limits count.
+    await sql`update brain_usage set ended_at = now(), cost_micros = ${f.costMicros} where answer_id = ${answerId}`
     const [m] = await sql<Omit<BrainMessage, 'actions'>[]>`
       update brain_messages set text = ${f.text}, steps = ${sql.json(f.steps)}, status = ${f.error ? 'failed' : 'done'}, error = ${f.error},
-             provider = ${f.provider}, model = ${f.model}, input_tokens = ${f.input}, output_tokens = ${f.output}, cost_micros = ${f.costMicros}
+             provider = ${f.provider}, model = ${f.model}, input_tokens = ${f.input}, output_tokens = ${f.output}
        where id = ${answerId} returning id, role, text, steps, status, error, created_at`
     const actions = await sql<BrainAction[]>`select id, title, lines, status, result from brain_actions where message_id = ${answerId} order by created_at`
-    return { ...m!, actions: [...actions] }
+    const gone = { id: answerId, role: 'assistant' as const, text: f.text, steps: f.steps, status: f.error ? ('failed' as const) : ('done' as const), error: f.error, created_at: new Date().toISOString() }
+    return { ...(m ?? gone), actions: [...actions] }
   })

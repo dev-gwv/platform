@@ -44,18 +44,19 @@ export function useDeleteThread() {
 }
 
 /** Confirm or cancel what the brain prepared. A confirmed one changed real work, so everything on screen elsewhere is asked again. */
-export function useDecide(threadId: string) {
+export function useDecide() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (v: { id: string; yes: boolean }) =>
+    // The chat rides along: the person may have opened another one by the time the answer is back.
+    mutationFn: (v: { id: string; yes: boolean; threadId: string }) =>
       callApi(`/brain/actions/${v.id}/${v.yes ? 'confirm' : 'cancel'}`, { method: 'POST', body: {}, responseSchema: brainAction, timeoutMs: SLOW_TIMEOUT_MS }),
-    onSuccess: (a) => {
-      qc.setQueryData<ThreadDetail>(brainKeys.thread(threadId), (t) =>
+    onSuccess: (a, v) => {
+      qc.setQueryData<ThreadDetail>(brainKeys.thread(v.threadId), (t) =>
         t ? { ...t, messages: t.messages.map((m) => ({ ...m, actions: m.actions.map((x) => (x.id === a.id ? a : x)) })) } : t,
       )
       if (a.status === 'done') void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== 'brain' || q.queryKey[1] === 'gaps' })
     },
-    onError: () => void qc.invalidateQueries({ queryKey: brainKeys.thread(threadId) }),
+    onError: (_e, v) => void qc.invalidateQueries({ queryKey: brainKeys.thread(v.threadId) }),
   })
 }
 

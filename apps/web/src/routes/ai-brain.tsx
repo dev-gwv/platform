@@ -47,14 +47,21 @@ function Brain() {
   const [draft, setDraft] = useState('')
   const [chatsOpen, setChatsOpen] = useState(false)
   const end = useRef<HTMLDivElement>(null)
-  const box = useRef<HTMLTextAreaElement>(null)
+  // Where the person is now, for an answer that starts after they have moved on.
+  const at = useRef<string | null>(chat)
+  useEffect(() => {
+    at.current = chat
+    return () => {
+      at.current = null
+    }
+  }, [chat])
 
   const state = useBrainState()
   const threads = useThreads()
   // This chat is being answered here, now: the server's copy would only show half of it.
   const here = !!live && (live.threadId ?? '') === chat
   const thread = useThread(chat, here)
-  const decide = useDecide(chat)
+  const decide = useDecide()
   const remove = useDeleteThread()
   const blocked = state.data?.blocked ?? null
   const messages = thread.data?.messages ?? []
@@ -75,13 +82,14 @@ function Brain() {
     if (!question || waiting || blocked) return
     setDraft('')
     let id = chat || null
+    const from = chat
     setLive({ threadId: id, question, steps: [], text: '', actions: [] })
     try {
       await askBrain({ text: question, thread_id: id }, (e) => {
         if (e.type === 'start') {
           id = e.thread.id
           setLive((l) => l && { ...l, threadId: e.thread.id })
-          setChat(e.thread.id)
+          if (at.current === from) setChat(e.thread.id)
           qc.setQueryData<BrainThread[]>(brainKeys.threads, (t) => [e.thread, ...(t ?? []).filter((x) => x.id !== e.thread.id)])
         } else if (e.type === 'step') setLive((l) => l && { ...l, steps: [...l.steps, e.text] })
         else if (e.type === 'text') setLive((l) => l && { ...l, text: l.text + e.text })
@@ -98,7 +106,7 @@ function Brain() {
       const said = e instanceof ApiError ? e.message : 'Something went wrong. Please ask again.'
       toast.error(said)
       // Never lost: what they typed goes back in the box, unless it did arrive.
-      if (said !== LINE_LOST) setDraft((d) => d || question)
+      if (said !== LINE_LOST) setDraft((d) => (d.trim() ? `${question}\n\n${d}` : question))
     }
     setLive(null)
     if (id) void qc.invalidateQueries({ queryKey: brainKeys.thread(id) })
@@ -107,7 +115,7 @@ function Brain() {
 
   function onDecide(id: string, yes: boolean) {
     decide.mutate(
-      { id, yes },
+      { id, yes, threadId: chat },
       {
         onSuccess: (a) => (a.status === 'done' ? toast.success('Done') : a.status === 'failed' ? toast.error(a.result ?? 'That did not work.') : undefined),
         onError: (e) => toast.error(e instanceof ApiError ? e.message : 'That did not work. Please try again.'),
@@ -239,7 +247,6 @@ function Brain() {
               className="flex items-end gap-2 rounded-2xl border-2 border-violet-300 bg-card p-2 shadow-sm focus-within:border-violet-600 dark:border-violet-800"
             >
               <textarea
-                ref={box}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {
