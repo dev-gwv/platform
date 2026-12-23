@@ -4816,6 +4816,7 @@ if (listed) {
 
 // ── The AI brain (0345): a Studio AutoPilot key is the person who made it, in their studio, and nothing more ──
 {
+  const bToken = reset.json.access_token
   const made = async (token, can_act) => (await api('/brain/setup/api-keys', { token, method: 'POST', body: { name: 'CI', can_act } })).json
   const look = await made(aToken, false)
   const act = await made(aToken, true)
