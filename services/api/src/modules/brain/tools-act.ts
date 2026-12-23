@@ -48,7 +48,7 @@ export const ACT_TOOLS: readonly ActTool[] = [
   {
     kind: 'act',
     name: 'give_work',
-    step: 'Preparing to give the work',
+    step: 'giving work',
     description: 'Put a person on a deliverable (edit, album, reel ...), with a due date if one is given. Replaces whoever is on it.',
     ...fields({ deliverable_id: id('The deliverable'), person_id: id('Who gets it'), due_date: opt(day('When it is due')) }),
     async plan(c, a) {
@@ -74,7 +74,7 @@ export const ACT_TOOLS: readonly ActTool[] = [
   {
     kind: 'act',
     name: 'set_due_date',
-    step: 'Preparing the new due date',
+    step: 'changing a due date',
     description: 'Change when a deliverable is due.',
     ...fields({ deliverable_id: id('The deliverable'), due_date: day('The new due date') }),
     async plan(c, a) {
@@ -91,7 +91,7 @@ export const ACT_TOOLS: readonly ActTool[] = [
   {
     kind: 'act',
     name: 'move_stage',
-    step: 'Preparing to move the stage',
+    step: 'moving a stage',
     description:
       "Move a deliverable to another step: pending (not started), in_progress, review (waiting for a check). `stage_code` is one of the studio's own stage codes from production_board, when one fits. It cannot mark work delivered: that is what the client sees, so a person does it in the app.",
     ...fields({
@@ -117,7 +117,7 @@ export const ACT_TOOLS: readonly ActTool[] = [
   {
     kind: 'act',
     name: 'note_on_work',
-    step: 'Writing a note',
+    step: 'a note on work',
     description: 'Leave a note for the team on a deliverable. The editor on it is told. Clients never see it.',
     ...fields({ deliverable_id: id('The deliverable'), note: text('The note, as the team should read it', 1000) }),
     async plan(c, a) {
@@ -129,7 +129,7 @@ export const ACT_TOOLS: readonly ActTool[] = [
   {
     kind: 'act',
     name: 'add_task',
-    step: 'Preparing a task',
+    step: 'adding a task',
     description: 'Add a task, for one person or for whoever is asking, with a due date and a project if they fit.',
     ...fields({
       title: text('What is to be done', 200),
@@ -157,7 +157,7 @@ export const ACT_TOOLS: readonly ActTool[] = [
   {
     kind: 'act',
     name: 'add_follow_up',
-    step: 'Preparing a follow-up',
+    step: 'adding a follow-up',
     description: 'Add a follow-up on a lead: what to do and when (India time). It rings the person it is for. It does not message the lead.',
     ...fields({
       lead_id: id('The lead'),
@@ -182,7 +182,7 @@ export const ACT_TOOLS: readonly ActTool[] = [
   {
     kind: 'act',
     name: 'note_on_lead',
-    step: 'Writing a note on the lead',
+    step: 'a note on a lead',
     description: 'Write a note on a lead for the team. The lead never sees it.',
     ...fields({ lead_id: id('The lead'), note: text('The note', 2000) }),
     async plan(c, a) {

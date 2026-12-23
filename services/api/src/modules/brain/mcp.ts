@@ -117,7 +117,7 @@ export function openApi(origin: string): object {
         {
           post: {
             operationId: t.name,
-            summary: t.step,
+            summary: t.step.charAt(0).toUpperCase() + t.step.slice(1),
             // ChatGPT refuses a description over 300 characters.
             description: t.description.length <= 300 ? t.description : `${t.description.slice(0, 296).replace(/\s\S*$/, '')} ...`,
             'x-openai-isConsequential': t.kind === 'act',

@@ -4814,5 +4814,44 @@ if (listed) {
   await api(`/success/batches/${bid}`, { token: aToken, method: 'PATCH', body: { open_signin: false } })
 }
 
+// ── The AI brain (0345): a Studio AutoPilot key is the person who made it, in their studio, and nothing more ──
+{
+  const made = async (token, can_act) => (await api('/brain/setup/api-keys', { token, method: 'POST', body: { name: 'CI', can_act } })).json
+  const look = await made(aToken, false)
+  const act = await made(aToken, true)
+  const other = await made(bToken, true)
+  const tool = (key, name, body = {}) => api(`/v1/tools/${name}`, { token: key, method: 'POST', body })
+  const rpc = (key, method, params) => api('/mcp', { token: key, method: 'POST', body: { jsonrpc: '2.0', id: 1, method, params } })
+  const mine = await tool(look.key, 'list_projects', { show: 'all' })
+  const theirs = await tool(other.key, 'list_projects', { show: 'all' })
+  const aIds = new Set((mine.json.projects ?? []).map((p) => p.id))
+  check('brain 0345: a key reads its own studio and none of another’s', mine.status === 200 && theirs.status === 200 && aIds.size > 0 && !(theirs.json.projects ?? []).some((p) => aIds.has(p.id)), {
+    mine: mine.json.total, theirs: theirs.json.total,
+  })
+  const someone = [...aIds][0]
+  const peek = await tool(other.key, 'project_details', { project_id: someone })
+  const write = await tool(other.key, 'add_task', { title: 'Not yours', project_id: someone })
+  check('brain 0345: another studio’s key cannot open or write to a project by its id', peek.status === 422 && write.status === 422, { peek: peek.json, write: write.json })
+  const no = await tool(look.key, 'add_task', { title: 'x' })
+  const yes = await tool(act.key, 'add_task', { title: 'From a key' })
+  const listed = await rpc(look.key, 'tools/list')
+  check('brain 0345: a key that may only look cannot change anything', no.status === 403 && yes.status === 200 && listed.json.result?.tools.every((t) => t.annotations.readOnlyHint), { no: no.status, yes: yes.json })
+  const asSession = await api('/projects', { token: act.key })
+  const asKey = await rpc(aToken, 'ping')
+  const bRevoke = await api(`/brain/setup/api-keys/${look.row.id}`, { token: bToken, method: 'DELETE' })
+  await api(`/brain/setup/api-keys/${look.row.id}`, { token: aToken, method: 'DELETE' })
+  const gone = await rpc(look.key, 'ping')
+  check('brain 0345: a key is not a sign-in, another studio cannot remove it, and a removed one stops', asSession.status === 401 && asKey.status === 401 && bRevoke.status === 404 && gone.status === 401, {
+    asSession: asSession.status, asKey: asKey.status, bRevoke: bRevoke.status, gone: gone.status,
+  })
+  // CI holds no Claude key: the brain says so instead of failing, and what needs attention still works.
+  const state = await api('/brain/state', { token: aToken })
+  const gaps = await api('/brain/gaps', { token: aToken })
+  const bad = await api('/brain/setup/ai', { token: aToken, method: 'PUT', body: { provider: 'https://evil.example', model: 'm', key: 'sk-1234567890' } })
+  check('brain 0345: the page opens without a key, and an AI is picked from the list, never an address', state.status === 200 && gaps.status === 200 && Array.isArray(gaps.json.gaps) && bad.status === 422, {
+    state: state.json, gaps: gaps.status, bad: bad.status,
+  })
+}
+
 console.log(`\n${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

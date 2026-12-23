@@ -46,7 +46,7 @@ const WRITE_EVERY = 2000
 /** Query keys never kept: sessions, tokens, links that carry secrets, the assistant. */
 // 'client-portal' and 'enquiry-partners' carry live links (a client's /p/<token>,
 // a partner's /enquiry-view/<token>): never left on a shared studio computer (audit, 22 Dec).
-const NEVER = new Set(['auth', 'session', 'assistant', 'calendar', 'token', 'tokens', 'refresh', 'client-portal', 'enquiry-partners'])
+const NEVER = new Set(['auth', 'session', 'assistant', 'brain', 'calendar', 'token', 'tokens', 'refresh', 'client-portal', 'enquiry-partners'])
 
 type Stored = { buster: string; savedAt: number; state: DehydratedState }
 

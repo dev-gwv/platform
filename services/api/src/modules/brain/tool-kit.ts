@@ -6,7 +6,7 @@ export interface BrainTool {
   name: string
   /** For the model. */
   description: string
-  /** For the person watching: "Looking at project profit". */
+  /** For the person watching, after "Looking at" and "Looked at": "profit by project". */
   step: string
   /** JSON Schema of the input, for the model. */
   schema: JsonSchema

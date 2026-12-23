@@ -62,7 +62,8 @@ export async function writeAnswer(j: AnswerJob): Promise<void> {
         if (!tool) return { text: 'There is no such tool.', failed: true }
         const checked = checkArgs(tool, input)
         if (!checked.ok) return { text: checked.error, failed: true }
-        step(tool.step)
+        // A change shows as its own card; only what was looked at is listed.
+        if (tool.kind === 'read') step(tool.step)
         try {
           if (tool.kind === 'read') return await runRead(tool, j.caller, checked.args)
           const p = await tool.plan(j.caller, checked.args)

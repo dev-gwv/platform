@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, Clapperboard, FileImage, Gift, Instagram, ListChecks, MessageSquareText, Sparkles, Trophy, type LucideIcon } from 'lucide-react'
+import { ArrowRight, Brain, Clapperboard, FileImage, Gift, Instagram, ListChecks, MessageSquareText, Sparkles, Trophy, type LucideIcon } from 'lucide-react'
 import type { ModuleKey } from '@ipc/permissions'
 import { useAccess } from '@/shared/auth/useAccess'
 import { AuthedPage } from '@/shared/layout/AuthedPage'
@@ -18,7 +18,7 @@ interface Tool {
   title: string
   line: string
   icon: LucideIcon
-  to: '/ai/designer' | '/ai/sequences' | '/ai/captions' | '/ai/ad-scripts' | '/ai/referrals' | '/ai/success' | '/leads'
+  to: '/ai/brain' | '/ai/designer' | '/ai/sequences' | '/ai/captions' | '/ai/ad-scripts' | '/ai/referrals' | '/ai/success' | '/leads'
   /** Where it is used, when the tool lives on another page. */
   how?: string
   /** The icon tile's colours. */
@@ -34,6 +34,14 @@ interface Tool {
  * that already works inside another one). Every card opens something.
  */
 const TOOLS: Tool[] = [
+  {
+    title: 'Studio brain',
+    line: 'Ask anything about your studio: which project loses money, who is free, what is late. It can give work and add tasks too.',
+    icon: Brain,
+    to: '/ai/brain',
+    tint: 'from-violet-600 to-fuchsia-600',
+    fresh: 'studioBrain',
+  },
   {
     title: 'Quotation Designer',
     line: 'A premium quotation in your own photos, filled from the project. Write it for me writes the words.',
@@ -105,9 +113,9 @@ function AiHub() {
         <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-widest text-white/70">
           <Sparkles className="size-3.5" aria-hidden /> AI
         </p>
-        <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">Your studio's writing team</h1>
+        <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">Your studio's AI team</h1>
         <p className="mt-1 max-w-xl text-sm text-white/80">
-          Quotations, ad scripts, captions, replies and follow-ups in your words. You read every one before it goes out.
+          A brain that knows your projects, and writers for quotations, ads, captions and replies. Nothing happens until you say so.
         </p>
       </header>
 

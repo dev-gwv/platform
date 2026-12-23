@@ -7,6 +7,7 @@ import { SHIPPED, TUTORIALS } from '@/features/help/tutorials'
 import { callApi } from '@/shared/api/client'
 import { useAuth } from '@/shared/auth/AuthProvider'
 import { AssistantHealthCard } from '@/features/assistant/AssistantHealthCard'
+import { BrainPlatformCard } from '@/features/brain/BrainPlatformCard'
 import { AssistantSettingsCard } from '@/features/assistant/AssistantSettingsCard'
 import { MobileAppsCard } from '@/features/platform/MobileAppsCard'
 import { PlatformPage } from '@/shared/layout/PlatformPage'
@@ -45,6 +46,7 @@ function HelpConsole() {
       ) : (
         <div className="flex max-w-3xl flex-col gap-6">
           <Contacts whatsapp={help.data.support_whatsapp} email={help.data.support_email} />
+          <BrainPlatformCard />
           <AssistantSettingsCard />
           <AssistantHealthCard />
           <MobileAppsCard />

@@ -25,7 +25,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
   {
     kind: 'read',
     name: 'find_gaps',
-    step: 'Checking for gaps across the studio',
+    step: 'gaps across the studio',
     description:
       "Everything in the studio that needs attention right now, already worked out: projects making a loss or a thin profit, projects eating a lot of cost, money not collected or not invoiced, late and unassigned work, overloaded and free editors, shoots short of crew, late lead follow-ups. Call this first for 'what is wrong', 'where are the gaps', 'what should I do today' or a general health check.",
     ...fields({}),
@@ -34,7 +34,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
   {
     kind: 'read',
     name: 'list_projects',
-    step: 'Looking through the projects',
+    step: 'the projects',
     description:
       'Projects with their client, status, next shoot and due date, how many deliverables are done, late or with nobody on them, tasks, shoots short of crew and (for people who see money) value, received and outstanding. Use it to find a project by name before asking for its details.',
     ...fields({
@@ -57,7 +57,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
   {
     kind: 'read',
     name: 'project_details',
-    step: 'Opening the project',
+    step: 'one project in full',
     description: 'One project in full: every deliverable with its editor, stage and due date, its shoots, and (for people who see money) payments and what the crew and expenses cost.',
     ...fields({ project_id: id('The project') }),
     async run(c, a) {
@@ -92,7 +92,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
   {
     kind: 'read',
     name: 'project_profit',
-    step: 'Working out profit by project',
+    step: 'profit by project',
     description:
       'Profit of each project: value, what was received, what it cost (crew and expenses), expected profit in rupees and as a percent of the value, and whether it is a loss, low margin, healthy or strong. Use it for "which project makes or loses money" and "which project costs the most".',
     ...fields({
@@ -135,7 +135,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
   {
     kind: 'read',
     name: 'money_overview',
-    step: 'Reading the money overview',
+    step: 'the money overview',
     description:
       'The studio\'s money for a period: booked, invoiced, received, spent (crew, expenses, salaries, overheads), profit, month by month, compared with the period before, top clients, which kinds of event and which lead sources bring money, best and losing projects, and how old the unpaid money is.',
     ...fields(PERIOD),
@@ -149,7 +149,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
   {
     kind: 'read',
     name: 'who_owes_us',
-    step: 'Checking who still owes money',
+    step: 'who still owes money',
     description: 'Clients who still owe the studio: unpaid invoices by how late they are, and work that has not been invoiced yet.',
     ...fields({}),
     async run(c) {
@@ -171,7 +171,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
   {
     kind: 'read',
     name: 'crew_money',
-    step: 'Checking what the crew is owed',
+    step: 'what the crew is owed',
     description: 'What the studio owes its crew: each person, how much is owed now for shoots already done, and how much is coming.',
     ...fields({}),
     async run(c) {
@@ -184,7 +184,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
   {
     kind: 'read',
     name: 'team_workload',
-    step: 'Looking at who is busy and who is free',
+    step: 'who is busy and who is free',
     description:
       'Everyone in the team: open and late deliverables on them, what is due this week, open tasks, whether they are on a shoot today, and shoots they are booked on in the next 30 days. `free` means no open edit. Use it for "who is free", "which editor has no project", "who is overloaded" and to get a person\'s id before giving them work.',
     ...fields({}),
@@ -215,7 +215,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
   {
     kind: 'read',
     name: 'production_board',
-    step: 'Looking at the editing work',
+    step: 'the editing work',
     description: 'Every open deliverable in the studio with its project, editor, stage and due date. Use it for late work, work with nobody on it, and to get a deliverable\'s id.',
     ...fields({
       show: opt(pick('Which ones', ['all', 'late', 'nobody_on_it', 'in_review'])),
@@ -242,7 +242,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
   {
     kind: 'read',
     name: 'list_shoots',
-    step: 'Reading the shoot calendar',
+    step: 'the shoot calendar',
     description: 'Shoots between two days, with their project, place and the crew each was planned to need. For shoots still short of crew use find_gaps or list_projects.',
     ...fields({ from: opt(day('First day; leave out for today')), to: opt(day('Last day; leave out for 30 days ahead')) }),
     async run(c, a) {
@@ -257,7 +257,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
   {
     kind: 'read',
     name: 'list_tasks',
-    step: 'Reading the tasks',
+    step: 'the tasks',
     description: 'Open tasks: title, who is on it, project, due date and priority.',
     ...fields({
       due: opt(pick('Which ones', ['overdue', 'today', 'all'])),
@@ -278,7 +278,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
   {
     kind: 'read',
     name: 'list_leads',
-    step: 'Looking through the leads',
+    step: 'the leads',
     description: 'Enquiries: name, stage, source, event and date, deal value, who has them, next follow-up and last contact. Never carries a phone number.',
     ...fields({
       search: opt(text('Part of the name', 80)),
@@ -298,7 +298,7 @@ export const READ_TOOLS: readonly ReadTool[] = [
   {
     kind: 'read',
     name: 'studio_reports',
-    step: 'Reading the reports',
+    step: 'the reports',
     description: 'The studio\'s reports for a period: sales (enquiries, bookings, conversion, sources, reasons lost), delivery (on time or late) and team (shoots, deliveries, leave per person).',
     ...fields({ report: pick('Which report', ['sales', 'delivery', 'team']), ...PERIOD }),
     run: (c, a) => c.get(`/reports/${String(a['report'])}`, period(a)),
