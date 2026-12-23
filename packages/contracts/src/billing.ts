@@ -610,6 +610,25 @@ export const moneyOverview = z.object({
 })
 export type MoneyOverview = z.infer<typeof moneyOverview>
 
+/** The projects, invoices or payments behind Booked, Invoiced or Received. */
+export const moneyListKind = z.enum(['booked', 'invoiced', 'received'])
+export type MoneyListKind = z.infer<typeof moneyListKind>
+export const moneyListRow = z.object({
+  id: uuid,
+  /** The invoice's number, or the invoice a payment was for. */
+  invoice_number: z.string().nullable(),
+  project_id: uuid.nullable(),
+  project_name: z.string().nullable(),
+  client_name: z.string().nullable(),
+  /** The day that puts it in the period: booked, invoiced or paid. */
+  date: isoDate,
+  amount: money,
+})
+export type MoneyListRow = z.infer<typeof moneyListRow>
+/** `count` and `amount` are for everything in the period; `rows` are the newest few hundred. */
+export const moneyList = z.object({ count: z.number().int(), amount: money, rows: z.array(moneyListRow) })
+export type MoneyList = z.infer<typeof moneyList>
+
 /** One of the owed groups, or the projects with work no invoice covers yet. */
 export const moneyOwedGroup = z.union([moneyOverviewAge, z.literal('no_invoice')])
 export type MoneyOwedGroup = z.infer<typeof moneyOwedGroup>
