@@ -5,6 +5,7 @@ import { requireModule } from '../../middleware/permissions'
 import { invoiceRoutes } from './routes-invoices'
 import { billingDueRoutes } from './routes-due'
 import { billingOverviewRoutes } from './routes-overview'
+import { billingOverviewListRoutes } from './routes-overview-list'
 import { billingInsightRoutes } from './routes-insights'
 import { billingMoneyExportRoutes } from './routes-money-export'
 import { invoiceActionRoutes } from './routes-invoice-actions'
@@ -19,6 +20,7 @@ export const billingRouter = new Hono<AppEnv>()
 
   // Money → Overview: the whole picture for a period.
   .route('/', billingOverviewRoutes)
+  .route('/', billingOverviewListRoutes)
   .route('/', billingInsightRoutes)
   .route('/', billingMoneyExportRoutes)
 
