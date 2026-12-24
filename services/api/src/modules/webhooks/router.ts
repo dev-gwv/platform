@@ -32,7 +32,9 @@ import {
 import { razorpayEventId, verifyRazorpaySignature } from '../../lib/razorpay'
 import { pushCover } from '../../lib/gallery-cover'
 import { GRAPH_VERSION, whatsappInboundMessages, whatsappOptChanges, whatsappStatusUpdates } from '../../lib/whatsapp'
-import { routeStudioWhatsapp } from '../../lib/studio-whatsapp-inbound'
+import { routeStudioWhatsapp, routeWasenderMessages } from '../../lib/studio-whatsapp-inbound'
+import { markNumber } from '../../lib/studio-sender'
+import { wasenderSessionEvent, wasenderStatusWords } from '../../lib/wasender'
 import { receiveSupportChat } from '../../lib/support-chat-store'
 import { open, seal, secretBoxReady } from '../../lib/secret-box'
 import { apiOrigin } from '../../lib/request-origin'
@@ -382,7 +384,7 @@ export const webhooksRouter = new Hono<AppEnv>()
     if (mode !== 'subscribe' || !challenge) return c.json({ ok: true })
     const rows = await attempt(c, 'webhooks.whatsapp_studio_verify', () =>
       withService(c.env, (sql) => sql<{ verify_token: string }[]>`
-        select verify_token from company_whatsapp where webhook_key = ${c.req.param('key')}`),
+        select verify_token from company_whatsapp where webhook_key = ${c.req.param('key')} and provider = 'meta'`),
     )
     const expected = rows?.[0]?.verify_token ?? ''
     if (!expected || !timingSafeEqual(token, expected)) fail(403, 'Verification token mismatch.')
@@ -393,7 +395,7 @@ export const webhooksRouter = new Hono<AppEnv>()
     const raw = await c.req.text()
     const rows = await attempt(c, 'webhooks.whatsapp_studio_read', () =>
       withService(c.env, (sql) => sql<{ phone_number_id: string; app_secret_enc: string | null }[]>`
-        select phone_number_id, app_secret_enc from company_whatsapp where webhook_key = ${c.req.param('key')}`),
+        select phone_number_id, app_secret_enc from company_whatsapp where webhook_key = ${c.req.param('key')} and provider = 'meta'`),
     )
     if (rows === null) fail(503, 'The service is temporarily unavailable. Please try again in a moment.')
     const w = rows[0]
@@ -410,6 +412,37 @@ export const webhooksRouter = new Hono<AppEnv>()
       fail(422, 'Invalid payload.')
     }
     const r = await attempt(c, 'webhooks.whatsapp_studio', () => routeStudioWhatsapp(c.env, body, w.phone_number_id))
+    if (r === null) fail(503, 'The service is temporarily unavailable. Please try again in a moment.')
+    return c.json({ ok: true, ...r })
+  })
+
+  // A studio on WasenderAPI (0346) puts this address in its Wasender session.
+  // The address carries the studio's unguessable key, and once the studio has
+  // given us the session's webhook secret every post must carry it. The body
+  // holds the studio's API key ("sessionId"), so it is never logged.
+  .post('/wasender/:key', async (c) => {
+    const rows = await attempt(c, 'webhooks.wasender_read', () =>
+      withService(c.env, (sql) => sql<{ company_id: string; phone_number_id: string; app_secret_enc: string | null }[]>`
+        select company_id, phone_number_id, app_secret_enc from company_whatsapp
+         where webhook_key = ${c.req.param('key')} and provider = 'wasender'`),
+    )
+    if (rows === null) fail(503, 'The service is temporarily unavailable. Please try again in a moment.')
+    const w = rows[0]
+    if (!w) fail(404, 'Unknown address.')
+    if (w.app_secret_enc) {
+      const secret = await open(c.env, w.app_secret_enc).catch(() => '')
+      const signature = c.req.header('X-Webhook-Signature') ?? ''
+      if (!secret || !signature || !timingSafeEqual(signature, secret)) fail(401, 'Invalid signature.')
+    }
+    const body: unknown = await c.req.json().catch(() => null)
+    if (!body || typeof body !== 'object') fail(422, 'Invalid payload.')
+    const state = wasenderSessionEvent(body)
+    if (state) {
+      // "connecting" is a passing moment on every reconnect: nothing to say about it.
+      if (state !== 'connecting') await markNumber(c.env, w.company_id, state === 'connected' ? null : wasenderStatusWords(state))
+      return c.json({ ok: true })
+    }
+    const r = await attempt(c, 'webhooks.wasender', () => routeWasenderMessages(c.env, body, w.phone_number_id))
     if (r === null) fail(503, 'The service is temporarily unavailable. Please try again in a moment.')
     return c.json({ ok: true, ...r })
   })

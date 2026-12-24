@@ -14,6 +14,7 @@ import { SkeletonList } from '@/shared/ui/skeleton'
 import { useTermsDocuments, type TermsDocument } from '@/features/terms/api'
 import { useProjects } from '@/features/projects/api'
 import { TermsDocumentViewer } from '@/features/terms/TermsDocumentViewer'
+import { fromOwnNumber } from '@/features/studio-whatsapp/send-box'
 
 const when = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 
@@ -135,7 +136,17 @@ function ProjectDocuments() {
                     <div className="flex gap-1.5">
                       {r.state === 'waiting' && r.doc?.client_phone && (
                         <Button size="sm" variant="outline" asChild>
-                          <a href={remindHref(r)} target="_blank" rel="noreferrer" title="A gentle WhatsApp reminder to read and agree">
+                          <a
+                            href={waLinkOrShare(r.doc.client_phone, remindText(r))}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="A gentle WhatsApp reminder to read and agree"
+                            onClick={
+                              r.projectId
+                                ? fromOwnNumber({ kind: 'project', id: r.projectId, name: r.client, phone: r.doc.client_phone, text: remindText(r) })
+                                : undefined
+                            }
+                          >
                             <MessageCircle /> Remind
                           </a>
                         </Button>
@@ -180,7 +191,6 @@ function sub(r: Row): string | null {
 }
 
 /** A WhatsApp nudge in the studio's words; the link itself is in the message they already have. */
-function remindHref(r: Row): string {
-  const text = `Hello${r.client ? ` ${r.client}` : ''}, a gentle reminder to read and agree to the terms for ${r.project}. The link is in the message we sent you. Thank you!`
-  return waLinkOrShare(r.doc?.client_phone, text)
+function remindText(r: Row): string {
+  return `Hello${r.client ? ` ${r.client}` : ''}, a gentle reminder to read and agree to the terms for ${r.project}. The link is in the message we sent you. Thank you!`
 }

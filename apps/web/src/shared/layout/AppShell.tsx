@@ -1,6 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AutoAttendance } from '@/features/attendance/auto'
 import { FollowUpReminders } from '@/features/crm/FollowUpReminders'
+import { WhatsappSendHost } from '@/features/studio-whatsapp/WhatsappSendHost'
 import { Link, useLocation } from '@tanstack/react-router'
 import { BackButton } from './BackButton'
 import { RefreshButton } from './RefreshButton'
@@ -204,6 +205,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Marks attendance by itself on open, inside the person's radius (0206). */}
       <AutoAttendance />
       <FollowUpReminders />
+      <WhatsappSendHost />
       <Sidebar
         entries={entries}
         collapsed={railCollapsed}

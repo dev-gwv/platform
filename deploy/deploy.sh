@@ -208,6 +208,23 @@ roll_api() {
   echo "deploy.sh: zero-downtime: done; the new api is the only one serving."
 }
 
+# ── A key to seal what studios save (0203, 0345, 0346) ──────
+# A studio's WhatsApp and AI keys are sealed with WHATSAPP_TOKEN_KEY, and
+# without it nobody can connect. Made here once, on this server, when it is
+# missing or empty (so nothing can have been sealed with another one). Never
+# printed; never changed once it is there, or every studio would be cut off.
+if [ -z "$(setting WHATSAPP_TOKEN_KEY)" ]; then
+  NEW_KEY=$(od -An -tx1 -N32 /dev/urandom | tr -d ' \n')
+  if [ "${#NEW_KEY}" -eq 64 ]; then
+    cp -p .env .env.before-token-key
+    printf '\nWHATSAPP_TOKEN_KEY=%s\n' "$NEW_KEY" >> .env
+    echo "deploy.sh: WHATSAPP_TOKEN_KEY was missing: made one in .env (the file before it is .env.before-token-key)."
+  else
+    echo "deploy.sh: WARNING: WHATSAPP_TOKEN_KEY is missing and could not be made; studios cannot connect WhatsApp." >&2
+  fi
+  unset NEW_KEY
+fi
+
 # ── 1. Build ─────────────────────────────────────────────────
 # The images are built while the old containers keep serving.
 dc build api backup wa-bot

@@ -65,6 +65,8 @@ import { featuresRouter, platformFeaturesRouter } from './modules/features/route
 import { studioWhatsappRouter } from './modules/studio-whatsapp/router'
 import { instagramRouter } from './modules/instagram/router'
 import { crewWhatsappRoutes } from './modules/studio-whatsapp/routes-crew'
+import { wasenderRoutes } from './modules/studio-whatsapp/routes-wasender'
+import { whatsappSendRoutes } from './modules/studio-whatsapp/routes-send'
 import { assistantRouter, platformAssistantRouter } from './modules/assistant/router'
 import { platformHelpRouter, publicHelpRouter } from './modules/help/router'
 import { calendarRouter, publicCalendarRouter } from './modules/calendar/router'
@@ -291,6 +293,7 @@ app.use('/public/forms/:key', async (c, next) => (c.req.method === 'POST' ? form
 app.use('/webhooks/meta', rateLimit({ windowMs: 60_000, limit: 3000 }))
 app.use('/webhooks/whatsapp', rateLimit({ windowMs: 60_000, limit: 3000 }))
 app.use('/webhooks/whatsapp/*', rateLimit({ windowMs: 60_000, limit: 3000 }))
+app.use('/webhooks/wasender/*', rateLimit({ windowMs: 60_000, limit: 3000 }))
 app.use('/webhooks/razorpay', rateLimit({ windowMs: 60_000, limit: 600 }))
 // The Success Tracker's student list (0344): every studio's buyers arrive from
 // Pabbly's same few addresses, and each address's key (128 random bits) has
@@ -298,7 +301,7 @@ app.use('/webhooks/razorpay', rateLimit({ windowMs: 60_000, limit: 600 }))
 app.use('/webhooks/success/*', rateLimit({ windowMs: 60_000, limit: 600 }))
 app.use('/webhooks/*', async (c, next) => {
   const p = new URL(c.req.url).pathname
-  if (p === '/webhooks/meta' || p === '/webhooks/razorpay' || p === '/webhooks/whatsapp' || p.startsWith('/webhooks/whatsapp/') || p.startsWith('/webhooks/success/')) return next()
+  if (p === '/webhooks/meta' || p === '/webhooks/razorpay' || p === '/webhooks/whatsapp' || p.startsWith('/webhooks/whatsapp/') || p.startsWith('/webhooks/wasender/') || p.startsWith('/webhooks/success/')) return next()
   return generalWebhookLimit(c, next)
 })
 app.use('/health', rateLimit({ windowMs: 60_000, limit: 60 }))
@@ -374,6 +377,8 @@ app.route('/public', publicPlansRouter)
 app.route('/features', featuresRouter)
 app.route('/instagram', instagramRouter)
 app.route('/whatsapp/crew', crewWhatsappRoutes)
+app.route('/whatsapp/wasender', wasenderRoutes)
+app.route('/whatsapp/send', whatsappSendRoutes)
 app.route('/whatsapp', studioWhatsappRouter)
 app.route('/feedback', feedbackRouter)
 app.route('/referrals', referralsRouter)

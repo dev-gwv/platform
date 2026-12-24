@@ -8,6 +8,7 @@ import { TONE_CHIP } from '@/shared/ui/tones'
 import { FollowUpActions, FollowUpTag } from '@/features/crm/FollowUpOnRow'
 import { greeting } from '@/features/dashboard/greeting'
 import { callShare, headerLine, reasonChip } from './run'
+import { fromOwnNumber } from '@/features/studio-whatsapp/send-box'
 
 const fmtDate = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
 
@@ -123,7 +124,13 @@ export function QueueRow({
         {task && <FollowUpActions task={task} compact />}
         {lead.phone && (
           <Button variant="ghost" size="icon" asChild className="size-[40px] text-muted-foreground">
-            <a href={waLink(lead.phone) ?? undefined} target="_blank" rel="noreferrer" aria-label={`WhatsApp ${lead.name ?? ''}`.trim()}>
+            <a
+              href={waLink(lead.phone) ?? undefined}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={`WhatsApp ${lead.name ?? ''}`.trim()}
+              onClick={fromOwnNumber({ kind: 'lead', id: lead.id, name: lead.name, phone: lead.phone })}
+            >
               <MessageCircle />
             </a>
           </Button>

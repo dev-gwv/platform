@@ -72,7 +72,8 @@ export function SequenceEditor({
   // With the studio's own number connected, a WhatsApp step can name an
   // approved template and go out by itself (0203).
   const wa = useWhatsapp()
-  const connected = !!wa.data?.connection
+  // On WasenderAPI (0346) the step's own words go, so there is no template to pick.
+  const connected = wa.data?.connection?.provider === 'meta'
   const templates = (useWhatsappTemplates(connected).data?.items ?? []).filter((t) => t.status === 'APPROVED')
   const pipelines = usePipelines()
   const [name, setName] = useState(sequence?.name ?? draft?.name ?? '')

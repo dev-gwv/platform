@@ -31,6 +31,7 @@ import {
   type BoardColumnKey,
   type BoardFilters,
 } from '@/features/crm/follow-up-board'
+import { fromOwnNumber } from '@/features/studio-whatsapp/send-box'
 
 export function FollowUpBoardPage() {
   return (
@@ -196,7 +197,13 @@ function FollowUpCardOnBoard({ task: t, showWho }: { task: CrmActivity; showWho:
         {t.lead_id && t.lead_phone && <CallButton lead={{ id: t.lead_id, phone: t.lead_phone, name: t.lead_name }} />}
         {t.lead_phone && (
           <Button size="sm" variant="outline" asChild>
-            <a href={waLink(t.lead_phone) ?? undefined} target="_blank" rel="noreferrer" aria-label={`WhatsApp ${t.lead_name ?? 'them'}`}>
+            <a
+              href={waLink(t.lead_phone) ?? undefined}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={`WhatsApp ${t.lead_name ?? 'them'}`}
+              onClick={t.lead_id ? fromOwnNumber({ kind: 'lead', id: t.lead_id, name: t.lead_name, phone: t.lead_phone }) : undefined}
+            >
               <MessageCircle />
             </a>
           </Button>

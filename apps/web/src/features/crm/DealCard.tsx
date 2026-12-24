@@ -14,6 +14,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/shared/ui/popover'
 import { TONE_CHIP } from '@/shared/ui/tones'
 import { NoteComposer } from './drawer/NotesThread'
 import { prettyWord, useLookupColor } from './fields'
+import { fromOwnNumber } from '@/features/studio-whatsapp/send-box'
 
 /**
  * A deal on the stage board, as the owner approved it (12 Dec): a gold line
@@ -221,7 +222,10 @@ export const DealCard = memo(function DealCard({
             target="_blank"
             rel="noreferrer"
             onPointerDown={(e) => e.stopPropagation()}
-            onClick={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation()
+              fromOwnNumber({ kind: 'lead', id: lead.id, name: lead.name, phone: lead.phone })(e)
+            }}
             className="rounded-sm border border-border bg-card p-1 text-muted-foreground hover:text-success"
             title="WhatsApp"
           >

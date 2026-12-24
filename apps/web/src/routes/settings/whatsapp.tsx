@@ -22,6 +22,8 @@ import {
   useWhatsappTemplates,
 } from '@/features/studio-whatsapp/api'
 import { facebookSignup } from '@/features/studio-whatsapp/facebook-signup'
+import { WasenderConnected, WasenderKeyForm } from '@/features/studio-whatsapp/WasenderCards'
+import { Segmented } from '@/shared/ui/segmented'
 
 export function WhatsappSettingsPage() {
   return (
@@ -54,8 +56,7 @@ function Whatsapp() {
           <MessageCircle className="size-5 text-emerald-600" /> Your WhatsApp number
         </h2>
         <p className="mt-0.5 text-sm text-muted-foreground">
-          Follow-ups go out from your studio's own number and name, by themselves. Clients' replies land on the lead, and a new number becomes a new
-          enquiry.{' '}
+          Messages go out from your studio's own number, and clients' replies land on the lead.{' '}
           <Link to="/help/whatsapp" className="font-medium text-primary hover:underline">
             How to connect your number
           </Link>
@@ -72,7 +73,11 @@ function Whatsapp() {
           </CardContent>
         </Card>
       ) : s.connection ? (
-        <Connected s={s} canManage={canManage} />
+        s.connection.provider === 'wasender' ? (
+          <WasenderConnected s={s} canManage={canManage} />
+        ) : (
+          <Connected s={s} canManage={canManage} />
+        )
       ) : !s.ready ? (
         <Card>
           <CardContent className="p-4 text-sm text-muted-foreground">
@@ -91,7 +96,35 @@ function Whatsapp() {
   )
 }
 
+/** Two ways to a number of their own: an ordinary WhatsApp through Wasender, or Meta's official one. */
 function Connect({ embedded }: { embedded: WhatsappStatus['embedded'] }) {
+  const [way, setWay] = useState<'wasender' | 'meta'>('wasender')
+  return (
+    <>
+      <Segmented
+        className="self-start"
+        label="How to connect"
+        value={way}
+        onChange={setWay}
+        options={[
+          { value: 'wasender', label: 'WasenderAPI key' },
+          { value: 'meta', label: 'Meta (official)' },
+        ]}
+      />
+      {way === 'meta' ? (
+        <ConnectMeta embedded={embedded} />
+      ) : (
+        <Card>
+          <CardContent className="p-4">
+            <WasenderKeyForm />
+          </CardContent>
+        </Card>
+      )}
+    </>
+  )
+}
+
+function ConnectMeta({ embedded }: { embedded: WhatsappStatus['embedded'] }) {
   const connect = useConnectWhatsapp()
   const viaFacebook = useEmbeddedWhatsapp()
   const [manual, setManual] = useState(!embedded)

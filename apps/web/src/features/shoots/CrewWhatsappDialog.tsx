@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { MessageCircle, Square } from 'lucide-react'
@@ -15,7 +15,7 @@ import {
 } from '@ipc/contracts'
 import { Button } from '@/shared/ui/button'
 import { Dialog, DialogContent, DialogFooter } from '@/shared/ui/dialog'
-import { Input, Label } from '@/shared/ui/input'
+import { Input, Label, Textarea } from '@/shared/ui/input'
 import { Select } from '@/shared/ui/select'
 import { cn } from '@/shared/ui/cn'
 import { callApi } from '@/shared/api/client'
@@ -43,7 +43,7 @@ const placeholders = (body: string | null) => {
   return Math.max(0, ...n)
 }
 
-const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })
+const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
 
 /** What a person will read, filled in for the first one on the list. */
 export function crewPreview(
@@ -53,7 +53,12 @@ export function crewPreview(
   shoot: Pick<ShootListItem, 'name' | 'shoot_date' | 'start_at' | 'location' | 'project_name'>,
   studio: string,
 ): string {
-  const value = (f: CrewField | undefined): string => {
+  return body.replace(/\{\{(\d+)\}\}/g, (_, n: string) => crewValue(fields[Number(n) - 1], person, shoot, studio) || '-')
+}
+
+type PreviewShoot = Pick<ShootListItem, 'name' | 'shoot_date' | 'start_at' | 'location' | 'project_name'>
+
+function crewValue(f: CrewField | undefined, person: { name: string | null; role: string | null }, shoot: PreviewShoot, studio: string): string {
     switch (f?.kind) {
       case 'first_name':
         return (person.name ?? '').split(/\s+/)[0] ?? ''
@@ -81,8 +86,28 @@ export function crewPreview(
       default:
         return ''
     }
-  }
-  return body.replace(/\{\{(\d+)\}\}/g, (_, n: string) => value(fields[Number(n) - 1]) || '-')
+}
+
+/** The details a studio's own message can carry (WasenderAPI, 0346), as chips. */
+const OWN_WORDS: { kind: Exclude<CrewFieldKind, 'text' | 'name'>; label: string }[] = [
+  { kind: 'first_name', label: 'First name' },
+  { kind: 'function', label: 'Function' },
+  { kind: 'date', label: 'Date' },
+  { kind: 'time', label: 'Start time' },
+  { kind: 'venue', label: 'Venue' },
+  { kind: 'map', label: 'Map link' },
+  { kind: 'role', label: 'Their role' },
+  { kind: 'project', label: 'Project' },
+  { kind: 'studio', label: 'Studio name' },
+]
+const FIRST_WORDS = 'Hi {{first_name}}, you are booked for {{function}} on {{date}} at {{time}}.\nVenue: {{venue}}\nYour role: {{role}}\n{{studio}}'
+
+/** The studio's own words, filled in the way the server fills them. */
+export function crewOwnPreview(text: string, person: { name: string | null; role: string | null }, shoot: PreviewShoot, studio: string): string {
+  const known = new Set<string>([...OWN_WORDS.map((w) => w.kind), 'name'])
+  return text
+    .replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (all, k: string) => (known.has(k) ? crewValue({ kind: k as CrewFieldKind }, person, shoot, studio) : all))
+    .trim()
 }
 
 function useCrewSetup(open: boolean) {
@@ -107,8 +132,8 @@ export function useCrewMessages(projectId: string | null) {
 }
 
 /**
- * "Message the crew": one approved template from the studio's own WhatsApp
- * number to everyone booked on this function, each with their own name and
+ * "Message the crew": one approved template -- or the studio's own words, on
+ * WasenderAPI (0346) -- from its own WhatsApp number to everyone booked on this function, each with their own name and
  * the day's details, a pause apart (0339).
  */
 export function CrewWhatsappDialog({
@@ -137,6 +162,22 @@ export function CrewWhatsappDialog({
   const [fields, setFields] = useState<CrewField[]>([])
   const [gap, setGap] = useState<{ min: string; max: string } | null>(null)
 
+  const own = setup.data?.provider === 'wasender'
+  // What went last time, until the studio types something else.
+  const [typed, setTyped] = useState<string | null>(null)
+  const words = typed ?? setup.data?.text ?? FIRST_WORDS
+  const wordsRef = useRef<HTMLTextAreaElement>(null)
+  const insert = (kind: string) => {
+    const el = wordsRef.current
+    const at = el?.selectionStart ?? words.length
+    const token = `{{${kind}}}`
+    setTyped(words.slice(0, at) + token + words.slice(el?.selectionEnd ?? at))
+    requestAnimationFrame(() => {
+      el?.focus()
+      el?.setSelectionRange(at + token.length, at + token.length)
+    })
+  }
+
   const templates = setup.data?.templates ?? []
   const template = templates.find((t) => `${t.name}|${t.language}` === pick) ?? null
   const slotsN = template ? Math.max(template.param_count, placeholders(template.body)) : 0
@@ -156,9 +197,7 @@ export function CrewWhatsappDialog({
         body: {
           shoot_id: shoot.id,
           user_ids: chosen.map((p) => p.user_id),
-          template_name: template!.name,
-          language: template!.language,
-          fields,
+          ...(own ? { text: words } : { template_name: template!.name, language: template!.language, fields }),
         },
         responseSchema: crewSendResponse,
       }),
@@ -196,8 +235,13 @@ export function CrewWhatsappDialog({
 
   const s = setup.data
   const ready = !!s?.entitled && !!s.connected
-  const preview =
-    template?.body && chosen[0] ? crewPreview(template.body, fields, chosen[0], shoot, studioName) : null
+  const preview = !chosen[0]
+    ? null
+    : own
+      ? crewOwnPreview(words, chosen[0], shoot, studioName) || null
+      : template?.body
+        ? crewPreview(template.body, fields, chosen[0], shoot, studioName)
+        : null
   const fieldsOk = fields.every((f) => f.kind !== 'text' || (f.text ?? '').trim())
 
   return (
@@ -263,7 +307,33 @@ export function CrewWhatsappDialog({
               </div>
             </div>
 
-            <div className="flex flex-col gap-1.5">
+            {own && (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="crew-words">Message</Label>
+                <Textarea
+                  id="crew-words"
+                  ref={wordsRef}
+                  value={words}
+                  maxLength={3000}
+                  onChange={(e) => setTyped(e.target.value)}
+                  className={cn('min-h-32 text-sm', !words.trim() && 'border-dashed border-warning/70 bg-warning/10')}
+                />
+                <div className="flex flex-wrap gap-1">
+                  {OWN_WORDS.map((w) => (
+                    <button
+                      key={w.kind}
+                      type="button"
+                      onClick={() => insert(w.kind)}
+                      className="rounded-full border border-border bg-card px-2.5 py-1 text-xs font-medium hover:bg-muted"
+                    >
+                      + {w.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {!own && <div className="flex flex-col gap-1.5">
               <Label htmlFor="crew-template">Message (your approved WhatsApp template)</Label>
               {templates.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
@@ -288,9 +358,9 @@ export function CrewWhatsappDialog({
                   ))}
                 </Select>
               )}
-            </div>
+            </div>}
 
-            {template && slotsN > 0 && (
+            {!own && template && slotsN > 0 && (
               <div className="flex flex-col gap-2">
                 {fields.map((f, i) => (
                   <div key={i} className="grid grid-cols-[3rem_1fr] items-center gap-2 sm:grid-cols-[3rem_1fr_1fr]">
@@ -359,7 +429,7 @@ export function CrewWhatsappDialog({
             Close
           </Button>
           {ready && (
-            <Button onClick={() => send.mutate()} disabled={!template || chosen.length === 0 || !fieldsOk || send.isPending}>
+            <Button onClick={() => send.mutate()} disabled={(own ? !words.trim() : !template) || chosen.length === 0 || !fieldsOk || send.isPending}>
               <MessageCircle /> {send.isPending ? 'Lining up…' : `Send to ${chosen.length} ${chosen.length === 1 ? 'person' : 'people'}`}
             </Button>
           )}

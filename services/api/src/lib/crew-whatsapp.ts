@@ -2,6 +2,9 @@ import type { Env } from '../context'
 import { withService } from './db'
 import { open } from './secret-box'
 import { sendWhatsAppTemplate } from './whatsapp'
+import { recheckWasender, sendStudioText, studioNumber } from './studio-sender'
+import { runPacedSequenceSends } from './sequence-sender'
+import { WasenderError } from './wasender'
 import { describeError, log } from './log'
 
 /**
@@ -15,32 +18,50 @@ import { describeError, log } from './log'
  */
 export async function runCrewWhatsapp(env: Env): Promise<{ sent: number; failed: number }> {
   const rows = await withService(env, (sql) => sql<
-    { id: string; company_id: string; to_phone: string; template_name: string; template_lang: string; params: string[]; attempts: number }[]
-  >`select id, company_id, to_phone, template_name, template_lang, params, attempts from crew_whatsapp_claim(20)`)
+    { id: string; company_id: string; to_phone: string; template_name: string | null; template_lang: string | null; params: string[]; body: string | null; attempts: number }[]
+  >`select id, company_id, to_phone, template_name, template_lang, params, body, attempts from crew_whatsapp_claim(20)`)
   const out = { sent: 0, failed: 0 }
   for (const row of rows) {
-    let result: { ok: true; id: string } | { ok: false; error: string; again: boolean }
+    let result: { ok: true; id: string } | { ok: false; error: string; again: boolean; wait?: number }
     try {
-      const [conn] = await withService(env, (sql) => sql<{ phone_number_id: string; access_token_enc: string; status: string }[]>`
-        select phone_number_id, access_token_enc, status from company_whatsapp where company_id = ${row.company_id}`)
-      if (!conn) {
+      const number = await withService(env, (sql) => studioNumber(sql, row.company_id))
+      if (!number) {
         result = { ok: false, error: 'WhatsApp is no longer connected', again: false }
+      } else if (number.provider === 'wasender') {
+        // Queued for Meta, then the studio moved to Wasender: the words are Meta's template, not ours to rebuild.
+        if (!row.body) result = { ok: false, error: 'Your WhatsApp connection changed. Send it again.', again: false }
+        else result = { ok: true, id: (await sendStudioText(env, number, row.to_phone, row.body)).message_id }
+      } else if (!row.template_name || !row.template_lang) {
+        result = { ok: false, error: 'Your WhatsApp connection changed. Send it again.', again: false }
       } else {
-        const number = { WHATSAPP_PHONE_NUMBER_ID: conn.phone_number_id, WHATSAPP_ACCESS_TOKEN: await open(env, conn.access_token_enc) }
-        const sent = await sendWhatsAppTemplate(number, row.to_phone, { name: row.template_name, language: row.template_lang }, row.params)
+        const meta = { WHATSAPP_PHONE_NUMBER_ID: number.phone_number_id, WHATSAPP_ACCESS_TOKEN: await open(env, number.access_token_enc) }
+        const sent = await sendWhatsAppTemplate(meta, row.to_phone, { name: row.template_name, language: row.template_lang }, row.params)
         result = { ok: true, id: sent.message_id }
       }
     } catch (err) {
       const message = describeError(err).message.slice(0, 300) || 'Could not send'
-      // Meta saying no to the number or the template will not change on a
-      // retry; a timeout or a 5xx might.
-      const again = row.attempts < 3 && !/\((400|401|403|404)\)/.test(message)
-      result = { ok: false, error: message, again }
+      if (err instanceof WasenderError) {
+        // "Too soon" is not a try; only a fault of Wasender's own is worth another.
+        result = err.fault === 'slow'
+          ? { ok: false, error: message, again: true, wait: err.retryAfter }
+          : { ok: false, error: message, again: err.fault === 'down' && row.attempts < 3 }
+      } else {
+        // Meta saying no to the number or the template will not change on a
+        // retry; a timeout or a 5xx might.
+        const again = row.attempts < 3 && !/\((400|401|403|404)\)/.test(message)
+        result = { ok: false, error: message, again }
+      }
     }
     try {
       await withService(env, async (sql) => {
         if (result.ok) {
           await sql`update crew_whatsapp_messages set status = 'sent', sent_at = now(), wa_message_id = ${result.id || null}, error = null where id = ${row.id}`
+        } else if (result.wait) {
+          await sql`
+            update crew_whatsapp_messages
+               set status = 'queued', error = ${result.error}, attempts = greatest(0, attempts - 1),
+                   send_after = now() + make_interval(secs => ${result.wait})
+             where id = ${row.id}`
         } else {
           await sql`
             update crew_whatsapp_messages
@@ -70,6 +91,11 @@ export function startCrewWhatsapp(env: Env, everyMs = 5_000): () => void {
     busy = true
     runCrewWhatsapp(env)
       .catch((err: unknown) => log.warn({ ...describeError(err) }, 'crew WhatsApp run failed'))
+      // 0346: follow-ups of studios on Wasender keep the same pause, so they
+      // go from here one at a time, not in the hourly batch.
+      .then(() => runPacedSequenceSends(env))
+      .then(() => recheckWasender(env))
+      .catch((err: unknown) => log.warn({ ...describeError(err) }, 'paced WhatsApp run failed'))
       .finally(() => {
         busy = false
       })
