@@ -2,12 +2,65 @@ import { useEffect } from 'react'
 import { Link } from '@tanstack/react-router'
 import { Wordmark } from '@/shared/ui/wordmark'
 
+type Step = { title: string; body: React.ReactNode }
+
 /**
- * /help/whatsapp — connecting a studio's own WhatsApp Business number
- * (Cloud API) to Studio AutoPilot, step by step. Public, so it can be sent
+ * /help/whatsapp — connecting a studio's own WhatsApp number to Studio
+ * AutoPilot, step by step: WasenderAPI (0346), or Meta's own Cloud API. Public, so it can be sent
  * to whoever runs the studio's Facebook and Meta accounts.
  */
-const STEPS: { title: string; body: React.ReactNode }[] = [
+const WASENDER: Step[] = [
+  {
+    title: 'Make a Wasender account',
+    body: (
+      <>
+        Sign up at{' '}
+        <a href="https://wasenderapi.com" target="_blank" rel="noreferrer" className="font-medium text-primary hover:underline">
+          wasenderapi.com
+        </a>{' '}
+        and press <b>Create New Session</b>. You pay Wasender for its plan directly; its free trial sends one message a minute.
+      </>
+    ),
+  },
+  {
+    title: 'Link your WhatsApp',
+    body: (
+      <>
+        Scan the QR code Wasender shows from the phone with your studio's WhatsApp: <b>Settings → Linked devices → Link a device</b>. Your chats stay on
+        your phone as they are.
+      </>
+    ),
+  },
+  {
+    title: 'Paste the API key',
+    body: (
+      <>
+        Copy that session's <b>API key</b>. In Studio AutoPilot open <b>Settings → WhatsApp → WasenderAPI key</b>, paste it and press <b>Connect</b>. The
+        key is kept sealed: nobody, including us, can read it back.
+      </>
+    ),
+  },
+  {
+    title: 'So that replies come in',
+    body: (
+      <>
+        Copy the address under <b>Replies on the lead</b> into your session's <b>Webhook</b> in Wasender, tick <b>messages.received</b> and{' '}
+        <b>session.status</b>, then paste the webhook secret Wasender shows back into Studio AutoPilot.
+      </>
+    ),
+  },
+  {
+    title: 'Send with care',
+    body: (
+      <>
+        Wasender links your WhatsApp the way WhatsApp Web does; it is not WhatsApp's official service. Message people who know you. WhatsApp can block a
+        number that writes to many strangers.
+      </>
+    ),
+  },
+]
+
+const STEPS: Step[] = [
   {
     title: 'Have a number that is not on the WhatsApp app',
     body: (
@@ -32,7 +85,7 @@ const STEPS: { title: string; body: React.ReactNode }[] = [
     title: 'Connect, the easy way',
     body: (
       <>
-        In Studio AutoPilot, open <b>Settings → WhatsApp</b> and press <b>Connect with Facebook</b>. Pick your business, add your
+        In Studio AutoPilot, open <b>Settings → WhatsApp → Meta (official)</b> and press <b>Connect with Facebook</b>. Pick your business, add your
         number, type the code Meta sends, and you are done — the next steps are only for the manual way.
       </>
     ),
@@ -51,7 +104,7 @@ const STEPS: { title: string; body: React.ReactNode }[] = [
     body: (
       <>
         On the same API Setup page, copy the <b>Phone number ID</b> and the <b>WhatsApp Business Account ID</b>. Paste them into{' '}
-        <b>Settings → WhatsApp → Connect by hand</b>.
+        <b>Settings → WhatsApp → Meta (official)</b>.
       </>
     ),
   },
@@ -111,21 +164,32 @@ export function HelpWhatsAppPage() {
       </header>
       <main className="mx-auto max-w-3xl px-4 pb-16 pt-8">
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Connect your own WhatsApp number</h1>
-        <p className="mt-1 text-muted-foreground">About 30 minutes, once. Comes with the Studio Max plan.</p>
-        <ol className="mt-8 flex flex-col gap-6">
-          {STEPS.map((s, i) => (
-            <li key={s.title} className="flex gap-3">
-              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-sm text-primary-foreground tabular-nums">
-                {i + 1}
-              </span>
-              <div>
-                <h2 className="font-semibold">{s.title}</h2>
-                <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{s.body}</p>
-              </div>
-            </li>
-          ))}
-        </ol>
+        <p className="mt-1 text-muted-foreground">Comes with the Studio Max plan. There are two ways; pick one.</p>
+        <Steps title="With WasenderAPI" note="Your everyday WhatsApp number, in a few minutes." steps={WASENDER} />
+        <Steps title="With Meta, the official way" note="A number that is not on the WhatsApp app. About 30 minutes, once." steps={STEPS} />
       </main>
     </div>
+  )
+}
+
+function Steps({ title, note, steps }: { title: string; note: string; steps: Step[] }) {
+  return (
+    <section className="mt-8">
+      <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
+      <p className="mt-0.5 text-sm text-muted-foreground">{note}</p>
+      <ol className="mt-5 flex flex-col gap-6">
+        {steps.map((s, i) => (
+          <li key={s.title} className="flex gap-3">
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-sm text-primary-foreground tabular-nums">
+              {i + 1}
+            </span>
+            <div>
+              <h3 className="font-semibold">{s.title}</h3>
+              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{s.body}</p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
   )
 }

@@ -15,6 +15,7 @@ import { audit } from '../../lib/audit'
 import { writeWithAi } from '../../lib/ai-write'
 import { cleanLeadReply, leadReplyMessages } from '../../lib/lead-writer'
 import { loadReplyData, recordReply, sendFromStudioNumber, type ReplyData } from '../../lib/lead-reply'
+import { WasenderError } from '../../lib/wasender'
 import { edit } from './shared'
 
 /**
@@ -89,7 +90,10 @@ export const crmAiRoutes = new Hono<AppEnv>()
     if (!seen.phone_norm) fail(422, 'This lead has no phone number to message.')
     const out = await attempt(c, 'crm.reply_send', () =>
       withService(c.env, async (sql) => {
-        const r = await sendFromStudioNumber(c.env, sql, auth.companyId, id, seen.phone_norm!, parsed.data.text)
+        const r = await sendFromStudioNumber(c.env, sql, auth.companyId, id, seen.phone_norm!, parsed.data.text).catch((e: unknown) => {
+          if (e instanceof WasenderError) return { problem: e.message }
+          throw e
+        })
         if (r === 'sent') await recordReply(sql, auth.companyId, id, auth.userId, parsed.data.text, 'whatsapp')
         return r
       }),
@@ -97,6 +101,7 @@ export const crmAiRoutes = new Hono<AppEnv>()
     if (out === 'closed')
       fail(409, 'WhatsApp only lets your number write first within 24 hours of their last message. Use Open WhatsApp instead.')
     if (out === 'not_connected') fail(409, 'Your WhatsApp number is not connected. Use Open WhatsApp instead.')
+    if (typeof out === 'object' && out) fail(409, out.problem)
     if (!out) fail(400, 'WhatsApp did not take the message. Use Open WhatsApp instead.')
     await audit(c, { action: 'lead.ai_reply', entityType: 'crm_lead', entityId: id, after: { via: 'studio_number' } })
     return c.json({ ok: true })

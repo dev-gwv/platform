@@ -1,6 +1,8 @@
+import type { TransactionSql } from 'postgres'
 import type { Env } from '../context'
 import { withService } from './db'
-import { whatsappInboundMessages, whatsappStatusUpdates } from './whatsapp'
+import { whatsappInboundMessages, whatsappStatusUpdates, type WhatsAppInbound } from './whatsapp'
+import { wasenderInboundMessages } from './wasender'
 
 /**
  * What Meta posts about studios' own numbers (0203): a client's message goes
@@ -21,28 +23,41 @@ export async function routeStudioWhatsapp(
   // is unique to the studio that sent it.
   const receipts = whatsappStatusUpdates(body)
   if (!messages.length && !receipts.length) return { messages: 0, matched: 0, receipts: 0 }
-  return withService(env, async (sql) => {
-    let matched = 0
-    let marked = 0
-    for (const m of messages) {
-      try {
-        // Its own savepoint: a studio whose plan holds no more leads (0289)
-        // must not lose the other messages and receipts in this post.
-        const [r] = await sql.savepoint((sp) => sp<{ r: { matched?: boolean } }[]>`
-          select crm_whatsapp_inbound(${m.phoneNumberId}, ${m.from}, ${m.name}, ${m.text}, ${m.id}, ${m.at},
-                                      ${m.ad ? sql.json(m.ad as never) : null}::jsonb) as r`)
-        if (r?.r?.matched) matched += 1
-      } catch (err) {
-        if ((err as { code?: string }).code !== '54000') throw err
-        await sql`
-          select plan_full_notice(w.company_id, ${`${m.name ?? 'A new number'} (${m.ad ? 'WhatsApp ad' : 'WhatsApp'})`})
-            from company_whatsapp w where w.phone_number_id = ${m.phoneNumberId}`
-      }
+  return withService(env, (sql) => keepMessages(sql, messages, receipts))
+}
+
+/** The same for a studio on WasenderAPI (0346): `number` is its own number, from its webhook address. */
+export async function routeWasenderMessages(env: Env, body: unknown, number: string): Promise<{ messages: number; matched: number }> {
+  // The studio's own number writing to itself (a test, a note to self) is nobody's message.
+  const messages = wasenderInboundMessages(body)
+    .filter((m) => m.from !== number)
+    .map((m) => ({ ...m, phoneNumberId: number, ad: null }))
+  if (!messages.length) return { messages: 0, matched: 0 }
+  const r = await withService(env, (sql) => keepMessages(sql, messages, []))
+  return { messages: r.messages, matched: r.matched }
+}
+
+async function keepMessages(sql: TransactionSql, messages: WhatsAppInbound[], receipts: ReturnType<typeof whatsappStatusUpdates>) {
+  let matched = 0
+  let marked = 0
+  for (const m of messages) {
+    try {
+      // Its own savepoint: a studio whose plan holds no more leads (0289)
+      // must not lose the other messages and receipts in this post.
+      const [r] = await sql.savepoint((sp) => sp<{ r: { matched?: boolean } }[]>`
+        select crm_whatsapp_inbound(${m.phoneNumberId}, ${m.from}, ${m.name}, ${m.text}, ${m.id}, ${m.at},
+                                    ${m.ad ? sql.json(m.ad as never) : null}::jsonb) as r`)
+      if (r?.r?.matched) matched += 1
+    } catch (err) {
+      if ((err as { code?: string }).code !== '54000') throw err
+      await sql`
+        select plan_full_notice(w.company_id, ${`${m.name ?? 'A new number'} (${m.ad ? 'WhatsApp ad' : 'WhatsApp'})`})
+          from company_whatsapp w where w.phone_number_id = ${m.phoneNumberId}`
     }
-    for (const u of receipts) {
-      const [r] = await sql<{ ok: boolean }[]>`select crm_whatsapp_receipt(${u.id}, ${u.status}, ${u.error}) as ok`
-      if (r?.ok) marked += 1
-    }
-    return { messages: messages.length, matched, receipts: marked }
-  })
+  }
+  for (const u of receipts) {
+    const [r] = await sql<{ ok: boolean }[]>`select crm_whatsapp_receipt(${u.id}, ${u.status}, ${u.error}) as ok`
+    if (r?.ok) marked += 1
+  }
+  return { messages: messages.length, matched, receipts: marked }
 }

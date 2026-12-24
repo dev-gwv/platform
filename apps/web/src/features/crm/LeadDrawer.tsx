@@ -76,6 +76,7 @@ import { usePartners } from '@/features/enquiry-forms/api'
 import { TagPicker } from './TagPicker'
 import { convertDefaults } from './convert'
 import { followUpChip } from './follow-up-chip'
+import { fromOwnNumber } from '@/features/studio-whatsapp/send-box'
 
 const when = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
@@ -381,7 +382,12 @@ export function LeadDrawer({ lead, onClose }: { lead: CrmLead; onClose: () => vo
                 its word; the disabled versions are plain buttons now. */}
             {lead.phone ? (
               <Button variant="outline" size="sm" asChild className="text-tone-green">
-                <a href={waLink(lead.phone) ?? undefined} target="_blank" rel="noreferrer">
+                <a
+                  href={waLink(lead.phone) ?? undefined}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={fromOwnNumber({ kind: 'lead', id: lead.id, name: lead.name, phone: lead.phone })}
+                >
                   <MessageCircle /> WhatsApp
                 </a>
               </Button>

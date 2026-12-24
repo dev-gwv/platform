@@ -4,7 +4,9 @@ import { withService } from './db'
 import { AUTOMATIC_OFF_NOTE, sendStudioEmail } from './email'
 import { loadStudioBrand } from './studio-brand'
 import { open } from './secret-box'
-import { sendWhatsAppTemplate, sendWhatsAppText } from './whatsapp'
+import { sendWhatsAppTemplate } from './whatsapp'
+import { sendStudioText, studioNumber } from './studio-sender'
+import { WasenderError } from './wasender'
 import { describeError, log } from './log'
 
 interface SequenceSendSummary {
@@ -28,7 +30,7 @@ interface Claimed {
 
 type Result =
   | { ok: true; id: string | null; subject: string | null; text: string }
-  | { ok: false; error: string; final?: boolean }
+  | { ok: false; error: string; final?: boolean; wait?: number }
   | { manual: true; reason: string }
 
 interface LeadRow {
@@ -59,6 +61,22 @@ export async function runSequenceSends(env: Env, dryRun: boolean): Promise<Seque
   const rows = await withService(env, (sql) => sql<Claimed[]>`
     select id, company_id, lead_id, channel, subject, body, attempts, wa_template_name, wa_template_lang, wa_params
       from crm_sequence_sends_claim(50)`)
+  return sendClaimed(env, rows)
+}
+
+/**
+ * A studio on WasenderAPI (0346) sends from an ordinary WhatsApp, where a
+ * burst gets a number blocked: its follow-ups go one at a time with the
+ * studio's own pause between them. Called every few seconds.
+ */
+export async function runPacedSequenceSends(env: Env): Promise<SequenceSendSummary> {
+  const rows = await withService(env, (sql) => sql<Claimed[]>`
+    select id, company_id, lead_id, channel, subject, body, attempts, wa_template_name, wa_template_lang, wa_params
+      from crm_sequence_sends_claim_paced(20)`)
+  return sendClaimed(env, rows)
+}
+
+async function sendClaimed(env: Env, rows: Claimed[]): Promise<SequenceSendSummary> {
   const out: SequenceSendSummary = { claimed: rows.length, sent: 0, failed: 0 }
   for (const row of rows) {
     let result: Result
@@ -73,22 +91,25 @@ export async function runSequenceSends(env: Env, dryRun: boolean): Promise<Seque
 
         if (row.channel === 'whatsapp') {
           if (!lead.phone_norm) return { ok: false as const, error: 'No phone number', final: true }
-          const template = row.wa_template_name
+          const conn = await studioNumber(sql, row.company_id)
+          if (!conn || conn.status !== 'connected') return { manual: true as const, reason: 'WhatsApp is not connected' }
+          // Wasender has no templates: the step's own words go as they are.
+          const template = conn.provider === 'meta' ? row.wa_template_name : null
           const [can] = await sql<{ ok: boolean }[]>`select crm_whatsapp_can_send(${row.company_id}, ${row.lead_id}, ${!!template}) as ok`
-          if (!can?.ok) return { manual: true as const, reason: 'WhatsApp only allows a template after 24 hours' }
-          const [conn] = await sql<{ phone_number_id: string; access_token_enc: string }[]>`
-            select phone_number_id, access_token_enc from company_whatsapp where company_id = ${row.company_id}`
-          if (!conn) return { manual: true as const, reason: 'WhatsApp is not connected' }
-          const number = { WHATSAPP_PHONE_NUMBER_ID: conn.phone_number_id, WHATSAPP_ACCESS_TOKEN: await open(env, conn.access_token_enc) }
+          if (!can?.ok)
+            return {
+              manual: true as const,
+              reason: conn.provider === 'meta' ? 'WhatsApp only allows a template after 24 hours' : 'WhatsApp is not connected',
+            }
           // A template's {{1}}.. are filled from our words; WhatsApp refuses a blank one.
           const sent = template
             ? await sendWhatsAppTemplate(
-                number,
+                { WHATSAPP_PHONE_NUMBER_ID: conn.phone_number_id, WHATSAPP_ACCESS_TOKEN: await open(env, conn.access_token_enc) },
                 lead.phone_norm,
                 { name: template, language: row.wa_template_lang ?? 'en' },
                 (row.wa_params ?? []).map((k) => fillSequenceText(`{{${k}}}`, lead, studio) || '-'),
               )
-            : await sendWhatsAppText(number, lead.phone_norm, text)
+            : await sendStudioText(env, conn, lead.phone_norm, text)
           return { ok: true as const, id: sent.message_id || null, subject: null, text }
         }
 
@@ -101,7 +122,11 @@ export async function runSequenceSends(env: Env, dryRun: boolean): Promise<Seque
         return { ok: false as const, error: r.status === 'provider_missing' ? 'Email is not set up on the server' : (r.error ?? 'Email could not be sent') }
       })
     } catch (err) {
-      result = { ok: false, error: describeError(err).message.slice(0, 300) || 'Could not send' }
+      const error = describeError(err).message.slice(0, 300) || 'Could not send'
+      if (!(err instanceof WasenderError)) result = { ok: false, error }
+      else if (err.fault === 'key' || err.fault === 'session') result = { manual: true, reason: error }
+      else if (err.fault === 'slow') result = { ok: false, error, wait: err.retryAfter }
+      else result = { ok: false, error, final: err.fault !== 'down' }
     }
 
     // The outcome first, on its own: whatever happens to the timeline entry
@@ -115,6 +140,13 @@ export async function runSequenceSends(env: Env, dryRun: boolean): Promise<Seque
             update crm_sequence_sends
                set status = 'sent', sent_at = now(), provider_id = ${result.id}, error = null,
                    delivery = case when channel = 'whatsapp' then 'sent' end
+             where id = ${row.id}`
+        } else if (result.wait) {
+          // Told to wait: the same try again, a little later.
+          await sql`
+            update crm_sequence_sends
+               set status = 'queued', error = ${result.error}, attempts = greatest(0, attempts - 1),
+                   due_at = now() + make_interval(secs => ${result.wait})
              where id = ${row.id}`
         } else {
           // A missing address will not fix itself; a provider hiccup might.

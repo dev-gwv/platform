@@ -22,6 +22,37 @@ export const whatsappEmbeddedRequest = z.object({
 })
 export type WhatsappEmbeddedRequest = z.infer<typeof whatsappEmbeddedRequest>
 
+/** 0346: the studio's own WasenderAPI account. The key is its session's API key. */
+export const wasenderConnectRequest = z.object({
+  api_key: z.string().trim().min(20, 'Paste the API key of your Wasender session.').max(300).regex(/^\S+$/, 'The key has no spaces in it.'),
+})
+export type WasenderConnectRequest = z.infer<typeof wasenderConnectRequest>
+
+/** What the studio may change on its Wasender link after connecting. */
+export const wasenderSettingsRequest = z
+  .object({
+    /** Wasender's "Webhook Secret"; '' takes it off. */
+    webhook_secret: z.string().trim().max(300).optional(),
+    /** A message from a number nobody knows becomes a new lead. */
+    new_leads: z.boolean().optional(),
+  })
+  .refine((v) => v.webhook_secret !== undefined || v.new_leads !== undefined, { message: 'Nothing to change.' })
+export type WasenderSettingsRequest = z.infer<typeof wasenderSettingsRequest>
+
+/**
+ * One message a person sends from the studio's own number (0346). The server
+ * finds the phone number itself from the lead, invoice or project, so this
+ * can never be pointed at any number; 'test' goes to the studio's own.
+ */
+export const whatsappSendRequest = z.object({
+  kind: z.enum(['lead', 'invoice', 'project', 'test']),
+  id: uuid.nullish(),
+  text: z.string().trim().min(1, 'Write the message first.').max(4000),
+  /** Keep it on the lead's timeline (off when the caller keeps it itself). */
+  keep: z.boolean().default(true),
+}).refine((v) => v.kind === 'test' || !!v.id, { message: 'Who is it for?' })
+export type WhatsappSendRequest = z.input<typeof whatsappSendRequest>
+
 export const whatsappStatus = z.object({
   entitled: z.boolean(),
   /** The server can store a token (WHATSAPP_TOKEN_KEY is set). */
@@ -30,8 +61,10 @@ export const whatsappStatus = z.object({
   embedded: z.object({ app_id: z.string(), config_id: z.string() }).nullable(),
   connection: z
     .object({
+      /** 'meta' (the official Cloud API) or 'wasender' (0346). */
+      provider: z.enum(['meta', 'wasender']).default('meta'),
       phone_number_id: z.string(),
-      waba_id: z.string(),
+      waba_id: z.string().nullable(),
       display_phone: z.string().nullable(),
       verified_name: z.string().nullable(),
       via: z.enum(['manual', 'embedded']),
@@ -43,6 +76,7 @@ export const whatsappStatus = z.object({
       webhook_url: z.string(),
       verify_token: z.string(),
       has_app_secret: z.boolean(),
+      new_leads: z.boolean().default(true),
     })
     .nullable(),
 })
@@ -72,6 +106,10 @@ export const crewWhatsappSetup = z.object({
   connected: z.boolean(),
   entitled: z.boolean(),
   display_phone: z.string().nullable(),
+  /** With Wasender the message is the studio's own words, no template. */
+  provider: z.enum(['meta', 'wasender']).default('meta'),
+  /** The words sent last time (Wasender). */
+  text: z.string().nullable().default(null),
   gap: z.object({ min: z.number().int(), max: z.number().int() }),
   templates: studioWhatsappTemplate.array(),
 })
@@ -85,10 +123,13 @@ export const crewSendRequest = z.object({
   shoot_id: uuid,
   /** Only these people; everyone booked on the function when left out. */
   user_ids: uuid.array().max(300).optional(),
-  template_name: z.string().min(1).max(512),
-  language: z.string().min(1).max(20),
-  fields: crewField.array().max(20),
-})
+  /** Meta: an approved template and what fills its {{n}}. */
+  template_name: z.string().min(1).max(512).nullish(),
+  language: z.string().min(1).max(20).nullish(),
+  fields: crewField.array().max(20).default([]),
+  /** Wasender: the message itself, with {{first_name}}, {{function}} ... in it. */
+  text: z.string().trim().min(1).max(3000).nullish(),
+}).refine((v) => !!v.text || (!!v.template_name && !!v.language), { message: 'Write the message first.' })
 export type CrewSendRequest = z.infer<typeof crewSendRequest>
 
 export const crewSendResponse = z.object({
@@ -107,6 +148,6 @@ export const crewMessage = z.object({
   send_after: isoDateTime,
   sent_at: isoDateTime.nullable(),
   error: z.string().nullable(),
-  template_name: z.string(),
+  template_name: z.string().nullable(),
 })
 export type CrewMessage = z.infer<typeof crewMessage>

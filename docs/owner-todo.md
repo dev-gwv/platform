@@ -40,8 +40,7 @@ What is waiting, and on whom. Update this file when an item is done.
     (d) `APPLE_CLIENT_IDS=com.studioautopilot.app` in the VPS `.env` for Sign in with Apple, then
     `sh deploy/deploy.sh`.
 16. **The studio brain (0345)**: put your Claude key on the server as `ANTHROPIC_API_KEY` in
-    `/root/ipc/platform/.env` (never in chat), and check `WHATSAPP_TOKEN_KEY` has a value there (it
-    seals the AI keys studios save), then `sh deploy/deploy.sh`. Platform → Help → **Studio brain** says
+    `/root/ipc/platform/.env` (never in chat), then `sh deploy/deploy.sh`. Platform → Help → **Studio brain** says
     when the key is set, and holds the limits: 20 questions a studio a day, $10 a day for all studios.
 15. **After the December audit (0343)**: (a) in the Razorpay dashboard → Webhooks, open the webhook's
     log after the next payment and check it shows **200** (every event before 22 Dec was refused);

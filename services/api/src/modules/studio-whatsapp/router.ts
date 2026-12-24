@@ -1,5 +1,4 @@
 import { Hono, type Context } from 'hono'
-import { randomBytes } from 'node:crypto'
 import {
   studioWhatsappTemplate,
   whatsappConnectRequest,
@@ -17,31 +16,16 @@ import { open, seal, secretBoxReady, whatsappPin } from '../../lib/secret-box'
 import { GraphError, exchangeCode, readNumber, readTemplates, registerNumber, subscribeApp } from '../../lib/studio-whatsapp'
 import { log } from '../../lib/log'
 import { apiOrigin } from '../../lib/request-origin'
+import { MANAGERS, guard, token } from './shared'
 
 /**
  * The studio's own WhatsApp number (0203), under /whatsapp. Owners and
  * admins connect it -- by Meta's Embedded Signup when the server has it, or
  * by pasting the number's details -- once the platform has switched on
  * whatsapp_api for the studio. The token is checked against Meta, sealed
- * (lib/secret-box.ts) and never sent back.
+ * (lib/secret-box.ts) and never sent back. A studio on WasenderAPI instead
+ * (0346) connects in routes-wasender.ts and shares the status and Disconnect here.
  */
-const MANAGERS = new Set(['super_admin', 'admin'])
-
-const token = () => randomBytes(24).toString('base64url')
-
-async function entitled(c: Context<AppEnv>): Promise<boolean> {
-  const rows = await withUser(c.env, c.get('auth').userId, (sql) => sql<{ ok: boolean }[]>`
-    select company_can(get_current_company_id(), 'whatsapp_api') as ok`)
-  return !!rows[0]?.ok
-}
-
-async function guard(c: Context<AppEnv>) {
-  if (!MANAGERS.has(c.get('auth').role)) fail(403, 'Only the owner or an admin can change this.')
-  const ok = await attempt(c, 'whatsapp.entitled', () => entitled(c))
-  if (ok === null) fail(400, 'We could not check your plan.')
-  if (!ok) fail(403, 'Your own WhatsApp number comes with the higher plan.')
-  if (!secretBoxReady(c.env)) fail(503, 'WhatsApp connections are not set up on this server yet (WHATSAPP_TOKEN_KEY).')
-}
 
 /** Copy the account's templates in. Best effort after a connect; explicit on "Sync". */
 async function syncTemplates(c: Context<AppEnv>, companyId: string, accessToken: string, wabaId: string): Promise<number> {
@@ -86,7 +70,10 @@ async function saveConnection(
           set phone_number_id = excluded.phone_number_id, waba_id = excluded.waba_id,
               display_phone = excluded.display_phone, verified_name = excluded.verified_name,
               access_token_enc = excluded.access_token_enc,
-              app_secret_enc = coalesce(excluded.app_secret_enc, company_whatsapp.app_secret_enc),
+              app_secret_enc = coalesce(excluded.app_secret_enc,
+                                        case when company_whatsapp.provider = 'meta' then company_whatsapp.app_secret_enc end),
+              new_leads = company_whatsapp.provider = 'wasender' or company_whatsapp.new_leads,
+              provider = 'meta', next_send_at = null,
               via = excluded.via, status = 'connected', last_error = null,
               connected_at = now(), connected_by = excluded.connected_by`),
     { onCode: (code) => (code === '23505' ? ('taken' as const) : undefined) },
@@ -124,8 +111,9 @@ export const studioWhatsappRouter = new Hono<AppEnv>()
       embedded: app_id && config && c.env.META_APP_SECRET ? { app_id, config_id: config } : null,
       connection: w
         ? {
+            provider: w['provider'] as 'meta' | 'wasender',
             phone_number_id: String(w['phone_number_id']),
-            waba_id: String(w['waba_id']),
+            waba_id: (w['waba_id'] as string | null) ?? null,
             display_phone: (w['display_phone'] as string | null) ?? null,
             verified_name: (w['verified_name'] as string | null) ?? null,
             via: w['via'] as 'manual' | 'embedded',
@@ -133,9 +121,13 @@ export const studioWhatsappRouter = new Hono<AppEnv>()
             last_error: (w['last_error'] as string | null) ?? null,
             connected_at: w['connected_at'] as string,
             templates_synced_at: (w['templates_synced_at'] as string | null) ?? null,
-            webhook_url: `${apiOrigin(c)}/webhooks/whatsapp/studio/${String(w['webhook_key'])}`,
-            verify_token: String(w['verify_token']),
+            // Whoever has the address can write to it, so only those who set it up see it.
+            webhook_url: MANAGERS.has(c.get('auth').role)
+              ? `${apiOrigin(c)}/webhooks/${w['provider'] === 'wasender' ? 'wasender' : 'whatsapp/studio'}/${String(w['webhook_key'])}`
+              : '',
+            verify_token: MANAGERS.has(c.get('auth').role) ? String(w['verify_token']) : '',
             has_app_secret: !!w['has_app_secret'],
+            new_leads: !!w['new_leads'],
           }
         : null,
     }
@@ -186,7 +178,7 @@ export const studioWhatsappRouter = new Hono<AppEnv>()
     const companyId = c.get('auth').companyId
     const conn = await attempt(c, 'whatsapp.sync_read', () =>
       withService(c.env, (sql) => sql<{ access_token_enc: string; waba_id: string }[]>`
-        select access_token_enc, waba_id from company_whatsapp where company_id = ${companyId}`),
+        select access_token_enc, waba_id from company_whatsapp where company_id = ${companyId} and provider = 'meta'`),
     )
     if (!conn) fail(400, 'We could not read your connection.')
     if (!conn[0]) fail(404, 'Connect your WhatsApp number first.')

@@ -2,8 +2,7 @@ import type { TransactionSql } from 'postgres'
 import type { Env } from '../context'
 import type { ReplyActivity, ReplyLead, ReplyStudio } from './lead-writer'
 import { loadStudioBrand } from './studio-brand'
-import { open } from './secret-box'
-import { sendWhatsAppText } from './whatsapp'
+import { sendStudioText, studioNumber } from './studio-sender'
 
 /**
  * What "Reply with AI" reads about one lead, and how a written reply is kept
@@ -84,6 +83,7 @@ export async function recordReply(
   actorId: string,
   text: string,
   provider: 'manual' | 'whatsapp',
+  subject = 'Reply written with AI',
 ): Promise<void> {
   await sql`
     update crm_leads set last_contacted_at = coalesce(last_contacted_at, now()),
@@ -91,7 +91,7 @@ export async function recordReply(
      where id = ${leadId} and company_id = ${companyId}`
   await sql`
     insert into crm_activities (company_id, lead_id, type, direction, subject, body, provider, started_at, actor_id)
-    values (${companyId}, ${leadId}, 'whatsapp', 'out', 'Reply written with AI', ${text}, ${provider}, now(), ${actorId})`
+    values (${companyId}, ${leadId}, 'whatsapp', 'out', ${subject}, ${text}, ${provider}, now(), ${actorId})`
 }
 
 /**
@@ -109,10 +109,8 @@ export async function sendFromStudioNumber(
 ): Promise<'sent' | 'closed' | 'not_connected'> {
   const [can] = await sql<{ ok: boolean }[]>`select crm_whatsapp_can_send(${companyId}::uuid, ${leadId}::uuid, false) as ok`
   if (!can?.ok) return 'closed'
-  const [conn] = await sql<{ phone_number_id: string; access_token_enc: string }[]>`
-    select phone_number_id, access_token_enc from company_whatsapp where company_id = ${companyId}`
-  if (!conn) return 'not_connected'
-  const number = { WHATSAPP_PHONE_NUMBER_ID: conn.phone_number_id, WHATSAPP_ACCESS_TOKEN: await open(env, conn.access_token_enc) }
-  await sendWhatsAppText(number, phoneNorm, text)
+  const number = await studioNumber(sql, companyId)
+  if (!number) return 'not_connected'
+  await sendStudioText(env, number, phoneNorm, text)
   return 'sent'
 }

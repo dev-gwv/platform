@@ -9,6 +9,7 @@ import { Card } from '@/shared/ui/card'
 import { SkeletonList } from '@/shared/ui/skeleton'
 import { EmptyState, ErrorState } from '@/shared/ui/states'
 import { useMarkSent, useSendNow, useSkipSend } from '@/features/crm-sequences/api'
+import { fromOwnNumber } from '@/features/studio-whatsapp/send-box'
 
 export function SendNowPage() {
   return (
@@ -98,7 +99,15 @@ function MessageCard({ m }: { m: SequenceSend }) {
         <div className="mt-3 flex flex-wrap gap-2">
           {href ? (
             <Button asChild disabled={busy}>
-              <a href={href} target="_blank" rel="noreferrer" onClick={() => sent.mutate(m.id)}>
+              <a href={href} target="_blank" rel="noreferrer" onClick={
+                m.channel === 'whatsapp'
+                  ? fromOwnNumber(
+                      // Marking it sent writes it on the timeline, once.
+                      { kind: 'lead', id: m.lead_id, name: m.lead_name, phone: m.phone, text: m.text, keep: false, onSent: () => sent.mutate(m.id) },
+                      () => sent.mutate(m.id),
+                    )
+                  : () => sent.mutate(m.id)
+              }>
                 <Icon /> {m.channel === 'whatsapp' ? 'Send on WhatsApp' : 'Send email'}
               </a>
             </Button>

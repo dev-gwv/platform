@@ -1,6 +1,7 @@
 import { buildMailtoUrl, buildWhatsAppUrl } from '@ipc/contracts'
 import { toast } from 'sonner'
 import { formatINR } from '@/shared/ui/format'
+import { sendBox } from '@/features/studio-whatsapp/send-box'
 import { issueInvoiceLink } from './api'
 import { shortDate } from './status'
 
@@ -50,6 +51,13 @@ export async function copyInvoiceLink(invoiceId: string): Promise<void> {
  * at WhatsApp once the link is made.
  */
 export async function whatsappInvoice(inv: InvoiceForShare, reminder = false): Promise<void> {
+  // The studio's own number sends (0346): no tab, the send box instead.
+  if (sendBox.direct() && inv.client_phone) {
+    const link = await issueInvoiceLink(inv.id)
+    if (!link) return
+    sendBox.open({ kind: 'invoice', id: inv.id, name: inv.client_name, phone: inv.client_phone, text: invoiceMessage(inv, link, reminder) })
+    return
+  }
   const tab = window.open('', '_blank')
   const link = await issueInvoiceLink(inv.id)
   if (!link) {

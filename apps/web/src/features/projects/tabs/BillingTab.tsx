@@ -28,6 +28,7 @@ import { IconTile } from '@/shared/ui/icon-tile'
 import { projectOutstanding, waLink } from '@ipc/domain'
 import { InvoiceBadge } from '@/features/billing/InvoiceBadge'
 import { useINR } from '@/shared/money/MoneyMask'
+import { fromOwnNumber } from '@/features/studio-whatsapp/send-box'
 
 type Payment = ProjectDetail['payments'][number]
 type BillingInvoice = NonNullable<ProjectBilling['invoices']>[number]
@@ -81,13 +82,8 @@ function MoneyStory({
       : null
   const who = firstName(project.client_name)
   const pct = (n: number) => `${m.total > 0 ? Math.min(100, (n / m.total) * 100) : 0}%`
-  const remind =
-    m.due > 0 && project.client_phone
-      ? waLink(
-          project.client_phone,
-          `Hi ${who}, a gentle reminder that ${formatINR(m.due)} is still due for ${project.name}. Thank you!`,
-        )
-      : null
+  const words = `Hi ${who}, a gentle reminder that ${formatINR(m.due)} is still due for ${project.name}. Thank you!`
+  const remind = m.due > 0 && project.client_phone ? waLink(project.client_phone, words) : null
   return (
     <Card>
       <CardContent className="flex flex-col gap-3 p-4">
@@ -113,7 +109,12 @@ function MoneyStory({
           <div className="flex shrink-0 flex-wrap gap-2">
             {remind && (
               <Button variant="outline" size="sm" asChild>
-                <a href={remind} target="_blank" rel="noreferrer">
+                <a
+                  href={remind}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={fromOwnNumber({ kind: 'project', id: project.id, name: project.client_name, phone: project.client_phone, text: words })}
+                >
                   <MessageCircle /> Remind on WhatsApp
                 </a>
               </Button>
