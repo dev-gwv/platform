@@ -254,7 +254,7 @@ export function CrewWhatsappDialog({
             <p>
               {s?.entitled
                 ? 'Messages go from your own WhatsApp number. Connect it first, then come back here.'
-                : 'Messages from your own WhatsApp number come with the higher plan.'}
+                : 'Your plan does not have this WhatsApp number any more.'}
             </p>
             <Link to="/settings/whatsapp" className="font-medium text-primary hover:underline">
               Settings → Messaging · WhatsApp →

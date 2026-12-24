@@ -19,7 +19,7 @@ import { attempt } from '../../lib/attempt'
 import { audit } from '../../lib/audit'
 import { studioWork, worksOn } from '../../lib/scope'
 import { describeError, log } from '../../lib/log'
-import { MANAGERS } from './shared'
+import { MANAGERS, plansWays } from './shared'
 
 /**
  * Message the booked crew of a function on WhatsApp (0339), under
@@ -114,12 +114,12 @@ export const crewWhatsappRoutes = new Hono<AppEnv>()
   .get('/setup', requireAction('projects', 'view'), async (c) => {
     const out = await attempt(c, 'whatsapp.crew_setup', () =>
       withUser(c.env, c.get('auth').userId, async (sql) => {
-        const [can] = await sql<{ ok: boolean }[]>`select company_can(get_current_company_id(), 'whatsapp_api') as ok`
+        const can = await plansWays(sql)
         const templates = await sql`
           select name, language, status, category, body, param_count from company_whatsapp_templates
            where company_id = get_current_company_id() and upper(status) = 'APPROVED'
            order by name, language`
-        return { can: !!can?.ok, templates }
+        return { can, templates }
       }),
     )
     const conn = await attempt(c, 'whatsapp.crew_number', () => connection(c))
@@ -128,7 +128,7 @@ export const crewWhatsappRoutes = new Hono<AppEnv>()
     return c.json(
       crewWhatsappSetup.parse({
         connected: w?.status === 'connected',
-        entitled: out.can,
+        entitled: w?.provider === 'meta' ? out.can.meta : out.can.wasender,
         display_phone: w?.display_phone ?? null,
         provider: w?.provider ?? 'meta',
         text: w?.crew_text ?? null,

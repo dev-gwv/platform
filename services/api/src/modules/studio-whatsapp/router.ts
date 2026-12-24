@@ -16,7 +16,7 @@ import { open, seal, secretBoxReady, whatsappPin } from '../../lib/secret-box'
 import { GraphError, exchangeCode, readNumber, readTemplates, registerNumber, subscribeApp } from '../../lib/studio-whatsapp'
 import { log } from '../../lib/log'
 import { apiOrigin } from '../../lib/request-origin'
-import { MANAGERS, guard, token } from './shared'
+import { MANAGERS, guard, plansWays, token } from './shared'
 
 /**
  * The studio's own WhatsApp number (0203), under /whatsapp. Owners and
@@ -97,16 +97,17 @@ export const studioWhatsappRouter = new Hono<AppEnv>()
   .get('/', async (c) => {
     const out = await attempt(c, 'whatsapp.status', () =>
       withUser(c.env, c.get('auth').userId, async (sql) => {
-        const [can] = await sql<{ ok: boolean }[]>`select company_can(get_current_company_id(), 'whatsapp_api') as ok`
+        const can = await plansWays(sql)
         const [w] = await sql`select * from company_whatsapp_status()`
-        return { can: !!can?.ok, w }
+        return { can, w }
       }),
     )
     if (!out) fail(400, 'We could not load your WhatsApp connection.')
     const { app_id, config } = { app_id: c.env.META_APP_ID, config: c.env.WHATSAPP_CONFIG_ID }
     const w = out.w as Record<string, unknown> | undefined
     const status: WhatsappStatus = {
-      entitled: out.can,
+      entitled: w?.['provider'] === 'meta' ? out.can.meta : out.can.wasender,
+      meta: out.can.meta,
       ready: secretBoxReady(c.env),
       embedded: app_id && config && c.env.META_APP_SECRET ? { app_id, config_id: config } : null,
       connection: w
@@ -135,7 +136,7 @@ export const studioWhatsappRouter = new Hono<AppEnv>()
   })
 
   .post('/connect', async (c) => {
-    await guard(c)
+    await guard(c, 'meta')
     const parsed = whatsappConnectRequest.safeParse(await c.req.json().catch(() => ({})))
     if (!parsed.success) fail(422, parsed.error.issues[0]?.message ?? 'Please check the details.')
     await saveConnection(c, { ...parsed.data, via: 'manual' })
@@ -145,7 +146,7 @@ export const studioWhatsappRouter = new Hono<AppEnv>()
   // Embedded Signup: the browser hands us Facebook's one-time code and the
   // ids of the number the owner picked; the token never touches the browser.
   .post('/embedded', async (c) => {
-    await guard(c)
+    await guard(c, 'meta')
     const { META_APP_ID: appId, META_APP_SECRET: secret } = c.env
     if (!appId || !secret || !c.env.WHATSAPP_CONFIG_ID) fail(503, '"Connect with Facebook" is not set up on this server.')
     const parsed = whatsappEmbeddedRequest.safeParse(await c.req.json().catch(() => ({})))
@@ -174,7 +175,7 @@ export const studioWhatsappRouter = new Hono<AppEnv>()
   })
 
   .post('/templates/sync', async (c) => {
-    await guard(c)
+    await guard(c, 'meta')
     const companyId = c.get('auth').companyId
     const conn = await attempt(c, 'whatsapp.sync_read', () =>
       withService(c.env, (sql) => sql<{ access_token_enc: string; waba_id: string }[]>`

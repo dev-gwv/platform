@@ -36,7 +36,7 @@ export const wasenderRoutes = new Hono<AppEnv>()
 
   // Connect, or put in a new key.
   .post('/connect', async (c: Context<AppEnv>) => {
-    await guard(c)
+    await guard(c, 'wasender')
     const parsed = wasenderConnectRequest.safeParse(await c.req.json().catch(() => ({})))
     if (!parsed.success) fail(422, parsed.error.issues[0]?.message ?? 'Paste your Wasender API key.')
     const auth = c.get('auth')
@@ -75,7 +75,7 @@ export const wasenderRoutes = new Hono<AppEnv>()
 
   // Look at the link again, now ("I have scanned the QR").
   .post('/check', async (c) => {
-    await guard(c)
+    await guard(c, 'wasender')
     const companyId = c.get('auth').companyId
     const rows = await attempt(c, 'whatsapp.wasender_read', () =>
       withService(c.env, (sql) => sql<{ access_token_enc: string }[]>`
@@ -100,7 +100,7 @@ export const wasenderRoutes = new Hono<AppEnv>()
 
   // The webhook secret, and whether unknown numbers become leads.
   .patch('/', async (c) => {
-    await guard(c)
+    await guard(c, 'wasender')
     const parsed = wasenderSettingsRequest.safeParse(await c.req.json().catch(() => ({})))
     if (!parsed.success) fail(422, parsed.error.issues[0]?.message ?? 'Please check the details.')
     const companyId = c.get('auth').companyId
