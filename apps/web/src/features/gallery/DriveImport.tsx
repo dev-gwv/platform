@@ -13,7 +13,7 @@ import { NewBadge } from '@/shared/ui/new-badge'
 import { Segmented } from '@/shared/ui/segmented'
 import { cn } from '@/shared/ui/cn'
 import { expandDrive, readDrivePicker, useDriveImports, useOpenFramelineHome, useStartDriveImport, useStopDriveImport } from './api'
-import { albumGroups, finishedLine, importLine, importRequest, importShare, leftOut, LOOSE, photosLabel } from './drive-import'
+import { albumGroups, finishedLine, importLine, importRequest, importShare, leftOut, LOOSE, MAX_PHOTOS, mergePicked, photosLabel } from './drive-import'
 import { pickFromDrive } from './drive-picker'
 import { GoogleDriveIcon } from './GoogleDriveIcon'
 import { upgradeWord } from '@/shared/platform/store-app'
@@ -24,7 +24,8 @@ type Quality = 'web' | 'original'
  * Import from Google Drive, here on the Gallery tab (owner, 31 Oct: "users can
  * import images directly from gdrive into the app"). Google's picker opens on
  * this page; the studio checks what will come in (each folder an album, named
- * as they like) and presses Import; Frameline copies the photos into the
+ * as they like), opens any folder Google kept shut, adds more photos to the
+ * same import, and presses Import; Frameline copies the photos into the
  * gallery in the background. Connecting Drive stays Frameline's: the owner's
  * press opens Frameline's Google Drive settings, anyone else is told to ask them.
  * Pro and above only (owner, 31 Oct; 0292): on Starter the button stays, with
@@ -48,19 +49,24 @@ export function DriveImportButton({
   const connect = useOpenFramelineHome()
   const [busy, setBusy] = useState(false)
   const [picked, setPicked] = useState<DriveExpand | null>(null)
+  // The check window steps aside while Google's is open: an open dialog makes everything outside it unclickable.
+  const [inPicker, setInPicker] = useState(false)
 
   if (!drive?.import_available) return null
   const ready = drive.connected && !drive.needs_reconnect
 
-  const choose = async () => {
-    setPicked(null)
+  /** Adds to what is already picked. `folder`: opens Google's window inside it. */
+  const choose = async (folder?: { id: string; name: string }) => {
     setBusy(true)
     try {
       // Asked for at the press: the token lasts an hour at most.
       const cfg = await readDrivePicker(projectId)
       // The UI preview has no Google: it picks a sample folder.
-      const ids = MOCK_ENABLED ? ['sampleFolder01'] : await pickFromDrive(cfg)
-      if (ids.length) setPicked(await expandDrive(projectId, ids))
+      if (!MOCK_ENABLED) setInPicker(true)
+      const ids = MOCK_ENABLED ? [folder ? 'samplePhotos1' : 'sampleFolder01'] : await pickFromDrive(cfg, folder).finally(() => setInPicker(false))
+      if (!ids.length) return
+      const got = await expandDrive(projectId, ids)
+      setPicked((had) => mergePicked(had, got, folder))
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Google Drive didn’t open. Please try again.')
     } finally {
@@ -93,7 +99,15 @@ export function DriveImportButton({
         <NewBadge feature="galleryDrive" />
       </Button>
       {picked && (
-        <ReviewDialog projectId={projectId} projectName={projectName} picked={picked} onPickAgain={() => void choose()} onClose={() => setPicked(null)} />
+        <ReviewDialog
+          open={!inPicker}
+          busy={busy}
+          projectId={projectId}
+          projectName={projectName}
+          picked={picked}
+          onAdd={(folder) => void choose(folder)}
+          onClose={() => setPicked(null)}
+        />
       )}
     </>
   )
@@ -101,16 +115,21 @@ export function DriveImportButton({
 
 /** What will come in: one album per folder (renamed in place), what is left out, the quality, Import. */
 function ReviewDialog({
+  open,
+  busy,
   projectId,
   projectName,
   picked,
-  onPickAgain,
+  onAdd,
   onClose,
 }: {
+  open: boolean
+  /** Google's window is opening, or what was picked is being read. */
+  busy: boolean
   projectId: string
   projectName: string
   picked: DriveExpand
-  onPickAgain: () => void
+  onAdd: (folder?: { id: string; name: string }) => void
   onClose: () => void
 }) {
   const start = useStartDriveImport(projectId)
@@ -129,10 +148,12 @@ function ReviewDialog({
     })
 
   return (
-    <Dialog open onOpenChange={(v) => !v && onClose()}>
+    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       <DialogContent className="sm:max-w-lg" title="Import from Google Drive" description={`Into ${projectName}’s gallery. Each folder becomes an album.`}>
         {groups.length === 0 ? (
-          <p className="rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-sm">Nothing in what you picked is a photo the gallery can take.</p>
+          !picked.closed_folders.length && (
+            <p className="rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-sm">Nothing in what you picked is a photo the gallery can take.</p>
+          )
         ) : (
           <ul className="flex flex-col gap-2">
             {groups.map((g) => (
@@ -152,10 +173,33 @@ function ReviewDialog({
             ))}
           </ul>
         )}
-        {picked.closed_folders.length > 0 && (
+        {picked.closed_folders.length > 0 ? (
+          <div className="flex flex-col gap-2 rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
+            <p>
+              Google shows us only the photos you select, not whole folders. Open {picked.closed_folders.length === 1 ? 'the folder' : 'each folder'} here, click
+              one photo, press <b>End</b> until you reach the last one, then <b>Ctrl+A</b> and Select.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {picked.closed_folders.map((f) => (
+                <Button key={f.id} variant="outline" size="sm" disabled={busy} onClick={() => onAdd(f)} className="max-w-full">
+                  <Folder aria-hidden /> <span className="truncate">Open {f.name}</span>
+                </Button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            Some missing? Press Add more photos and open the folder. Google selects 50 at a time: click one photo, press End until the last one, then Ctrl+A.
+          </p>
+        )}
+        {picked.unreadable > 0 && (
           <p className="rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
-            Google didn’t let us look inside {picked.closed_folders.map((f) => `“${f.name}”`).join(', ')}. Press Pick again, open the folder and select the
-            photos in it (Ctrl+A selects them all).
+            Google didn’t let us open {photosLabel(picked.unreadable)} you picked. Press Add more photos and select them again.
+          </p>
+        )}
+        {count > MAX_PHOTOS && (
+          <p className="rounded-md border border-warning/50 bg-warning/10 px-3 py-2 text-sm">
+            One import takes up to {photosLabel(MAX_PHOTOS)}. Close this and bring them in two or more goes.
           </p>
         )}
         {out && <p className="text-xs text-muted-foreground">Left out: {out}.</p>}
@@ -176,10 +220,10 @@ function ReviewDialog({
           </p>
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onPickAgain}>
-            Pick again
+          <Button variant="outline" onClick={() => onAdd()} disabled={busy || start.isPending}>
+            {busy ? 'Opening…' : 'Add more photos'}
           </Button>
-          <Button onClick={begin} disabled={count === 0 || start.isPending} className={count > 0 ? 'ipc-nudge' : undefined}>
+          <Button onClick={begin} disabled={count === 0 || count > MAX_PHOTOS || busy || start.isPending} className={count > 0 ? 'ipc-nudge' : undefined}>
             <GoogleDriveIcon /> {start.isPending ? 'Starting…' : `Import ${photosLabel(count)}`}
           </Button>
         </DialogFooter>

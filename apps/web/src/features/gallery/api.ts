@@ -9,9 +9,11 @@ import {
   galleryList,
   galleryOpenLink,
   projectGallery,
+  type DriveExpand,
   type DriveImportRequest,
 } from '@ipc/contracts'
 import { ApiError, callApi } from '@/shared/api/client'
+import { mergePicked } from './drive-import'
 import { useMarkPhotoSharingUsed } from '@/shared/ui/new-badge'
 import { useTalkToUs } from '@/features/billing/talk-to-us'
 import { inStoreApp } from '@/shared/platform/store-app'
@@ -122,8 +124,21 @@ function useOpenFrameline<To extends string>(path: string, photoSharing = false)
  */
 export const readDrivePicker = (projectId: string) => callApi(`/projects/${projectId}/gallery/drive/picker`, { responseSchema: drivePicker })
 
-export const expandDrive = (projectId: string, ids: string[]) =>
-  callApi(`/projects/${projectId}/gallery/drive/expand`, { method: 'POST', body: { ids }, responseSchema: driveExpand })
+/** Fifty at a time, three together: Frameline asks Google about every photo, and one long request would time out. */
+export async function expandDrive(projectId: string, ids: string[]): Promise<DriveExpand> {
+  const parts: string[][] = []
+  for (let i = 0; i < ids.length; i += 50) parts.push(ids.slice(i, i + 50))
+  let all: DriveExpand = { items: [], closed_folders: [], unreadable: 0 }
+  for (let i = 0; i < parts.length; i += 3) {
+    const got = await Promise.all(
+      parts.slice(i, i + 3).map((part) =>
+        callApi(`/projects/${projectId}/gallery/drive/expand`, { method: 'POST', body: { ids: part }, responseSchema: driveExpand, timeoutMs: 40_000 }),
+      ),
+    )
+    for (const g of got) all = mergePicked(all, g)
+  }
+  return all
+}
 
 const importsKey = (projectId: string) => ['projects', projectId, 'gallery', 'drive-imports'] as const
 
@@ -142,7 +157,7 @@ export function useStartDriveImport(projectId: string) {
   const talk = useTalkToUs()
   return useMutation({
     mutationFn: (body: DriveImportRequest) =>
-      callApi(`/projects/${projectId}/gallery/drive/imports`, { method: 'POST', body, responseSchema: driveImport }),
+      callApi(`/projects/${projectId}/gallery/drive/imports`, { method: 'POST', body, responseSchema: driveImport, timeoutMs: 40_000 }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: importsKey(projectId) })
       void qc.invalidateQueries({ queryKey: ['galleries', 'account'] })

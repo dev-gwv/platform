@@ -687,6 +687,9 @@ function baseMock(path: string, method: string, body?: unknown): unknown {
     return { access_token: 'sample', expires_at: '2026-10-31T12:00:00Z', api_key: 'sample', app_id: null }
   if (method === 'POST' && /^\/projects\/[^/]+\/gallery\/drive\/expand$/.test(path)) {
     const f = (id: string, folder: string | null, over: Record<string, unknown> = {}) => ({ id, name: `${id}.JPG`, mime_type: 'image/jpeg', size: 4_200_000, folder_path: folder, importable: true, reason: null, ...over })
+    // The folder Google kept shut, opened (its own photos, picked one by one).
+    if ((body as { ids?: string[] } | undefined)?.ids?.[0] === 'samplePhotos1')
+      return { items: Array.from({ length: 62 }, (_, i) => f(`RECEP_${4000 + i}`, null)), closed_folders: [], unreadable: 2 }
     return {
       items: [
         ...Array.from({ length: 84 }, (_, i) => f(`HALDI_${1000 + i}`, 'Haldi')),
@@ -694,7 +697,8 @@ function baseMock(path: string, method: string, body?: unknown): unknown {
         ...Array.from({ length: 3 }, (_, i) => f(`RAW_${3000 + i}`, 'Haldi', { name: `RAW_${3000 + i}.CR3`, mime_type: 'image/x-canon-cr3', importable: false, reason: 'RAW and other camera files aren’t imported yet' })),
         f('COUPLE_0001', null),
       ],
-      closed_folders: [],
+      closed_folders: [{ id: 'sampleReception', name: 'Reception' }],
+      unreadable: 0,
     }
   }
   if (/^\/projects\/[^/]+\/gallery\/drive\/imports/.test(path)) {

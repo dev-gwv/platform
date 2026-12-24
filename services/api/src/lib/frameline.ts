@@ -21,6 +21,8 @@ import type { AuthContext, Env } from '../context'
 const ISSUER = 'studioautopilot'
 const LIFETIME_SEC = 60
 const TIMEOUT_MS = 10_000
+/** Reading a big Drive pick and starting its import: Frameline asks Google about every photo picked. */
+const DRIVE_TIMEOUT_MS = 25_000
 
 /** Both settings, or the add-on is not connected. */
 export function framelineConnected(env: Pick<Env, 'FRAMELINE_API_URL' | 'FRAMELINE_SECRET'>): boolean {
@@ -212,14 +214,14 @@ export function refusalKind(status: number, code: string | undefined): Frameline
   return 'refused'
 }
 
-async function call<T>(env: Env, p: FramelinePerson, method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown, fetchImpl: FetchLike = fetch): Promise<FramelineResult<T>> {
+async function call<T>(env: Env, p: FramelinePerson, method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown, fetchImpl: FetchLike = fetch, timeoutMs = TIMEOUT_MS): Promise<FramelineResult<T>> {
   if (!framelineConnected(env)) return { ok: false, kind: 'not_connected', status: 0 }
   if (nameMissing(p)) {
     console.error(`[frameline] ${method} ${path} not sent: the studio's name could not be read`)
     return { ok: false, kind: 'no_name', status: 0 }
   }
   const abort = new AbortController()
-  const timer = setTimeout(() => abort.abort(), TIMEOUT_MS)
+  const timer = setTimeout(() => abort.abort(), timeoutMs)
   try {
     const res = await fetchImpl(`${base(env)}/v1/integrations/studioautopilot${path}`, {
       method,
@@ -328,8 +330,8 @@ export function expandDriveItems(
   p: FramelinePerson,
   ids: string[],
   fetchImpl?: FetchLike,
-): Promise<FramelineResult<{ items: FramelineDriveItem[]; closedFolders: { id: string; name: string }[] }>> {
-  return call(env, p, 'POST', '/drive/expand', { ids }, fetchImpl)
+): Promise<FramelineResult<{ items: FramelineDriveItem[]; closedFolders: { id: string; name: string }[]; unreadable?: number }>> {
+  return call(env, p, 'POST', '/drive/expand', { ids }, fetchImpl, DRIVE_TIMEOUT_MS)
 }
 
 /** Copies picked Drive files into the project's gallery; Frameline does it in the background. */
@@ -340,7 +342,7 @@ export function startDriveImport(
   input: { name: string; quality: 'web' | 'original'; items: { fileId: string; name: string; size: number; mimeType: string; albumName: string }[] },
   fetchImpl?: FetchLike,
 ): Promise<FramelineResult<FramelineDriveImport>> {
-  return call(env, p, 'POST', `/events/${encodeURIComponent(projectId)}/drive-imports`, { ...input, watermark: false }, fetchImpl)
+  return call(env, p, 'POST', `/events/${encodeURIComponent(projectId)}/drive-imports`, { ...input, watermark: false }, fetchImpl, DRIVE_TIMEOUT_MS)
 }
 
 /** The project gallery's Drive imports, newest first. */

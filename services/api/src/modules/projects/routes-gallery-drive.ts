@@ -82,6 +82,7 @@ export const projectGalleryDriveRoutes = new Hono<AppEnv>()
           reason: i.reason ?? null,
         })),
         closed_folders: r.data.closedFolders,
+        unreadable: r.data.unreadable ?? 0,
       }),
     )
   })

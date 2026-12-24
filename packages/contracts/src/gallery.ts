@@ -200,10 +200,14 @@ export const driveItem = z.object({
 })
 export type DriveItem = z.infer<typeof driveItem>
 
-/** What the picked files and folders hold. `closed_folders`: Google would not let Frameline look inside. */
+/**
+ * What the picked files and folders hold. `closed_folders`: Google would not let Frameline look inside (it shows an
+ * app only the photos that were picked). `unreadable`: picked photos Google would not let it open.
+ */
 export const driveExpand = z.object({
   items: z.array(driveItem),
   closed_folders: z.array(z.object({ id: z.string(), name: z.string() })),
+  unreadable: z.number().int().default(0),
 })
 export type DriveExpand = z.infer<typeof driveExpand>
 

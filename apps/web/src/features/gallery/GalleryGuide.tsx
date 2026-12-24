@@ -14,7 +14,7 @@ const STEPS = [
   { title: 'Create the gallery', text: 'One link and one PIN for this project’s guests.' },
   {
     title: 'Bring the photos in',
-    text: 'Import from Google Drive: pick folders, each becomes an album, and it keeps going if you leave the page. Or Open gallery to upload from your computer.',
+    text: 'Import from Google Drive: open a folder and select its photos, and it keeps going if you leave the page. Or Open gallery to upload from your computer.',
   },
   { title: 'Share it', text: 'Send to the client on WhatsApp with the link and PIN, or Download QR for the venue. The client’s tracking page shows it too.' },
 ] as const

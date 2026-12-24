@@ -1,4 +1,4 @@
-import type { DriveImport, DriveImportRequest, DriveItem } from '@ipc/contracts'
+import type { DriveExpand, DriveImport, DriveImportRequest, DriveItem } from '@ipc/contracts'
 
 /**
  * Import from Google Drive on the Gallery tab, the parts with no screen: what
@@ -8,6 +8,22 @@ import type { DriveImport, DriveImportRequest, DriveItem } from '@ipc/contracts'
 /** Photos picked one by one (not inside a picked folder) go to one album. */
 export const LOOSE = ''
 export const LOOSE_ALBUM = 'From Google Drive'
+
+/** The most one import takes. */
+export const MAX_PHOTOS = 5000
+
+/**
+ * Adds a pick to what is already picked: Google's window holds one folder at a
+ * time. `folder` is the one it was opened in, so its photos go to its album and
+ * it is no longer closed. A photo picked twice counts once.
+ */
+export function mergePicked(had: DriveExpand | null, got: DriveExpand, folder?: { id: string; name: string }): DriveExpand {
+  const items = new Map((had?.items ?? []).map((i) => [i.id, i]))
+  for (const i of got.items) if (!items.has(i.id)) items.set(i.id, folder ? { ...i, folder_path: i.folder_path ?? folder.name } : i)
+  const closed = new Map([...(had?.closed_folders ?? []), ...got.closed_folders].map((f) => [f.id, f]))
+  if (folder && got.items.length) closed.delete(folder.id)
+  return { items: [...items.values()], closed_folders: [...closed.values()], unreadable: (had?.unreadable ?? 0) + got.unreadable }
+}
 
 export interface AlbumGroup {
   /** The folder path, or LOOSE. */

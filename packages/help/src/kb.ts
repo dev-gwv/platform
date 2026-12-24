@@ -633,10 +633,10 @@ export const KB: readonly KbArticle[] = [
     menu: 'A project → Post-Production → Gallery; connect it on Photo sharing',
     keywords: ['google drive', 'drive', 'gdrive', 'import', 'folder', 'originals', 'full size', 'storage', 'gallery', 'frameline', 'album', 'pro'],
     body: [
-      'First the studio\'s owner connects Google Drive once, from the **Google Drive** card on **Photo sharing** (also on **Settings → Messages & lists → Messaging → Gallery**, or **Connect Google Drive** on a project\'s Gallery tab). Google asks to allow it. The gallery app only sees the files you pick. Anyone else reads that the studio owner connects it.',
-      'Then open the project\'s **Post-Production → Gallery** and press **Import from Google Drive**. Google\'s own window opens right there: pick folders or photos and press Select.',
+      'First the studio\'s owner connects Google Drive once, from the **Google Drive** card on **Photo sharing** (also on **Settings → Messages & lists → Messaging → Gallery**, or **Connect Google Drive** on a project\'s Gallery tab). The gallery app only sees the files you pick.',
+      'Then open the project\'s **Post-Production → Gallery** and press **Import from Google Drive**. In Google\'s window open the folder, click one photo, press **End** until you reach the last one, then **Ctrl+A** and **Select** (Google selects only the 50 at a time it has loaded).',
       'Check what will come in: each folder becomes an album (type a new name in its box), and RAW camera files, videos and files over 200 MB are left out. Pick **Standard** or **Original files** (full quality, counts double), then press **Import**. Photos already in the gallery are skipped.',
-      'The import runs by itself: a line on the Gallery tab shows how many are in, with **Stop**, and you can leave the page. If Google would not let the app look inside a folder, press **Pick again**, open the folder and select the photos in it (Ctrl+A).',
+      'The import runs by itself: a line on the Gallery tab shows how many are in, with **Stop**, and you can leave the page. Picked a whole folder? Press **Open** with its name and select its photos there. **Add more photos** brings in another folder.',
       'Import from Google Drive comes with **Pro** and **Studio Max** (Diamond too) and the free trial, not Starter; on Starter the button shows a lock and **Upgrade**. Galleries, the link, PIN and QR work on every plan.',
       'To keep the full-size photos in your own Drive, turn on **Keep full-size photos in Google Drive** before **Create gallery**.',
     ],

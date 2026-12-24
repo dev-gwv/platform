@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DriveImport, DriveItem } from '@ipc/contracts'
-import { albumGroups, finishedLine, importLine, importRequest, importShare, leftOut } from './drive-import'
+import { albumGroups, finishedLine, importLine, importRequest, importShare, leftOut, mergePicked } from './drive-import'
 
 const photo = (id: string, folder: string | null, over: Partial<DriveItem> = {}): DriveItem => ({
   id,
@@ -50,6 +50,28 @@ describe('what was picked becomes albums', () => {
       ['c1', 'Haldi – Candids'],
       ['one', 'From Google Drive'],
     ])
+  })
+})
+
+describe('several picks make one import', () => {
+  const closed = { id: 'fold1', name: 'Reception' }
+  const first = { items: [photo('one', null)], closed_folders: [closed], unreadable: 1 }
+
+  it('photos picked inside a folder Google kept shut go to its album, and it is no longer shut', () => {
+    const all = mergePicked(first, { items: [photo('r1', null), photo('r2', null)], closed_folders: [], unreadable: 0 }, closed)
+    expect(albumGroups(all.items).map((g) => [g.album, g.count])).toEqual([['From Google Drive', 1], ['Reception', 2]])
+    expect(all.closed_folders).toEqual([])
+    expect(all.unreadable).toBe(1)
+  })
+
+  it('counts a photo picked twice once, in the album it had', () => {
+    const all = mergePicked(first, { items: [photo('one', null), photo('two', null)], closed_folders: [], unreadable: 0 })
+    expect(all.items.map((i) => i.id)).toEqual(['one', 'two'])
+    expect(mergePicked(first, { items: [photo('one', null)], closed_folders: [], unreadable: 0 }, closed).items[0]?.folder_path).toBeNull()
+  })
+
+  it('keeps the folder shut when nothing in it was picked', () => {
+    expect(mergePicked(first, { items: [], closed_folders: [], unreadable: 2 }, closed)).toMatchObject({ closed_folders: [closed], unreadable: 3 })
   })
 })
 
