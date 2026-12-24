@@ -4954,7 +4954,7 @@ function extraMock(path: string, q: URLSearchParams, method: string, body?: unkn
   if (method === 'GET' && path === '/meta/connect-url')
     return { connect_url: 'https://www.facebook.com/dialog/oauth?client_id=demo', app_id: 'demo', redirect_uri: 'https://studioautopilot.in/meta/callback', missing_config: [] }
   if (method === 'GET' && path === '/meta/pages') return []
-  if (method === 'GET' && path === '/whatsapp') return { entitled: false, ready: true, embedded: null, connection: null }
+  if (method === 'GET' && path === '/whatsapp') return { entitled: true, meta: false, ready: true, embedded: null, connection: null }
   if (method === 'GET' && path === '/work/reminder-settings') return { enabled: true, reminder_days: [3, 1, 0] }
 
   // ── projects ───────────────────────────────────────────────────────────
