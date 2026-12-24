@@ -164,7 +164,7 @@ export function HelpWhatsAppPage() {
       </header>
       <main className="mx-auto max-w-3xl px-4 pb-16 pt-8">
         <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Connect your own WhatsApp number</h1>
-        <p className="mt-1 text-muted-foreground">Comes with the Studio Max plan. There are two ways; pick one.</p>
+        <p className="mt-1 text-muted-foreground">A WasenderAPI key works on every plan; Meta's official number comes with Studio Max.</p>
         <Steps title="With WasenderAPI" note="Your everyday WhatsApp number, in a few minutes." steps={WASENDER} />
         <Steps title="With Meta, the official way" note="A number that is not on the WhatsApp app. About 30 minutes, once." steps={STEPS} />
       </main>

@@ -54,7 +54,10 @@ export const whatsappSendRequest = z.object({
 export type WhatsappSendRequest = z.input<typeof whatsappSendRequest>
 
 export const whatsappStatus = z.object({
+  /** The plan has the way this studio is connected; not connected yet, at least Wasender (every plan, 0347). */
   entitled: z.boolean(),
+  /** The plan has Meta's official number too. Missing from an API not yet on 0347: the web goes live first. */
+  meta: z.boolean().default(false),
   /** The server can store a token (WHATSAPP_TOKEN_KEY is set). */
   ready: z.boolean(),
   /** "Connect with Facebook" is set up on this server. */

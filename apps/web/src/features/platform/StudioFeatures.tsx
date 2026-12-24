@@ -4,7 +4,7 @@ import { useSetStudioFeature, useStudioFeatures } from '@/features/crm-sequences
 
 const FEATURES: { key: EntitlementKey; label: string; description: string }[] = [
   { key: 'sequences_auto', label: 'Automatic follow-ups', description: 'Sequence emails send by themselves' },
-  { key: 'whatsapp_api', label: 'Own WhatsApp number', description: 'Connect their WhatsApp Business number' },
+  { key: 'whatsapp_api', label: 'Official WhatsApp number', description: "Connect Meta's WhatsApp Business number. A WasenderAPI key works on every plan" },
   { key: 'instagram_dm', label: 'Instagram messages', description: 'Messages become leads. Test studios only until Meta approves it' },
   { key: 'white_label', label: 'White label', description: 'No Studio AutoPilot on anything a client sees' },
   { key: 'success_zoom', label: 'Zoom attendance', description: 'Success Tracker reads attendance from our Zoom account. Only for studios whose classes run on it' },

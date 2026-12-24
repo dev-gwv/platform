@@ -214,7 +214,7 @@ export const KB: readonly KbArticle[] = [
     body: [
       'Tick leads on the board or the list to get the bulk bar: move the stage, set labels, quality or owner, **Give to…** someone, or delete, all at once. There is no message to all of them from here.',
       '**Send now** is the list of messages your follow-up sequences wrote. Each waits for one tap, which opens WhatsApp or mail with the words typed in, from your own phone.',
-      'Your own WhatsApp number sending by itself is part of Studio Max — **Plan & billing** says what yours includes.',
+      'Connect your own WhatsApp number with a **WasenderAPI key** (every plan) and they send by themselves, one at a time: **Settings → Messages & lists → WhatsApp**.',
     ],
   },
   {
@@ -1124,7 +1124,7 @@ export const KB: readonly KbArticle[] = [
     to: '/help/whatsapp',
     keywords: ['own number', 'business api', 'meta app', 'waba', 'sender'],
     body: [
-      'Messages can go out from your studio\'s own WhatsApp number instead of a shared one. **Plan & billing** says whether your plan includes it. There are two ways: **WasenderAPI key** (your everyday number, a few minutes) and **Meta (official)** (about 30 minutes, once).',
+      'Messages can go out from your studio\'s own WhatsApp number instead of a shared one. There are two ways: **WasenderAPI key** (every plan, your everyday number, a few minutes) and **Meta (official)** (Studio Max, about 30 minutes, once).',
       'For Meta you need a number that is **not** currently on the WhatsApp or WhatsApp Business app — if it is, delete that account first, or use a fresh number.',
       'Then: open a Meta Business account, connect (the easy way is the guided flow; the manual way is making your own Meta app), copy the two IDs it gives you, make a permanent token, point the webhook at us so replies come back in, and submit your templates before going live.',
       'The full step-by-step for both is on the WhatsApp setup page.',
@@ -1141,7 +1141,7 @@ export const KB: readonly KbArticle[] = [
       'It works with the WhatsApp you use every day. Make a session at wasenderapi.com, scan its QR code from your phone (WhatsApp → Linked devices), copy the session\'s API key, and paste it on **Settings → Messages & lists → WhatsApp** under **WasenderAPI key**. Never send the key to anybody, us included.',
       '**Send a test to yourself** checks it. After that, follow-ups and crew messages go by themselves, one at a time, and the WhatsApp buttons on leads, invoices and payment reminders open a box with **Send** in it.',
       'For replies to land on the lead, copy the address under **Replies on the lead** into the session\'s Webhook in Wasender. **A new number becomes a new lead** is off until you turn it on.',
-      'Wasender is not WhatsApp\'s official service: WhatsApp can block a number that messages many strangers. It comes with the plan that includes your own WhatsApp number, and Wasender charges its own fee.',
+      'Wasender is not WhatsApp\'s official service: WhatsApp can block a number that messages many strangers. It works on every plan and in the free trial; Wasender charges its own fee.',
     ],
   },
   {

@@ -65,7 +65,11 @@ function Whatsapp() {
       {!s.entitled ? (
         <Card>
           <CardContent className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
-            <Lock className="size-4 shrink-0" /> Your own WhatsApp number comes with the higher plan. Until then, WhatsApp follow-ups wait in{' '}
+            <Lock className="size-4 shrink-0" />{' '}
+            {s.connection?.provider === 'meta'
+              ? "Your plan no longer has WhatsApp's official number."
+              : 'Your plan has ended, so messages do not go from your own number.'}{' '}
+            WhatsApp follow-ups wait in{' '}
             <Link to="/follow-ups/send" className="font-medium text-primary hover:underline">
               Send now
             </Link>{' '}
@@ -85,7 +89,7 @@ function Whatsapp() {
           </CardContent>
         </Card>
       ) : canManage ? (
-        <Connect embedded={s.embedded} />
+        <Connect embedded={s.embedded} meta={s.meta} />
       ) : (
         <Card>
           <CardContent className="p-4 text-sm text-muted-foreground">Ask the studio owner or an admin to connect WhatsApp.</CardContent>
@@ -97,7 +101,7 @@ function Whatsapp() {
 }
 
 /** Two ways to a number of their own: an ordinary WhatsApp through Wasender, or Meta's official one. */
-function Connect({ embedded }: { embedded: WhatsappStatus['embedded'] }) {
+function Connect({ embedded, meta }: { embedded: WhatsappStatus['embedded']; meta: boolean }) {
   const [way, setWay] = useState<'wasender' | 'meta'>('wasender')
   return (
     <>
@@ -112,7 +116,15 @@ function Connect({ embedded }: { embedded: WhatsappStatus['embedded'] }) {
         ]}
       />
       {way === 'meta' ? (
-        <ConnectMeta embedded={embedded} />
+        meta ? (
+          <ConnectMeta embedded={embedded} />
+        ) : (
+          <Card>
+            <CardContent className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
+              <Lock className="size-4 shrink-0" /> WhatsApp's official number comes with Studio Max. A WasenderAPI key works on every plan.
+            </CardContent>
+          </Card>
+        )
       ) : (
         <Card>
           <CardContent className="p-4">

@@ -64,6 +64,30 @@ beforeEach(async () => {
   `)
 })
 
+describe('which plan has it (0347)', () => {
+  const ok = () => one<{ ok: boolean }>(`select crm_whatsapp_connected('${COMPANY}') as ok`).then((r) => r.ok)
+  const until = (trial: string, plan: string) =>
+    db.exec(`update companies set grandfathered_until = ${trial}, plan_expiry = ${plan}, grace_until = null where id = '${COMPANY}'`)
+
+  it('Wasender works on a trial and on any running plan, and stops when both have ended', async () => {
+    await db.exec(`delete from company_entitlements`)
+    await until(`now() + interval '5 days'`, 'null')
+    expect(await ok()).toBe(true)
+    await until(`now() - interval '5 days'`, `now() + interval '5 days'`)
+    expect(await ok()).toBe(true)
+    await until(`now() - interval '5 days'`, `now() - interval '1 day'`)
+    expect(await ok()).toBe(false)
+    await until(`now() + interval '30 days'`, 'null')
+  })
+
+  it("Meta's official number still needs the switch", async () => {
+    await db.exec(`update company_whatsapp set provider = 'meta', waba_id = '1234567890'`)
+    expect(await ok()).toBe(true)
+    await db.exec(`delete from company_entitlements`)
+    expect(await ok()).toBe(false)
+  })
+})
+
 describe('a studio on WasenderAPI', () => {
   it('may write any time with its own words, until the link breaks', async () => {
     const can = () => one<{ ok: boolean }>(`select crm_whatsapp_can_send('${COMPANY}', '${LEAD}', false) as ok`).then((r) => r.ok)
