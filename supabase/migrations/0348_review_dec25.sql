@@ -1,0 +1,6 @@
+-- 0348: plans a studio pays for itself by Razorpay become rows on the owner's
+-- Google Sheet (Sales & access, 0319), and the SQL fixes from the 25 Dec review
+-- of what went live since the December audit (0344-0347).
+--
+-- Claimed 25 Dec 2026; the body follows in the same number (migrate.sh skips a
+-- header-only file without recording it, 0314).
