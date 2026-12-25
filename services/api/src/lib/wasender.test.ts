@@ -46,8 +46,18 @@ describe('WasenderAPI (0346)', () => {
     await expect(send()).rejects.toMatchObject({ fault: 'slow', retryAfter: 42 })
     wasender(() => answer({ success: false, message: 'JID does not exist on WhatsApp.' }, 422))
     await expect(send()).rejects.toMatchObject({ fault: 'refused', message: 'JID does not exist on WhatsApp.' })
-    wasender(() => new Response('<html>', { status: 502 }))
+    wasender(() => answer({ success: false, message: 'Server error' }, 500))
     await expect(send()).rejects.toMatchObject({ fault: 'down' })
+  })
+
+  it('a gateway that gave up on a send may have delivered it, so that is not tried again either', async () => {
+    for (const status of [502, 504, 524]) {
+      wasender(() => new Response('<html>', { status }))
+      await expect(send()).rejects.toMatchObject({ fault: 'unsure' })
+    }
+    // A question is only a question: asking again is safe.
+    wasender(() => new Response('<html>', { status: 502 }))
+    await expect(wasenderStatus('k')).rejects.toMatchObject({ fault: 'down' })
   })
 
   it('a send with no answer may have gone, so it is never one to try again', async () => {

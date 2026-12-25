@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { supportTicket } from '@ipc/contracts'
-import { appsScript, cell, istDay, istStamp, readScriptReply, saleRow, saleWords, SALES_HEADERS, SUPPORT_HEADERS, supportRow } from './sheet-sync'
+import { appsScript, cell, istDay, istStamp, paidRow, readScriptReply, saleRow, saleWords, SALES_HEADERS, SUPPORT_HEADERS, supportRow } from './sheet-sync'
 
 describe('the sales sheet (0319)', () => {
   it('keeps a value Sheets would run as a formula as text', () => {
@@ -40,6 +40,24 @@ describe('the sales sheet (0319)', () => {
     expect(row[2]).toBe('Gave plan Pro, from today')
     expect(row[5]).toBe(`'+919876543210`)
     expect(row[8]).toBe(5899)
+  })
+})
+
+describe('a plan paid online (0348)', () => {
+  const paid = {
+    id: 'p1', at: '2026-12-25T06:30:00Z', kind: 'upgrade', paidPlan: 'Pro, yearly', paymentId: 'pay_ABC', amount: 70785.84,
+    studio: 'Mehta Studio', owner: 'Asha', phone: '919876543210', email: 'a@x.in', plan: 'Pro, yearly', accessUntil: '2027-12-25T00:00:00+05:30',
+  }
+  it('is a sales row with the amount paid and no person to credit', () => {
+    const row = paidRow(paid)
+    expect(row).toHaveLength(SALES_HEADERS.length)
+    expect(row.slice(0, 3)).toEqual(['p1', '25 Dec 2026, 12:00 pm', 'Paid online: upgraded to Pro, yearly (pay_ABC)'])
+    expect(row[8]).toBe(70785.84)
+    expect(row[10]).toBe('Paid online (Razorpay)')
+  })
+  it('says a renewal and a first purchase in their own words', () => {
+    expect(paidRow({ ...paid, kind: 'renew' })[2]).toBe('Paid online: renewed Pro, yearly (pay_ABC)')
+    expect(paidRow({ ...paid, kind: 'buy', paymentId: null, paidPlan: null })[2]).toBe('Paid online: a plan')
   })
 })
 

@@ -6,6 +6,10 @@ import { recheckWasender, sendStudioText, studioNumber } from './studio-sender'
 import { runPacedSequenceSends } from './sequence-sender'
 import { WasenderError } from './wasender'
 import { describeError, log } from './log'
+import { CUT_OFF_NOTE, sendersStopping } from './sender-stop'
+
+/** Wasender asking for longer than this is not waited for: the message says why and stops. */
+export const LONGEST_WAIT_S = 3600
 
 /**
  * Send the crew messages that are due (0339), from each studio's own number.
@@ -14,14 +18,25 @@ import { describeError, log } from './log'
  * its moment (send_after) has come, so the pauses set when they were queued
  * (15-20 s by default) hold: the sender runs every few seconds, never in a
  * burst. The claim commits on its own and so does each result, so a crash
- * can leave a row in 'sending' (shown, never resent) but never sends twice.
+ * can leave a row in 'sending' but never sends twice: releaseStranded() says
+ * so on the row at the next start. A deploy (sendersStopping) gives back what
+ * was taken but not started.
  */
 export async function runCrewWhatsapp(env: Env): Promise<{ sent: number; failed: number }> {
   const rows = await withService(env, (sql) => sql<
     { id: string; company_id: string; to_phone: string; template_name: string | null; template_lang: string | null; params: string[]; body: string | null; attempts: number }[]
   >`select id, company_id, to_phone, template_name, template_lang, params, body, attempts from crew_whatsapp_claim(20)`)
   const out = { sent: 0, failed: 0 }
-  for (const row of rows) {
+  for (const [i, row] of rows.entries()) {
+    if (sendersStopping()) {
+      const rest = rows.slice(i).map((r) => r.id)
+      await withService(env, (sql) => sql`
+        update crew_whatsapp_messages set status = 'queued', attempts = greatest(0, attempts - 1)
+         where id = any(${rest}::uuid[]) and status = 'sending'`).catch((err: unknown) =>
+        log.warn({ ...describeError(err) }, 'crew WhatsApp: could not give messages back at shutdown'),
+      )
+      break
+    }
     let result: { ok: true; id: string } | { ok: false; error: string; again: boolean; wait?: number }
     try {
       const number = await withService(env, (sql) => studioNumber(sql, row.company_id))
@@ -42,7 +57,8 @@ export async function runCrewWhatsapp(env: Env): Promise<{ sent: number; failed:
       const message = describeError(err).message.slice(0, 300) || 'Could not send'
       if (err instanceof WasenderError) {
         // "Too soon" is not a try; only a fault of Wasender's own is worth another.
-        result = err.fault === 'slow'
+        // ...unless it asks for hours (a day's quota used up): that is said, not waited for.
+        result = err.fault === 'slow' && err.retryAfter <= LONGEST_WAIT_S
           ? { ok: false, error: message, again: true, wait: err.retryAfter }
           : { ok: false, error: message, again: err.fault === 'down' && row.attempts < 3 }
       } else {
@@ -80,26 +96,60 @@ export async function runCrewWhatsapp(env: Env): Promise<{ sent: number; failed:
 }
 
 /**
+ * Messages a process that is gone left in 'sending': each was being sent when
+ * it died, so it may or may not have gone. A crew message is shown as not
+ * sent with the reason; a follow-up waits in Send now with the same words.
+ * Neither is ever sent again by itself. Run once, as the API starts.
+ */
+export async function releaseStranded(env: Env): Promise<{ crew: number; followUps: number }> {
+  return withService(env, async (sql) => {
+    const crew = await sql`
+      update crew_whatsapp_messages set status = 'failed', error = ${CUT_OFF_NOTE} where status = 'sending' returning id`
+    const followUps = await sql`
+      update crm_sequence_sends set status = 'manual', error = ${CUT_OFF_NOTE} where status = 'sending' returning id`
+    return { crew: crew.length, followUps: followUps.length }
+  })
+}
+
+/**
  * Run the sender every few seconds inside the API process. Off unless the
  * server can open the studios' sealed tokens, and never two runs at once.
+ * The function it returns stops the timer and resolves when the run in
+ * flight, if any, has finished.
  */
-export function startCrewWhatsapp(env: Env, everyMs = 5_000): () => void {
-  if (!env.WHATSAPP_TOKEN_KEY || env.ENVIRONMENT === 'test') return () => undefined
+export function startCrewWhatsapp(env: Env, everyMs = 5_000): () => Promise<void> {
+  if (!env.WHATSAPP_TOKEN_KEY || env.ENVIRONMENT === 'test') return () => Promise.resolve()
   let busy = false
+  let running: Promise<void> = Promise.resolve()
+  let swept = false
   const timer = setInterval(() => {
     if (busy) return
     busy = true
-    runCrewWhatsapp(env)
+    const first = swept
+      ? Promise.resolve()
+      : releaseStranded(env).then(
+          (r) => {
+            swept = true
+            if (r.crew || r.followUps) log.warn(r, 'messages left mid-send by the last process were marked')
+          },
+          (err: unknown) => log.warn({ ...describeError(err) }, 'stranded messages not looked at'),
+        )
+    running = first
+      .then(() => runCrewWhatsapp(env))
       .catch((err: unknown) => log.warn({ ...describeError(err) }, 'crew WhatsApp run failed'))
       // 0346: follow-ups of studios on Wasender keep the same pause, so they
       // go from here one at a time, not in the hourly batch.
       .then(() => runPacedSequenceSends(env))
       .then(() => recheckWasender(env))
+      .then(() => undefined)
       .catch((err: unknown) => log.warn({ ...describeError(err) }, 'paced WhatsApp run failed'))
       .finally(() => {
         busy = false
       })
   }, everyMs)
   timer.unref?.()
-  return () => clearInterval(timer)
+  return () => {
+    clearInterval(timer)
+    return running
+  }
 }

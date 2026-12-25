@@ -171,4 +171,21 @@ describe('subscription screen queries', () => {
     )
     expect(linked.rows.length).toBe(1)
   })
+
+  it('a plan paid online waits for the owner\'s sheet, once (0348)', async () => {
+    const order = await db.query<{ id: string }>(
+      `insert into payment_orders (company_id, plan_id, amount, status)
+       values ('${COMPANY}', '${PLAN}', 3539, 'created') returning id;`,
+    )
+    const id = order.rows[0]!.id
+    const queued = () =>
+      db.query<{ n: number }>(
+        `select count(*)::int as n from sheet_outbox o join payment_transactions t on t.id = o.ref
+          where o.tab = 'sales' and o.status = 'queued' and t.order_id = '${id}';`,
+      )
+    expect((await queued()).rows[0]!.n).toBe(0)
+    await db.query(`select * from activate_subscription(p_order_id => '${id}', p_payment_id => 'pay_sheet');`)
+    await db.query(`select * from activate_subscription(p_order_id => '${id}', p_payment_id => 'pay_sheet');`)
+    expect((await queued()).rows[0]!.n).toBe(1)
+  })
 })

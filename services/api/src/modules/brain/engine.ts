@@ -21,6 +21,10 @@ export interface Used {
   cacheWrite: number
 }
 /** `partial`: what the person had already read when it failed. */
+/** Tools run side by side in one step; more than this are told to come in the next. */
+export const TOOLS_A_STEP = 6
+export const NEXT_STEP = 'Only six tools at a time. Call this one again in your next step.'
+
 export type TurnResult = { ok: true; text: string; model: string; used: Used } | { ok: false; error: string; keyProblem: boolean; used: Used; partial?: string }
 
 export interface Engine {

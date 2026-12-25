@@ -330,16 +330,22 @@ describe('who may ask', () => {
   const auth = (o: Partial<AuthContext> = {}) => ({ isOwner: true, role: 'super_admin', planGate: 'active', ...o }) as AuthContext
   const setup = (o: Partial<BrainSetup> = {}): BrainSetup => ({
     platform: { brain_enabled: true, brain_model: 'claude-opus-5-6', brain_daily_questions: 20, brain_daily_usd: 10 }, own: null,
-    used: { platform_questions: 0, own_questions: 0, platform_micros: 0 }, ...o,
+    used: { platform_questions: 0, own_questions: 0, platform_micros: 0, studio_micros: 0 }, ...o,
   })
   const own = { provider: 'openai', model: 'm', key_sealed: '', key_hint: 'abcd', is_on: true, last_error: null, updated_at: '' } as const
   it('stops at the studio’s questions and at the platform’s spend, but not on the studio’s own key', () => {
     expect(stateFrom(setup(), auth(), true).blocked).toBeNull()
-    const spent = { platform_questions: 20, own_questions: 0, platform_micros: 11_000_000 }
+    const spent = { platform_questions: 20, own_questions: 0, platform_micros: 11_000_000, studio_micros: 0 }
     expect(stateFrom(setup({ used: { ...spent, platform_micros: 0 } }), auth(), true).blocked).toContain('20 questions')
     expect(stateFrom(setup({ used: { ...spent, platform_questions: 1 } }), auth(), true).blocked).toContain('resting')
     expect(stateFrom(setup({ used: spent, own }), auth(), false)).toMatchObject({ blocked: null, provider: 'openai', daily_limit: OWN_KEY_LIMIT })
     expect(stateFrom(setup({ used: spent, own: { ...own, is_on: false } }), auth(), true).blocked).not.toBeNull()
+  })
+  it('stops one studio at a quarter of the day’s budget, so it cannot rest the brain for everyone', () => {
+    const used = { platform_questions: 3, own_questions: 0, platform_micros: 3_000_000, studio_micros: 2_400_000 }
+    expect(stateFrom(setup({ used }), auth(), true).blocked).toBeNull()
+    expect(stateFrom(setup({ used: { ...used, studio_micros: 2_500_000 } }), auth(), true).blocked).toContain('its share')
+    expect(stateFrom(setup({ used: { ...used, studio_micros: 9_000_000 }, own }), auth(), false).blocked).toBeNull()
   })
   it('is closed on an ended plan and when the platform switches it off, whoever’s key it is', () => {
     expect(stateFrom(setup({ own }), auth({ planGate: 'expired' }), true).blocked).toContain('plan has ended')

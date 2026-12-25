@@ -1,5 +1,5 @@
 import { AI_PROVIDER_LABEL, type AiProvider } from '@ipc/contracts'
-import { CUT_SHORT, EMPTY, MAX_ROUNDS, noUse, whyRefused, type Engine, type Turn, type TurnResult } from './engine'
+import { CUT_SHORT, EMPTY, MAX_ROUNDS, NEXT_STEP, TOOLS_A_STEP, noUse, whyRefused, type Engine, type Turn, type TurnResult } from './engine'
 
 /**
  * ChatGPT, Gemini, OpenRouter, Groq and DeepSeek all speak chat-completions,
@@ -140,7 +140,8 @@ export function openAiEngine(provider: Exclude<AiProvider, 'claude'>, apiKey: st
           }
           messages.push({ role: 'assistant', content: said || null, tool_calls: asked })
           const results = await Promise.all(
-            asked.map(async (x): Promise<WireMessage> => {
+            asked.map(async (x, i): Promise<WireMessage> => {
+              if (i >= TOOLS_A_STEP) return { role: 'tool', tool_call_id: x.id, content: NEXT_STEP }
               let input: unknown
               try {
                 input = JSON.parse(x.function.arguments || '{}')

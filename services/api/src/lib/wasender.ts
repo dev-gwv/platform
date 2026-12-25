@@ -82,6 +82,11 @@ async function call(key: string, path: string, body?: unknown): Promise<Answer> 
   if (res.status === 401 || res.status === 403 || /invalid api key|active subscription/i.test(said)) {
     throw new WasenderError(said || 'Wasender did not accept the API key.', 'key')
   }
+  // A gateway in front of Wasender gave up (502, 504, Cloudflare's 52x): on a
+  // send the message may already have gone, so it is never sent again by itself.
+  if (body !== undefined && (res.status === 502 || res.status === 504 || res.status >= 520)) {
+    throw new WasenderError('Wasender did not answer. Look at the chat before sending it again.', 'unsure')
+  }
   if (res.status >= 500) throw new WasenderError('Wasender is not working just now. Try again in a few minutes.', 'down')
   throw new WasenderError(said || `Wasender did not take it (${res.status}).`, 'refused')
 }

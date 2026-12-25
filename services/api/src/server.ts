@@ -15,6 +15,7 @@ import { describeError, log } from './lib/log'
 import { missingRequiredEnv } from './lib/startup'
 import { listenForPush } from './lib/push-store'
 import { startCrewWhatsapp } from './lib/crew-whatsapp'
+import { stopSenders } from './lib/sender-stop'
 
 // ── Refuse to start half-configured ──────────────────────────
 // In production a missing secret means a container that is "healthy" and
@@ -66,15 +67,18 @@ let stopping = false
 function shutdown(signal: string) {
   if (stopping) return
   stopping = true
-  stopCrewWhatsapp()
+  // Senders finish the message in hand and give the rest back to the queue.
+  stopSenders()
+  const sendersDone = stopCrewWhatsapp()
   log.info({ signal }, 'shutting down')
   setTimeout(() => {
     log.warn({ signal }, 'requests still open at the deadline, exiting anyway')
     process.exit(0)
   }, STOP_DEADLINE_MS).unref()
-  void Promise.resolve(server.stop())
-    .catch((e: unknown) => log.warn({ ...describeError(e) }, 'server.stop failed'))
-    .finally(() => process.exit(0))
+  void Promise.all([
+    Promise.resolve(server.stop()).catch((e: unknown) => log.warn({ ...describeError(e) }, 'server.stop failed')),
+    sendersDone.catch(() => undefined),
+  ]).finally(() => process.exit(0))
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'))
 process.on('SIGINT', () => shutdown('SIGINT'))

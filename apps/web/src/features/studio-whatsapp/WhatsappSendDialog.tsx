@@ -18,7 +18,7 @@ export function WhatsappSendDialog({ target, from, onClose }: { target: Whatsapp
 
   function onSend() {
     send.mutate(
-      { kind: target.kind, id: target.id, text, keep: target.keep ?? true },
+      { kind: target.kind, id: target.id, text, keep: target.keep ?? true, ...(target.sequenceSend ? { sequence_send: target.sequenceSend } : {}) },
       {
         onSuccess: () => {
           toast.success(`Sent to ${first} from your number`)
@@ -53,7 +53,7 @@ export function WhatsappSendDialog({ target, from, onClose }: { target: Whatsapp
               target="_blank"
               rel="noreferrer"
               onClick={() => {
-                target.onSent?.()
+                ;(target.onOpened ?? target.onSent)?.()
                 onClose()
               }}
             >

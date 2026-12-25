@@ -80,6 +80,7 @@ describe('whatsapp', () => {
             {
               field: 'messages',
               value: {
+                metadata: { phone_number_id: '1055' },
                 statuses: [
                   { id: 'wamid.1', status: 'delivered' },
                   { id: 'wamid.2', status: 'failed', errors: [{ code: 131026, title: 'Message undeliverable' }] },
@@ -96,8 +97,9 @@ describe('whatsapp', () => {
       ],
     }
     expect(whatsappStatusUpdates(body)).toEqual([
-      { id: 'wamid.1', status: 'delivered', error: null },
-      { id: 'wamid.2', status: 'failed', error: 'Message undeliverable' },
+      // Each says which business number it is about: a receipt marks only that studio's message (0348).
+      { id: 'wamid.1', status: 'delivered', error: null, phoneNumberId: '1055' },
+      { id: 'wamid.2', status: 'failed', error: 'Message undeliverable', phoneNumberId: '1055' },
     ])
     expect(whatsappOptChanges(body)).toEqual([{ from: '919876543210', out: true }])
     expect(whatsappStatusUpdates({ object: 'page' })).toEqual([])

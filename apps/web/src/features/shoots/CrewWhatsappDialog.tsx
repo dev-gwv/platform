@@ -203,6 +203,8 @@ export function CrewWhatsappDialog({
       }),
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: ['whatsapp', 'crew'] })
+      // The words just sent are the ones offered next time.
+      void qc.invalidateQueries({ queryKey: ['whatsapp', 'crew-setup'] })
       const skipped = r.skipped.length ? ` ${r.skipped.map((s) => `${s.name} (${s.reason.toLowerCase()})`).join(', ')} left out.` : ''
       toast.success(`${r.queued} ${r.queued === 1 ? 'message' : 'messages'} lined up${r.last_at && r.queued > 1 ? `; the last goes about ${clock(r.last_at)}` : ''}.${skipped}`)
       onClose()
@@ -249,6 +251,13 @@ export function CrewWhatsappDialog({
       <DialogContent title={`Message the crew of ${shoot.name}`} className="max-w-xl">
         {setup.isLoading ? (
           <p className="text-sm text-muted-foreground">Loading your WhatsApp number…</p>
+        ) : setup.isError ? (
+          <div className="flex flex-col items-start gap-2 text-sm">
+            <p>We could not load your WhatsApp number.</p>
+            <Button size="sm" variant="outline" onClick={() => void setup.refetch()}>
+              Try again
+            </Button>
+          </div>
         ) : !ready ? (
           <div className="flex flex-col gap-2 text-sm">
             <p>

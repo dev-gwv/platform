@@ -21,8 +21,16 @@ export interface StudioAiRow {
 export interface BrainSetup {
   platform: { brain_enabled: boolean; brain_model: string; brain_daily_questions: number; brain_daily_usd: number }
   own: StudioAiRow | null
-  used: { platform_questions: number; own_questions: number; platform_micros: number }
+  /** `studio_micros`: what this studio alone has cost the platform today (0348). */
+  used: { platform_questions: number; own_questions: number; platform_micros: number; studio_micros: number }
 }
+
+/**
+ * The most of the day's budget one studio may use on the platform's key, so
+ * twenty heavy questions from one studio cannot rest the brain for all the
+ * others (25 Dec review).
+ */
+export const STUDIO_SHARE = 0.25
 
 export const readSetup = (env: Env, companyId: string): Promise<BrainSetup> =>
   withService(env, async (sql) => {
@@ -34,7 +42,7 @@ export const readSetup = (env: Env, companyId: string): Promise<BrainSetup> =>
     return {
       platform: platform ?? { brain_enabled: false, brain_model: 'claude-opus-5-6', brain_daily_questions: 0, brain_daily_usd: 0 },
       own: own ?? null,
-      used: { platform_questions: used?.platform_questions ?? 0, own_questions: used?.own_questions ?? 0, platform_micros: Number(used?.platform_micros ?? 0) },
+      used: { platform_questions: used?.platform_questions ?? 0, own_questions: used?.own_questions ?? 0, platform_micros: Number(used?.platform_micros ?? 0), studio_micros: Number(used?.studio_micros ?? 0) },
     }
   })
 
@@ -60,6 +68,9 @@ export function stateFrom(s: BrainSetup, auth: AuthContext, platformKey: boolean
     }
     if (s.used.platform_micros >= s.platform.brain_daily_usd * 1_000_000) {
       return `The brain is resting for today. Ask again tomorrow${base.can_set_up ? ', or connect your own AI to go on now' : ''}.`
+    }
+    if (s.used.studio_micros >= s.platform.brain_daily_usd * 1_000_000 * STUDIO_SHARE) {
+      return `Your studio has used its share of the brain for today. Ask again tomorrow${base.can_set_up ? ', or connect your own AI to go on now' : ''}.`
     }
     return null
   })()

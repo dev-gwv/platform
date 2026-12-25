@@ -81,7 +81,8 @@ export function useWasenderSettings() {
 export function useSendFromNumber() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (v: WhatsappSendRequest) => callApi('/whatsapp/send', { method: 'POST', body: v, responseSchema: z.unknown() }),
+    // The server may wait out Wasender's own few seconds and try once more: longer than the usual 30 s.
+    mutationFn: (v: WhatsappSendRequest) => callApi('/whatsapp/send', { method: 'POST', body: v, responseSchema: z.unknown(), timeoutMs: 60_000 }),
     onSuccess: (_, v) => {
       if (v.kind === 'lead') void refreshCrm(qc)
     },

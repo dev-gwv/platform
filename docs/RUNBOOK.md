@@ -223,14 +223,18 @@ so a run of failed nights cannot age every copy away.
 the rest of the `BACKUP_S3_*` block in `.env` (any S3-compatible bucket — R2, B2,
 S3, MinIO) and each dump is uploaded with rclone and pruned after
 `BACKUP_OFFSITE_KEEP_DAYS` (30). Without it every backup sits on the same disk as
-the database it is protecting.
+the database it is protecting. The owner's steps for Cloudflare R2 are in
+`docs/backups-offsite.md`; once the keys are in `.env`, the next deploy sends the
+newest dump at once (it does not wait for the night).
 
 The container goes **unhealthy** if there has been no successful local backup in
 26h (or no off-box copy in 72h, when configured), or, with
 `ENVIRONMENT=production`, while `BACKUP_S3_BUCKET` is unset at all. A backup path
 that quietly breaks shows up in `docker compose ps`, and `deploy.sh` prints a
-warning with the reason at the end of every deploy (it no longer fails the deploy
-on it: by then the API has already been replaced).
+warning with **every** reason at the end of a deploy (it no longer fails the deploy
+on it: by then the API has already been replaced). Every deploy also ends with
+`deploy.sh: backups:` and three lines from `backup.sh status`: the last good
+backup on the server, the last restore drill, and the last copy off the server.
 
 ```bash
 docker compose logs backup                       # what it has been doing

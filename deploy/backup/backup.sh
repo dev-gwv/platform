@@ -3,7 +3,9 @@
 #
 #   backup.sh daemon    dump now, then once a day at BACKUP_AT_UTC (default)
 #   backup.sh once      one dump, then exit  (docker compose run --rm backup once)
-#   backup.sh health    exit non-zero if the newest backup is stale (healthcheck)
+#   backup.sh health    exit non-zero if the newest backup is stale (healthcheck);
+#                       says every thing that is wrong, not only the first
+#   backup.sh status    what there is, in words: newest dump, last drill, off-box copy
 #   backup.sh drill     restore the newest dump into a scratch database and check it
 #   backup.sh restore … hand off to restore.sh (see there; destructive)
 #
@@ -70,17 +72,23 @@ run_backup() {
 
   log "dumping $DB -> $(basename "$file")"
   # -Fc = custom format: compressed, and pg_restore can read a table out of it.
-  pg_dump -Fc \
+  # Checked here, not left to `set -e`: a run by hand (`once`) that could not
+  # reach the database used to leave an empty file behind as "the newest dump".
+  if ! pg_dump -Fc \
     -h "${PGHOST:-db}" \
     -U "${POSTGRES_USER:-postgres}" \
     -d "$DB" \
-    -f "$file"
+    -f "$file"; then
+    log "FAILED: pg_dump did not finish — nothing kept from this run"
+    rm -f "$file" "$file.counts"
+    return 1
+  fi
 
   # A dump that can't be listed is a truncated dump. Cheap, catches the case
   # where the disk filled or the connection dropped mid-write.
   if ! pg_restore --list "$file" >/dev/null 2>&1; then
     log "FAILED: $(basename "$file") is not a readable dump — deleting"
-    rm -f "$file"
+    rm -f "$file" "$file.counts"
     return 1
   fi
 
@@ -181,31 +189,82 @@ fresh() {
 }
 
 health() {
+  # Every reason is said, not only the first: while the off-box copy was
+  # missing, nothing told whether the nightly dump itself still ran.
+  bad=0
   # In production a backup that lives only on the database's own disk does not
   # survive losing the box, which is the failure backups exist for.
   if [ "${ENVIRONMENT:-}" = "production" ] && ! offsite_enabled; then
-    echo "production has no off-box backup: BACKUP_S3_BUCKET is unset, so every copy dies with this server"
-    exit 1
+    echo "production has no off-box backup: BACKUP_S3_BUCKET is unset, so every copy dies with this server (docs/backups-offsite.md)"
+    bad=1
   fi
-  fresh "$LOCAL_MARKER" "$LOCAL_STALE_MIN" || {
+  if ! fresh "$LOCAL_MARKER" "$LOCAL_STALE_MIN"; then
     echo "no successful local backup in the last $((LOCAL_STALE_MIN / 60))h"
-    exit 1
-  }
+    bad=1
+  fi
   if [ -f "$DRILL_FAILED" ]; then
     echo "the last restore drill failed: a backup that does not restore is not a backup"
-    exit 1
+    bad=1
   fi
   if [ -f "$DRILL_MARKER" ] && ! fresh "$DRILL_MARKER" "$DRILL_STALE_MIN"; then
     echo "no restore drill in the last $((DRILL_STALE_MIN / 1440)) days"
-    exit 1
+    bad=1
+  fi
+  if offsite_enabled && ! fresh "$OFFSITE_MARKER" "$OFFSITE_STALE_MIN"; then
+    echo "no successful off-box copy in the last $((OFFSITE_STALE_MIN / 60))h"
+    bad=1
+  fi
+  [ "$bad" = 0 ] || exit 1
+  echo "ok"
+}
+
+# How long ago the moment written in a marker file was, in words.
+age_of() {
+  [ -f "$1" ] || { echo "never"; return 0; }
+  then=$(cat "$1" 2>/dev/null || true)
+  case "$then" in '' | *[!0-9]*) echo "at an unknown time"; return 0 ;; esac
+  s=$(( $(date -u +%s) - then ))
+  if [ "$s" -lt 7200 ]; then echo "$(( s / 60 )) min ago"
+  elif [ "$s" -lt 172800 ]; then echo "$(( s / 3600 )) h ago"
+  else echo "$(( s / 86400 )) days ago"
+  fi
+}
+
+# What there is, for a person reading the end of a deploy. Always exits 0.
+status() {
+  newest=$(ls -1t "$DIR"/"${DB}"-*.dump 2>/dev/null | head -1)
+  if [ -n "$newest" ]; then
+    kept=$(ls -1 "$DIR"/"${DB}"-*.dump 2>/dev/null | wc -l | tr -d ' ')
+    echo "on this server: last good backup $(age_of "$LOCAL_MARKER"), $(basename "$newest") ($(du -h "$newest" | cut -f1)), $kept kept"
+  else
+    echo "on this server: no backup yet"
+  fi
+  if [ -f "$DRILL_FAILED" ]; then
+    echo "restore drill: FAILED $(age_of "$DRILL_FAILED")"
+  else
+    echo "restore drill: last passed $(age_of "$DRILL_MARKER")"
   fi
   if offsite_enabled; then
-    fresh "$OFFSITE_MARKER" "$OFFSITE_STALE_MIN" || {
-      echo "no successful off-box copy in the last $((OFFSITE_STALE_MIN / 60))h"
-      exit 1
-    }
+    echo "off this server: last copy $(age_of "$OFFSITE_MARKER") (bucket ${BACKUP_S3_BUCKET})"
+  else
+    echo "off this server: not set up yet (docs/backups-offsite.md)"
   fi
-  echo "ok"
+}
+
+# Off-box storage was just switched on, or was unreachable last night: the
+# newest good dump goes now, not at the next BACKUP_AT_UTC.
+catch_up_offsite() {
+  offsite_enabled || return 0
+  [ -f "$LOCAL_MARKER" ] || return 0
+  if [ -f "$OFFSITE_MARKER" ]; then
+    up=$(cat "$OFFSITE_MARKER" 2>/dev/null || true)
+    good=$(cat "$LOCAL_MARKER" 2>/dev/null || true)
+    case "$up$good" in '' | *[!0-9]*) ;; *) [ "$up" -lt "$good" ] || return 0 ;; esac
+  fi
+  newest=$(ls -1t "$DIR"/"${DB}"-*.dump 2>/dev/null | head -1)
+  [ -n "$newest" ] || return 0
+  log "the newest dump is not off the box yet: sending $(basename "$newest") now"
+  copy_offsite "$newest" || log "catch-up upload failed: the nightly run tries again"
 }
 
 # Seconds until the next BACKUP_AT_UTC. Leading zeros are stripped so "02:30"
@@ -223,6 +282,7 @@ sleep_until_next() {
 
 case "${1:-daemon}" in
   health) health ;;
+  status) status ;;
   once)   run_backup ;;
   drill)  drill ;;
   # The image's entrypoint is this script, so restore is reached through it:
@@ -235,6 +295,7 @@ case "${1:-daemon}" in
     # or a redeploy an hour after the nightly run adds nothing but disk use.
     if fresh "$LOCAL_MARKER" "$STARTUP_SKIP_MIN"; then
       log "startup backup skipped: the last good dump is under $((STARTUP_SKIP_MIN / 60))h old"
+      catch_up_offsite
     else
       run_backup || log "startup backup failed — will retry on schedule"
     fi
@@ -248,5 +309,5 @@ case "${1:-daemon}" in
       fi
     done
     ;;
-  *) echo "usage: backup.sh [daemon|once|health|drill|restore <args>]" >&2; exit 2 ;;
+  *) echo "usage: backup.sh [daemon|once|health|status|drill|restore <args>]" >&2; exit 2 ;;
 esac

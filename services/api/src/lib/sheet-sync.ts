@@ -11,7 +11,7 @@ import {
  * that writes them. Kept apart from the database so it can be tested; the
  * sending is in ./sheet-sync-store.ts.
  *
- * Every row starts with its key (the audit row or the ticket), so the script
+ * Every row starts with its key (the audit row, the payment or the ticket), so the script
  * writes a row again in place instead of adding it twice. The script only
  * ever writes the columns below: anything the owner adds to the right of them
  * (a "Paid?" tick, a note) is never touched.
@@ -132,6 +132,35 @@ export function saleRow(s: SaleSource): (string | number)[] {
   return [
     s.id, istStamp(s.at), what, s.studio, s.owner, s.phone ? (s.phone.startsWith('+') ? s.phone : `+${s.phone}`) : null, s.email,
     s.plan, charge, istDay(s.accessUntil), s.by,
+  ].map(cell)
+}
+
+/** A plan a studio paid for itself by Razorpay (0348): the money is in, nothing is left to charge. */
+export interface PaidSource {
+  id: string
+  at: string
+  /** 'buy', 'renew' or 'upgrade', as the order was priced. */
+  kind: string | null
+  /** The plan paid for, as "Pro, yearly". */
+  paidPlan: string | null
+  paymentId: string | null
+  amount: number | null
+  studio: string | null
+  owner: string | null
+  phone: string | null
+  email: string | null
+  plan: string | null
+  accessUntil: string | null
+}
+
+export const PAID_BY = 'Paid online (Razorpay)'
+
+export function paidRow(p: PaidSource): (string | number)[] {
+  const plan = p.paidPlan ?? 'a plan'
+  const how = p.kind === 'upgrade' ? `Paid online: upgraded to ${plan}` : p.kind === 'renew' ? `Paid online: renewed ${plan}` : `Paid online: ${plan}`
+  return [
+    p.id, istStamp(p.at), `${how}${p.paymentId ? ` (${p.paymentId})` : ''}`, p.studio, p.owner,
+    p.phone ? (p.phone.startsWith('+') ? p.phone : `+${p.phone}`) : null, p.email, p.plan, p.amount, istDay(p.accessUntil), PAID_BY,
   ].map(cell)
 }
 

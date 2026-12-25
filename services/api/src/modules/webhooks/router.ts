@@ -33,7 +33,7 @@ import { razorpayEventId, verifyRazorpaySignature } from '../../lib/razorpay'
 import { pushCover } from '../../lib/gallery-cover'
 import { GRAPH_VERSION, whatsappInboundMessages, whatsappOptChanges, whatsappStatusUpdates } from '../../lib/whatsapp'
 import { routeStudioWhatsapp, routeWasenderMessages } from '../../lib/studio-whatsapp-inbound'
-import { markNumber } from '../../lib/studio-sender'
+import { askWasender, markNumber } from '../../lib/studio-sender'
 import { wasenderSessionEvent, wasenderStatusWords } from '../../lib/wasender'
 import { receiveSupportChat } from '../../lib/support-chat-store'
 import { open, seal, secretBoxReady } from '../../lib/secret-box'
@@ -439,7 +439,12 @@ export const webhooksRouter = new Hono<AppEnv>()
     const state = wasenderSessionEvent(body)
     if (state) {
       // "connecting" is a passing moment on every reconnect: nothing to say about it.
-      if (state !== 'connecting') await markNumber(c.env, w.company_id, state === 'connected' ? null : wasenderStatusWords(state))
+      if (state === 'connecting') return c.json({ ok: true })
+      // With the studio's secret on the post, its word is taken. Without one,
+      // anybody holding the address could say "logged out" and stop the
+      // studio's messages: Wasender itself is asked instead.
+      if (w.app_secret_enc) await markNumber(c.env, w.company_id, state === 'connected' ? null : wasenderStatusWords(state))
+      else await askWasender(c.env, w.company_id)
       return c.json({ ok: true })
     }
     const r = await attempt(c, 'webhooks.wasender', () => routeWasenderMessages(c.env, body, w.phone_number_id))

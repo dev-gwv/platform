@@ -41,6 +41,9 @@ export async function writeAnswer(j: AnswerJob): Promise<void> {
   }
   const today = todayInIndia()
   const signal = AbortSignal.timeout(ANSWER_MS)
+  let readChars = 0
+  // Characters of tool answers one answer may read in all (about ten full lists).
+  const READ_ROOM = 240_000
 
   const result = await j.engine
     .answer({
@@ -60,12 +63,20 @@ export async function writeAnswer(j: AnswerJob): Promise<void> {
       async runTool(name, input) {
         const tool = toolNamed(name)
         if (!tool) return { text: 'There is no such tool.', failed: true }
+        // One answer reads only so much: every word read is paid for again on each later step.
+        if (tool.kind === 'read' && readChars > READ_ROOM) {
+          return { text: 'That is enough reading for one answer. Answer from what you have, and say what you did not look at.', failed: true }
+        }
         const checked = checkArgs(tool, input)
         if (!checked.ok) return { text: checked.error, failed: true }
         // A change shows as its own card; only what was looked at is listed.
         if (tool.kind === 'read') step(tool.step)
         try {
-          if (tool.kind === 'read') return await runRead(tool, j.caller, checked.args)
+          if (tool.kind === 'read') {
+            const r = await runRead(tool, j.caller, checked.args)
+            readChars += r.text.length
+            return r
+          }
           const p = await tool.plan(j.caller, checked.args)
           if (!p.ok) return { text: p.error, failed: true }
           const action: BrainAction | null = await propose(j.env, o, { messageId: j.answerId, tool: tool.name, args: checked.args, plan: p.plan })

@@ -101,6 +101,8 @@ interface WhatsAppStatusUpdate {
   id: string
   status: 'sent' | 'delivered' | 'read' | 'failed'
   error: string | null
+  /** The business number the receipt is about, from the post's metadata. */
+  phoneNumberId: string | null
 }
 
 interface WebhookBody {
@@ -158,6 +160,7 @@ export function whatsappStatusUpdates(body: unknown): WhatsAppStatusUpdate[] {
           id: s.id,
           status: s.status as WhatsAppStatusUpdate['status'],
           error: e ? (e.error_data?.details ?? e.message ?? e.title ?? `Error ${e.code ?? ''}`.trim()).slice(0, 300) : null,
+          phoneNumberId: change.value?.metadata?.phone_number_id ?? null,
         })
       }
     }

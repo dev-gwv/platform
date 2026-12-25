@@ -48,6 +48,37 @@ export function scrubSensitive(text: string): string {
     // A Studio AutoPilot key (it can sit in an address, /mcp/k/<key>) and an AI provider's.
     .replace(/\b(sap_|sk-|gsk_|AIza)[A-Za-z0-9_-]{16,}/g, '$1[redacted]')
     .replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[jwt]')
+    // A studio's webhook address is its password until it saves a secret.
+    .replace(/(\/webhooks\/(?:wasender|whatsapp\/studio)\/)[A-Za-z0-9_-]{16,}/g, '$1[key]')
+}
+
+/** Every string inside, scrubbed; anything else as it is. Shallow enough for an event's request, trace and spans. */
+export function scrubDeep<T>(value: T, depth = 0): T {
+  if (typeof value === 'string') return scrubSensitive(value) as T
+  if (!value || typeof value !== 'object' || depth > 6) return value
+  if (Array.isArray(value)) return value.map((v) => scrubDeep(v as unknown, depth + 1)) as T
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) out[k] = scrubDeep(v, depth + 1)
+  return out as T
+}
+
+/**
+ * The parts of an event that carry the request's address. A Studio AutoPilot
+ * key can BE the address (/mcp/k/<key>), and the server integration puts the
+ * address on every event and on every traced request, so the message and the
+ * exception alone were not enough (25 Dec review).
+ */
+export function scrubEvent<E extends { message?: string; transaction?: string; request?: unknown; contexts?: unknown; spans?: unknown; breadcrumbs?: unknown; exception?: { values?: { value?: string }[] } }>(event: E): E {
+  if (event.message) event.message = scrubSensitive(event.message)
+  if (event.transaction) event.transaction = scrubSensitive(event.transaction)
+  for (const ex of event.exception?.values ?? []) {
+    if (ex.value) ex.value = scrubSensitive(ex.value)
+  }
+  if (event.request) event.request = scrubDeep(event.request)
+  if (event.contexts) event.contexts = scrubDeep(event.contexts)
+  if (event.spans) event.spans = scrubDeep(event.spans)
+  if (event.breadcrumbs) event.breadcrumbs = scrubDeep(event.breadcrumbs)
+  return event
 }
 
 const dsn = process.env['SENTRY_DSN']?.trim()
@@ -93,13 +124,9 @@ if (dsn) {
       Sentry.extraErrorDataIntegration(),
     ],
 
-    beforeSend(event) {
-      if (event.message) event.message = scrubSensitive(event.message)
-      for (const ex of event.exception?.values ?? []) {
-        if (ex.value) ex.value = scrubSensitive(ex.value)
-      }
-      return event
-    },
+    beforeSend: (event) => scrubEvent(event),
+    // Traced requests never pass through beforeSend.
+    beforeSendTransaction: (event) => scrubEvent(event),
   })
 
   Sentry.setTag('service', 'ipc-api')

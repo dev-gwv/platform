@@ -141,7 +141,7 @@ describe('receipts', () => {
     await db.exec(`insert into crm_sequence_sends (company_id, lead_id, cadence_id, step_no, enrolled_at, channel, body, status, provider_id)
                    values ('${COMPANY}', '${id}', '${seq}', 1, now(), 'whatsapp', 'Hi', 'sent', 'wamid.X'),
                           ('${COMPANY}', '${id}', '${seq}', 2, now(), 'whatsapp', 'Hi', 'sent', 'wamid.Y')`)
-    const receipt = (w: string, s: string) => one<{ ok: boolean }>(`select crm_whatsapp_receipt('${w}', '${s}', ${s === 'failed' ? `'Number not on WhatsApp'` : 'null'}) as ok`)
+    const receipt = (w: string, s: string) => one<{ ok: boolean }>(`select crm_whatsapp_receipt('${w}', '${s}', ${s === 'failed' ? `'Number not on WhatsApp'` : 'null'}, '${PHONE_ID}') as ok`)
     expect((await receipt('wamid.X', 'delivered')).ok).toBe(true)
     expect((await receipt('wamid.X', 'read')).ok).toBe(true)
     expect((await receipt('wamid.X', 'delivered')).ok).toBe(false)

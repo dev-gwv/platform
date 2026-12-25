@@ -65,6 +65,26 @@ export async function holdNumber(env: Env, companyId: string, seconds: number): 
 }
 
 /**
+ * Ask Wasender itself how this studio's link is, at most once in `everySeconds`.
+ * For a session.status post that carries no secret: what the post says is not
+ * believed, only that it is worth a look (25 Dec review).
+ */
+export async function askWasender(env: Env, companyId: string, everySeconds = 60): Promise<void> {
+  const [row] = await withService(env, (sql) => sql<{ access_token_enc: string }[]>`
+    update company_whatsapp set checked_at = now()
+     where company_id = ${companyId} and provider = 'wasender'
+       and coalesce(checked_at, '-infinity'::timestamptz) < now() - make_interval(secs => ${everySeconds})
+    returning access_token_enc`).catch(() => [])
+  if (!row) return
+  try {
+    const status = await wasenderStatus(await open(env, row.access_token_enc))
+    if (status !== 'connecting') await markNumber(env, companyId, status === 'connected' ? null : wasenderStatusWords(status))
+  } catch (err) {
+    if (err instanceof WasenderError && err.fault === 'key') await markNumber(env, companyId, err.message)
+  }
+}
+
+/**
  * Look again at Wasender links that broke, a few at a time and each at most
  * once in 15 minutes, so a phone that was linked again starts sending again
  * without anybody pressing anything.
