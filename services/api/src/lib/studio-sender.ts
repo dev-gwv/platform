@@ -69,13 +69,24 @@ export async function holdNumber(env: Env, companyId: string, seconds: number): 
  * For a session.status post that carries no secret: what the post says is not
  * believed, only that it is worth a look (25 Dec review).
  */
-export async function askWasender(env: Env, companyId: string, everySeconds = 60): Promise<void> {
+export async function askWasender(env: Env, companyId: string, saysConnected = false, everySeconds = 60): Promise<void> {
   const [row] = await withService(env, (sql) => sql<{ access_token_enc: string }[]>`
     update company_whatsapp set checked_at = now()
      where company_id = ${companyId} and provider = 'wasender'
        and coalesce(checked_at, '-infinity'::timestamptz) < now() - make_interval(secs => ${everySeconds})
     returning access_token_enc`).catch(() => [])
-  if (!row) return
+  if (!row) {
+    // Looked at a moment ago (the "logged out" before a quick re-scan stamps
+    // the same clock). A post saying it is back is still not believed, but the
+    // link's own regular look (recheckWasender, on the next tick) is brought
+    // forward, so the studio does not wait fifteen minutes to send again.
+    if (saysConnected) {
+      await withService(env, (sql) => sql`
+        update company_whatsapp set checked_at = now() - interval '16 minutes'
+         where company_id = ${companyId} and provider = 'wasender' and status = 'error'`).catch(() => undefined)
+    }
+    return
+  }
   try {
     const status = await wasenderStatus(await open(env, row.access_token_enc))
     if (status !== 'connecting') await markNumber(env, companyId, status === 'connected' ? null : wasenderStatusWords(status))

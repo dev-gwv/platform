@@ -8,6 +8,9 @@ import { WasenderError } from './wasender'
 import { describeError, log } from './log'
 import { CUT_OFF_NOTE, sendersStopping } from './sender-stop'
 
+/** On a crew message that waited too long for the phone to be linked again. */
+export const TOO_LATE_NOTE = 'Your WhatsApp was not linked in time, so this was not sent. Send it again if it is still needed.'
+
 /** Wasender asking for longer than this is not waited for: the message says why and stops. */
 export const LONGEST_WAIT_S = 3600
 
@@ -26,13 +29,22 @@ export async function runCrewWhatsapp(env: Env): Promise<{ sent: number; failed:
   const rows = await withService(env, (sql) => sql<
     { id: string; company_id: string; to_phone: string; template_name: string | null; template_lang: string | null; params: string[]; body: string | null; attempts: number }[]
   >`select id, company_id, to_phone, template_name, template_lang, params, body, attempts from crew_whatsapp_claim(20)`)
+  // A call-time message that could not go for six hours (the phone stayed
+  // unlinked) is not sent days late when it is linked again: it says so.
+  await withService(env, (sql) => sql`
+    update crew_whatsapp_messages set status = 'failed', error = ${TOO_LATE_NOTE}
+     where status = 'queued' and send_after <= now() - interval '6 hours'`).catch((err: unknown) =>
+    log.warn({ ...describeError(err) }, 'crew WhatsApp: late messages not marked'),
+  )
   const out = { sent: 0, failed: 0 }
   for (const [i, row] of rows.entries()) {
     if (sendersStopping()) {
       const rest = rows.slice(i).map((r) => r.id)
       await withService(env, (sql) => sql`
-        update crew_whatsapp_messages set status = 'queued', attempts = greatest(0, attempts - 1)
-         where id = any(${rest}::uuid[]) and status = 'sending'`).catch((err: unknown) =>
+        update crew_whatsapp_messages set status = 'queued', error = null, attempts = greatest(0, attempts - 1)
+         where id = any(${rest}::uuid[])
+           -- also what a new process's sweep marked while this one still held it (a rolling deploy)
+           and (status = 'sending' or (status = 'failed' and error = ${CUT_OFF_NOTE}))`).catch((err: unknown) =>
         log.warn({ ...describeError(err) }, 'crew WhatsApp: could not give messages back at shutdown'),
       )
       break
@@ -97,16 +109,18 @@ export async function runCrewWhatsapp(env: Env): Promise<{ sent: number; failed:
 
 /**
  * Messages a process that is gone left in 'sending': each was being sent when
- * it died, so it may or may not have gone. A crew message is shown as not
- * sent with the reason; a follow-up waits in Send now with the same words.
- * Neither is ever sent again by itself. Run once, as the API starts.
+ * it died, so it may or may not have gone. Each is shown as not sent, with
+ * the reason, and is never sent again by itself nor offered in Send now for a
+ * tap (the card there does not say why, and the lead may have replied or
+ * booked since): the same end as a send Wasender never answered. Run once, as
+ * the API starts.
  */
 export async function releaseStranded(env: Env): Promise<{ crew: number; followUps: number }> {
   return withService(env, async (sql) => {
     const crew = await sql`
       update crew_whatsapp_messages set status = 'failed', error = ${CUT_OFF_NOTE} where status = 'sending' returning id`
     const followUps = await sql`
-      update crm_sequence_sends set status = 'manual', error = ${CUT_OFF_NOTE} where status = 'sending' returning id`
+      update crm_sequence_sends set status = 'failed', error = ${CUT_OFF_NOTE} where status = 'sending' returning id`
     return { crew: crew.length, followUps: followUps.length }
   })
 }

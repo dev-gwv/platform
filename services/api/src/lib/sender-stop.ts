@@ -3,7 +3,7 @@
  * what they had taken but not started goes back to the queue, instead of
  * being left "sending" for ever by a process that no longer exists
  * (25 Dec review). What was mid-send when the process died is found at the
- * next start by releaseStranded().
+ * next start by releaseStranded() and marked not sent, with CUT_OFF_NOTE.
  */
 let stopping = false
 

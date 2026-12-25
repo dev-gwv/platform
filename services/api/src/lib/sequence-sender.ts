@@ -8,7 +8,7 @@ import { sendWhatsAppTemplate } from './whatsapp'
 import { sendStudioText, studioNumber } from './studio-sender'
 import { WasenderError } from './wasender'
 import { describeError, log } from './log'
-import { sendersStopping } from './sender-stop'
+import { CUT_OFF_NOTE, sendersStopping } from './sender-stop'
 
 interface SequenceSendSummary {
   claimed: number
@@ -49,7 +49,7 @@ const MAX_ATTEMPTS = 3
  * Send what sequences queued (0202). The claim commits on its own, marking
  * each row 'sending', and each result commits on its own -- so a crash half
  * way can leave a row in 'sending' but can never send one twice; the next
- * start moves such a row to Send now with the reason (releaseStranded). A provider failure goes back to the queue for the
+ * start marks such a row not sent, with the reason (releaseStranded). A provider failure goes back to the queue for the
  * next tick, three tries in all.
  *
  * WhatsApp (0203) goes from the studio's own number: with the step's
@@ -84,8 +84,10 @@ async function sendClaimed(env: Env, rows: Claimed[]): Promise<SequenceSendSumma
     if (sendersStopping()) {
       const rest = rows.slice(i).map((r) => r.id)
       await withService(env, (sql) => sql`
-        update crm_sequence_sends set status = 'queued', attempts = greatest(0, attempts - 1)
-         where id = any(${rest}::uuid[]) and status = 'sending'`).catch((err: unknown) =>
+        update crm_sequence_sends set status = 'queued', error = null, attempts = greatest(0, attempts - 1)
+         where id = any(${rest}::uuid[])
+           -- also what a new process's sweep marked while this one still held it (a rolling deploy)
+           and (status = 'sending' or (status = 'failed' and error = ${CUT_OFF_NOTE}))`).catch((err: unknown) =>
         log.warn({ ...describeError(err) }, 'sequence sends: could not give messages back at shutdown'),
       )
       break

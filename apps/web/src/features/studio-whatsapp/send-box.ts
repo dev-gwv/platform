@@ -23,15 +23,19 @@ export interface WhatsappTarget {
   onOpened?: () => void
 }
 
+type Kind = WhatsappTarget['kind']
 let direct = false
+// Who is signed in may send to which: the server refuses the rest, so they keep the plain wa.me link.
+let may: Record<Kind, boolean> = { lead: false, invoice: false, project: false }
 let current: WhatsappTarget | null = null
 const listeners = new Set<() => void>()
 
 export const sendBox = {
-  /** Does this studio send from its own number with plain words? */
-  direct: () => direct,
-  setDirect: (on: boolean) => {
+  /** Does this studio send from its own number with plain words, and may this person, to this kind of record? */
+  direct: (kind?: Kind) => direct && (!kind || may[kind]),
+  setDirect: (on: boolean, who: Record<Kind, boolean> = { lead: true, invoice: true, project: true }) => {
     direct = on
+    may = who
   },
   open: (t: WhatsappTarget | null) => {
     current = t
@@ -50,7 +54,7 @@ export const sendBox = {
 export function fromOwnNumber(target: WhatsappTarget, otherwise?: () => void) {
   return (e: MouseEvent) => {
     // A number wa.me would not take is not one the box could send to either.
-    if (!direct || !waLink(target.phone)) {
+    if (!sendBox.direct(target.kind) || !waLink(target.phone)) {
       otherwise?.()
       return
     }

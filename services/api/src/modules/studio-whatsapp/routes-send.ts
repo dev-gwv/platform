@@ -11,27 +11,33 @@ import { audit } from '../../lib/audit'
 import { recordReply } from '../../lib/lead-reply'
 import { holdNumber, sendStudioText, studioNumber } from '../../lib/studio-sender'
 import { WasenderError } from '../../lib/wasender'
+import { studioWork } from '../../lib/scope'
+import { CUT_OFF_NOTE } from '../../lib/sender-stop'
 import { MANAGERS } from './shared'
 
 type Kind = 'lead' | 'invoice' | 'project' | 'test'
 
 /**
- * The same right each screen's own WhatsApp button asks for: whoever is shown
- * the button (and so the number) may send. The record itself is still read
- * with the caller's own rights below, so nobody reaches a lead, an invoice or
- * a project they cannot open. (25 Dec review: a payment reminder was offered
- * to anyone with billing access and then refused for want of projects.edit.)
+ * Who may write to a person from the studio's own number.
+ *
+ * Row security on projects and clients is the whole studio's; the line that
+ * keeps a photographer from a client's phone is drawn in the API (lib/scope.ts,
+ * studioWork). So a project's client is written to only by those who see the
+ * studio's work -- whoever runs projects or handles billing or money -- which
+ * is also what lets an accounts person send the payment reminder they are
+ * shown (25 Dec review: it was refused for want of projects.edit; the first
+ * fix opened it to anyone who can view projects, which is every team member).
+ * A lead is written to by whoever may change leads, as its other senders ask.
  */
-function mayMessage(c: Context<AppEnv>, kind: Kind): boolean {
+export function mayMessage(c: Pick<Context<AppEnv>, 'get'>, kind: Kind): boolean {
   const auth = c.get('auth')
-  const can = (module: Parameters<typeof auth.access.hasAction>[0]) => auth.access.hasAction(module, 'view')
   switch (kind) {
     case 'lead':
-      return auth.isOwner || can('crm')
+      return auth.isOwner || auth.access.hasAction('crm', 'edit')
     case 'invoice':
-      return auth.isOwner || can('billing')
+      return auth.isOwner || auth.access.hasAction('billing', 'view')
     case 'project':
-      return auth.isOwner || can('projects') || can('billing')
+      return studioWork(c as Context<AppEnv>)
     case 'test':
       return MANAGERS.has(auth.role)
   }
@@ -58,8 +64,6 @@ export const whatsappSendRoutes = new Hono<AppEnv>()
     const followUp = parsed.data.sequence_send ?? null
     const auth = c.get('auth')
     if (!mayMessage(c, kind)) fail(403, 'You do not have access to this action.')
-    // Marking a follow-up sent is the same right as its own Sent button.
-    if (followUp && !(auth.isOwner || auth.access.hasAction('crm', 'edit'))) fail(403, 'You do not have access to this action.')
 
     const seen = await attempt(c, 'whatsapp.send_see', () =>
       withUser(c.env, auth.userId, async (sql) => {
@@ -101,26 +105,32 @@ export const whatsappSendRoutes = new Hono<AppEnv>()
     const to = kind === 'test' ? number.n.phone_number_id : (waNumber(seen.phone) ?? (norm ? waNumber(`+${norm}`) : null))
     if (!to) fail(422, 'There is no mobile number to send this to.')
 
-    // A follow-up from Send now is taken off the list before it goes, so two
-    // people (or two taps) cannot both send it; it comes back if nothing went.
+    // A follow-up from Send now is taken off the list ('sending') before it
+    // goes, so two people (or two taps) cannot both send it. It is 'sent' only
+    // once the message has gone, and back in Send now if nothing went. If this
+    // process dies in between, the next start says so on the row
+    // (releaseStranded), like any other message cut off mid-send.
     let cadence: string | null = null
     if (followUp) {
       const claimed = await attempt(c, 'whatsapp.send_claim', () =>
         withUser(c.env, auth.userId, (sql) => sql<{ name: string | null }[]>`
           update crm_sequence_sends s
-             set status = 'sent', sent_at = now(), done_by = null, error = null, delivery = 'sent'
+             set status = 'sending', error = null
            where s.id = ${followUp} and s.lead_id = ${id} and s.channel = 'whatsapp' and s.status = 'manual'
           returning (select ca.name from crm_cadences ca where ca.id = s.cadence_id) as name`),
       )
       if (!claimed) fail(400, 'We could not read that follow-up.')
-      if (!claimed.length) fail(409, 'That follow-up is not waiting to be sent any more.')
+      // 410, not 409: the box closes on it (someone else sent this one), where it stays open for "try again".
+      if (!claimed.length) fail(410, 'That follow-up is not waiting to be sent any more.')
       cadence = claimed[0]!.name
     }
+    // Also when a new process's sweep got to the row first (a rolling deploy).
     const giveBack = async () => {
       if (!followUp) return
       await withService(c.env, (sql) => sql`
-        update crm_sequence_sends set status = 'manual', sent_at = null, delivery = null
-         where id = ${followUp} and company_id = ${auth.companyId} and status = 'sent' and done_by is null`).catch(() => null)
+        update crm_sequence_sends set status = 'manual', error = null
+         where id = ${followUp} and company_id = ${auth.companyId}
+           and (status = 'sending' or (status = 'failed' and error = ${CUT_OFF_NOTE}))`).catch(() => null)
     }
 
     const send = () => sendStudioText(c.env, number.n!, to, text)
@@ -139,12 +149,23 @@ export const whatsappSendRoutes = new Hono<AppEnv>()
           return { problem: e.fault === 'slow' ? `Your Wasender plan sends one message at a time. Try again in ${inWords(e.retryAfter)}.` : e.message }
         throw e
       }
+    }).catch(async (e: unknown) => {
+      // attempt() itself throws for a dropped connection (a 503): the follow-up still goes back.
+      await giveBack()
+      throw e
     })
     if (!sent || 'problem' in sent) await giveBack()
     if (!sent) fail(400, 'WhatsApp did not take the message. Use Open WhatsApp instead.')
     if ('problem' in sent) fail(409, sent.problem ?? 'WhatsApp did not take the message.')
 
     // It has gone. Nothing below may say otherwise, or it would be sent twice.
+    if (followUp) {
+      // By id alone, as the automatic sender writes its results: whatever the row was turned into meanwhile, it went.
+      await withService(c.env, (sql) => sql`
+        update crm_sequence_sends
+           set status = 'sent', sent_at = now(), done_by = null, error = null, delivery = 'sent', provider_id = ${sent.id || null}
+         where id = ${followUp} and company_id = ${auth.companyId}`).catch(() => null)
+    }
     await holdNumber(c.env, auth.companyId, PATIENCE_S)
     // A follow-up is always kept, with the words that really went.
     if (kind === 'lead' && (keep || followUp)) {
@@ -157,5 +178,6 @@ export const whatsappSendRoutes = new Hono<AppEnv>()
       entityType: kind === 'lead' ? 'crm_lead' : kind === 'test' ? 'company' : kind,
       entityId: id ?? auth.companyId,
     })
-    return c.json({ ok: true })
+    // `follow_up` tells the page the follow-up was marked here, so it does not mark it again.
+    return c.json({ ok: true, ...(followUp ? { follow_up: true } : {}) })
   })

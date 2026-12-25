@@ -73,13 +73,16 @@ deploy.sh: backups:
   off this server: last copy 0 min ago (bucket studioautopilot-backups)
 ```
 
-"last copy 0 min ago" is the proof: the newest backup is sent the moment the
-keys are in, not the next night. In Cloudflare, the bucket now shows a file
-under `ipc/`. From then on a copy goes there every night, and copies older than
-30 days are removed by themselves.
+"last copy … min ago" is the proof. The newest backup is sent as soon as the
+keys are in, not the next night, but the deploy prints these lines a second or
+two after it starts sending. So **the first time it will often still say
+`last copy never`**. That is normal: wait two minutes and run
+`sh deploy/deploy.sh` once more. It then shows the copy, and in Cloudflare the
+bucket shows a file under `ipc/`. From then on a copy goes there every night,
+and copies older than 30 days are removed by themselves.
 
-If it says `off this server: last copy never`, a key or the endpoint is wrong:
-open `.env` again, check the three values, and run `sh deploy/deploy.sh` once more.
+Only if the second run still says `last copy never` is a key or the endpoint
+wrong: open `.env` again, check the three values, and run it again.
 
 ## 5. One more thing to keep safe
 

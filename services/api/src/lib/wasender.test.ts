@@ -51,9 +51,14 @@ describe('WasenderAPI (0346)', () => {
   })
 
   it('a gateway that gave up on a send may have delivered it, so that is not tried again either', async () => {
-    for (const status of [502, 504, 524]) {
+    for (const status of [502, 504, 520, 524]) {
       wasender(() => new Response('<html>', { status }))
       await expect(send()).rejects.toMatchObject({ fault: 'unsure' })
+    }
+    // Cloudflare could not reach Wasender at all: nothing went, so it is tried again.
+    for (const status of [521, 522, 523, 525]) {
+      wasender(() => new Response('<html>', { status }))
+      await expect(send()).rejects.toMatchObject({ fault: 'down' })
     }
     // A question is only a question: asking again is safe.
     wasender(() => new Response('<html>', { status: 502 }))
