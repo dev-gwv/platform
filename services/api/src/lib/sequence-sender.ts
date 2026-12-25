@@ -1,4 +1,5 @@
 import { fillSequenceText } from '@ipc/domain'
+import type { TransactionSql } from 'postgres'
 import type { Env } from '../context'
 import { withService } from './db'
 import { AUTOMATIC_OFF_NOTE, sendStudioEmail } from './email'
@@ -59,10 +60,30 @@ const MAX_ATTEMPTS = 3
  */
 export async function runSequenceSends(env: Env, dryRun: boolean): Promise<SequenceSendSummary> {
   if (dryRun) return { claimed: 0, sent: 0, failed: 0 }
-  const rows = await withService(env, (sql) => sql<Claimed[]>`
+  return oneAtATime(env, 50, (sql) => sql<Claimed[]>`
     select id, company_id, lead_id, channel, subject, body, attempts, wa_template_name, wa_template_lang, wa_params
-      from crm_sequence_sends_claim(50)`)
-  return sendClaimed(env, rows)
+      from crm_sequence_sends_claim(1)`)
+}
+
+/**
+ * Take one, send it, take the next. The only row a process holds in 'sending'
+ * is then the one in its hand, so when a process dies, "this was going out
+ * and may have gone" (releaseStranded) is true of every row it finds. Taking
+ * fifty at once left forty-nine that were never started marked the same way,
+ * with no way to send them (25 Dec review).
+ */
+async function oneAtATime(env: Env, most: number, claim: (sql: TransactionSql) => Promise<Claimed[]>): Promise<SequenceSendSummary> {
+  const out: SequenceSendSummary = { claimed: 0, sent: 0, failed: 0 }
+  for (let i = 0; i < most; i++) {
+    if (sendersStopping()) break
+    const rows = await withService(env, claim)
+    if (!rows.length) break
+    const r = await sendClaimed(env, rows)
+    out.claimed += r.claimed
+    out.sent += r.sent
+    out.failed += r.failed
+  }
+  return out
 }
 
 /**
@@ -71,10 +92,10 @@ export async function runSequenceSends(env: Env, dryRun: boolean): Promise<Seque
  * studio's own pause between them. Called every few seconds.
  */
 export async function runPacedSequenceSends(env: Env): Promise<SequenceSendSummary> {
-  const rows = await withService(env, (sql) => sql<Claimed[]>`
+  // Each call takes one studio's next message and sets that studio's pause, so the next call takes another studio's.
+  return oneAtATime(env, 20, (sql) => sql<Claimed[]>`
     select id, company_id, lead_id, channel, subject, body, attempts, wa_template_name, wa_template_lang, wa_params
-      from crm_sequence_sends_claim_paced(20)`)
-  return sendClaimed(env, rows)
+      from crm_sequence_sends_claim_paced(1)`)
 }
 
 async function sendClaimed(env: Env, rows: Claimed[]): Promise<SequenceSendSummary> {

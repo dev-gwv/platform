@@ -11,6 +11,9 @@ import { CUT_OFF_NOTE, sendersStopping } from './sender-stop'
 /** On a crew message that waited too long for the phone to be linked again. */
 export const TOO_LATE_NOTE = 'Your WhatsApp was not linked in time, so this was not sent. Send it again if it is still needed.'
 
+/** ...and when it waited that long for any other reason. */
+export const WAITED_NOTE = 'This waited more than six hours and was not sent. Send it again if it is still needed.'
+
 /** Wasender asking for longer than this is not waited for: the message says why and stops. */
 export const LONGEST_WAIT_S = 3600
 
@@ -26,16 +29,21 @@ export const LONGEST_WAIT_S = 3600
  * was taken but not started.
  */
 export async function runCrewWhatsapp(env: Env): Promise<{ sent: number; failed: number }> {
+  // Before anything is taken: a call-time message that has waited six hours is
+  // not sent late, whatever kept it (the phone unlinked, a day's quota used
+  // up, our own sender down). It says why in the words that fit.
+  await withService(env, (sql) => sql`
+    update crew_whatsapp_messages m
+       set status = 'failed',
+           error = case when exists (select 1 from company_whatsapp w
+                                      where w.company_id = m.company_id and w.provider = 'wasender' and w.status <> 'connected')
+                        then ${TOO_LATE_NOTE} else ${WAITED_NOTE} end
+     where m.status = 'queued' and m.send_after <= now() - interval '6 hours'`).catch((err: unknown) =>
+    log.warn({ ...describeError(err) }, 'crew WhatsApp: late messages not marked'),
+  )
   const rows = await withService(env, (sql) => sql<
     { id: string; company_id: string; to_phone: string; template_name: string | null; template_lang: string | null; params: string[]; body: string | null; attempts: number }[]
   >`select id, company_id, to_phone, template_name, template_lang, params, body, attempts from crew_whatsapp_claim(20)`)
-  // A call-time message that could not go for six hours (the phone stayed
-  // unlinked) is not sent days late when it is linked again: it says so.
-  await withService(env, (sql) => sql`
-    update crew_whatsapp_messages set status = 'failed', error = ${TOO_LATE_NOTE}
-     where status = 'queued' and send_after <= now() - interval '6 hours'`).catch((err: unknown) =>
-    log.warn({ ...describeError(err) }, 'crew WhatsApp: late messages not marked'),
-  )
   const out = { sent: 0, failed: 0 }
   for (const [i, row] of rows.entries()) {
     if (sendersStopping()) {

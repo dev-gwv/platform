@@ -33,7 +33,9 @@ export function mayMessage(c: Pick<Context<AppEnv>, 'get'>, kind: Kind): boolean
   const auth = c.get('auth')
   switch (kind) {
     case 'lead':
-      return auth.isOwner || auth.access.hasAction('crm', 'edit')
+      // The module too: a profile with CRM switched off can keep "crm.edit" in its set, and every
+      // other lead sender sits behind requireModule('crm') as well.
+      return auth.isOwner || (auth.access.hasModule('crm') && auth.access.hasAction('crm', 'edit'))
     case 'invoice':
       return auth.isOwner || auth.access.hasAction('billing', 'view')
     case 'project':
@@ -120,8 +122,16 @@ export const whatsappSendRoutes = new Hono<AppEnv>()
           returning (select ca.name from crm_cadences ca where ca.id = s.cadence_id) as name`),
       )
       if (!claimed) fail(400, 'We could not read that follow-up.')
-      // 410, not 409: the box closes on it (someone else sent this one), where it stays open for "try again".
-      if (!claimed.length) fail(410, 'That follow-up is not waiting to be sent any more.')
+      if (!claimed.length) {
+        // Someone else is sending it this second, and that may yet fail: the box stays open with what was typed (409).
+        const [now] = (await attempt(c, 'whatsapp.send_claim_state', () =>
+          withUser(c.env, auth.userId, (sql) => sql<{ status: string }[]>`
+            select status from crm_sequence_sends where id = ${followUp} and lead_id = ${id} and channel = 'whatsapp'`),
+        )) ?? []
+        if (now?.status === 'sending') fail(409, 'Someone is sending this one right now. Try again in a moment.')
+        // Sent, skipped or gone: nothing is left to send, so the box closes on this one (410).
+        fail(410, 'That follow-up is not waiting to be sent any more.')
+      }
       cadence = claimed[0]!.name
     }
     // Also when a new process's sweep got to the row first (a rolling deploy).
@@ -146,7 +156,10 @@ export const whatsappSendRoutes = new Hono<AppEnv>()
       } catch (e) {
         // Wasender's reason is the useful one; anything else is logged and said plainly.
         if (e instanceof WasenderError)
-          return { problem: e.fault === 'slow' ? `Your Wasender plan sends one message at a time. Try again in ${inWords(e.retryAfter)}.` : e.message }
+          return {
+            problem: e.fault === 'slow' ? `Your Wasender plan sends one message at a time. Try again in ${inWords(e.retryAfter)}.` : e.message,
+            fault: e.fault,
+          }
         throw e
       }
     }).catch(async (e: unknown) => {
@@ -154,6 +167,16 @@ export const whatsappSendRoutes = new Hono<AppEnv>()
       await giveBack()
       throw e
     })
+    // Wasender never answered: the message may have gone. A follow-up is then NOT offered again in
+    // Send now (anyone could tap it and the lead would get it twice): it is marked not sent with the
+    // reason, as the automatic sender does, and the box closes (410).
+    if (sent && 'problem' in sent && sent.fault === 'unsure' && followUp) {
+      await withService(c.env, (sql) => sql`
+        update crm_sequence_sends set status = 'failed', error = ${sent.problem}
+         where id = ${followUp} and company_id = ${auth.companyId}
+           and (status = 'sending' or (status = 'failed' and error = ${CUT_OFF_NOTE}))`).catch(() => null)
+      fail(410, sent.problem)
+    }
     if (!sent || 'problem' in sent) await giveBack()
     if (!sent) fail(400, 'WhatsApp did not take the message. Use Open WhatsApp instead.')
     if ('problem' in sent) fail(409, sent.problem ?? 'WhatsApp did not take the message.')

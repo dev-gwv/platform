@@ -48,6 +48,10 @@ describe('who may send from the studio’s number', () => {
     expect(mayMessage(as(staff('crm_executive')), 'lead')).toBe(true)
     expect(mayMessage(as(staff('crm_executive')), 'project')).toBe(false)
     // CRM switched on for someone, with no rights in it: they see leads and cannot send as the studio.
+    // CRM switched OFF for a profile that carries crm.edit: the action alone is not enough.
+    const off = staff('crm_executive', [{ permission_key: 'crm', enabled: false }])
+    expect(resolveAccess(off).hasAction('crm', 'edit')).toBe(true)
+    expect(mayMessage(as(off), 'lead')).toBe(false)
     const viewer = staff('photographer', [{ permission_key: 'crm', enabled: true }])
     expect(resolveAccess(viewer).hasAction('crm', 'view')).toBe(true)
     expect(mayMessage(as(viewer), 'lead')).toBe(false)

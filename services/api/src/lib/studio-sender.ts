@@ -64,6 +64,9 @@ export async function holdNumber(env: Env, companyId: string, seconds: number): 
   )
 }
 
+/** When each studio's regular look was last brought forward by a "connected" post (this process). */
+const broughtForward = new Map<string, number>()
+
 /**
  * Ask Wasender itself how this studio's link is, at most once in `everySeconds`.
  * For a session.status post that carries no secret: what the post says is not
@@ -80,7 +83,11 @@ export async function askWasender(env: Env, companyId: string, saysConnected = f
     // the same clock). A post saying it is back is still not believed, but the
     // link's own regular look (recheckWasender, on the next tick) is brought
     // forward, so the studio does not wait fifteen minutes to send again.
-    if (saysConnected) {
+    // At most once in `everySeconds` a studio, on a clock a post cannot rewind:
+    // rewinding checked_at would otherwise reopen the guard above for the very next post.
+    const last = broughtForward.get(companyId) ?? 0
+    if (saysConnected && Date.now() - last >= everySeconds * 1000) {
+      broughtForward.set(companyId, Date.now())
       await withService(env, (sql) => sql`
         update company_whatsapp set checked_at = now() - interval '16 minutes'
          where company_id = ${companyId} and provider = 'wasender' and status = 'error'`).catch(() => undefined)
