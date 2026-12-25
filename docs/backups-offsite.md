@@ -7,8 +7,13 @@ Sunday it proves the newest copy can be restored. But those copies sit on the
 same server as the database. If Hostinger loses that server, the backups go
 with it. This sets up a second copy in Cloudflare, which you already use.
 
-**What it costs.** Cloudflare R2 is free for the first 10 GB. The backups are
-far below that. Cloudflare asks for a card before it turns R2 on.
+**What it costs.** A small monthly charge. One backup is about 1.6 GB today
+(25 Dec 2026), and thirty nights are kept in Cloudflare, so about 48 GB. R2's
+first 10 GB are free; the rest is charged by the GB each month, a few tens of
+rupees at this size (Cloudflare's R2 price page has today's rate). It grows as
+the studios' data grows. To pay less, keep fewer nights: add
+`BACKUP_OFFSITE_KEEP_DAYS=7` beside the keys in step 3 (about 11 GB). Cloudflare
+asks for a card before it turns R2 on.
 
 **Keys never go in chat.** They go only into the server's settings file.
 
@@ -75,9 +80,9 @@ deploy.sh: backups:
 
 "last copy … min ago" is the proof. The newest backup is sent as soon as the
 keys are in, not the next night, but the deploy prints these lines a second or
-two after it starts sending. So **the first time it will often still say
-`last copy never`**. That is normal: wait two minutes and run
-`sh deploy/deploy.sh` once more. It then shows the copy, and in Cloudflare the
+two after it starts sending, and a 1.6 GB backup takes a few minutes to go. So
+**the first time it will still say `last copy never`**. That is normal: wait
+ten minutes and run `sh deploy/deploy.sh` once more. It then shows the copy, and in Cloudflare the
 bucket shows a file under `ipc/`. From then on a copy goes there every night,
 and copies older than 30 days are removed by themselves.
 

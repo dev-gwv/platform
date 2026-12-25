@@ -28,7 +28,7 @@ What is waiting, and on whom. Update this file when an item is done.
     in, to check the plan started, the webhook arrived and the order is paid.
 17. **A copy of the backups off the server** (not optional any more): the backups live only on the
     same server as the database. `docs/backups-offsite.md` is the 15-minute step-by-step (Cloudflare
-    R2, free). Every deploy ends by saying when the last backup, restore drill and off-server copy were.
+    R2; a few tens of rupees a month at today's 1.6 GB a backup). Every deploy ends by saying when the last backup, restore drill and off-server copy were.
 18. **WasenderAPI (0346, on every plan since 0347)**: connect your own number once on Settings →
     Messaging · WhatsApp and press **Send a test to yourself** -- it was tested against a stand-in,
     so yours is the first real message. Then tell studios.
