@@ -76,7 +76,16 @@ async function oneAtATime(env: Env, most: number, claim: (sql: TransactionSql) =
   const out: SequenceSendSummary = { claimed: 0, sent: 0, failed: 0 }
   for (let i = 0; i < most; i++) {
     if (sendersStopping()) break
-    const rows = await withService(env, claim)
+    let rows: Claimed[]
+    try {
+      rows = await withService(env, claim)
+    } catch (err) {
+      // Nothing taken yet: the caller hears of a run that could not start. After that,
+      // what already went is still counted, and the rest waits for the next run.
+      if (!out.claimed) throw err
+      log.error({ ...describeError(err), ...out }, 'sequence sends: a claim failed part-way; the rest waits for the next run')
+      break
+    }
     if (!rows.length) break
     const r = await sendClaimed(env, rows)
     out.claimed += r.claimed

@@ -36,7 +36,12 @@ export async function sendStudioText(env: Env, number: StudioNumber, to: string,
     return await sendWasenderText(secret, to, text)
   } catch (e) {
     if (e instanceof WasenderError) {
-      if (e.fault === 'key' || e.fault === 'session') await markNumber(env, number.company_id, e.message)
+      if (e.fault === 'key' || e.fault === 'session') {
+        // A real send found the link broken: the next "connected" post may bring the
+        // recheck forward at once. A post cannot cause this, so its limit stands.
+        broughtForward.delete(number.company_id)
+        await markNumber(env, number.company_id, e.message)
+      }
       // Nothing else of this studio's goes by itself until then either.
       if (e.fault === 'slow') await holdNumber(env, number.company_id, e.retryAfter)
     }
@@ -87,10 +92,17 @@ export async function askWasender(env: Env, companyId: string, saysConnected = f
     // rewinding checked_at would otherwise reopen the guard above for the very next post.
     const last = broughtForward.get(companyId) ?? 0
     if (saysConnected && Date.now() - last >= everySeconds * 1000) {
+      // Reserved before the wait (parallel posts must not all get through), and handed
+      // back when nothing was rewound, so a turn is only ever spent on a real rewind.
       broughtForward.set(companyId, Date.now())
-      await withService(env, (sql) => sql`
+      const moved = await withService(env, (sql) => sql<{ ok: number }[]>`
         update company_whatsapp set checked_at = now() - interval '16 minutes'
-         where company_id = ${companyId} and provider = 'wasender' and status = 'error'`).catch(() => undefined)
+         where company_id = ${companyId} and provider = 'wasender' and status = 'error'
+        returning 1 as ok`).catch(() => [])
+      if (!moved.length) {
+        if (last) broughtForward.set(companyId, last)
+        else broughtForward.delete(companyId)
+      }
     }
     return
   }
