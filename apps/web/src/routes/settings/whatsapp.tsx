@@ -64,7 +64,7 @@ function Whatsapp() {
       </div>
       {!s.entitled ? (
         <Card>
-          <CardContent className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
+          <CardContent className="flex flex-wrap items-center gap-2 p-4 text-sm text-muted-foreground">
             <Lock className="size-4 shrink-0" />{' '}
             {s.connection?.provider === 'meta'
               ? "Your plan no longer has WhatsApp's official number."
@@ -74,6 +74,8 @@ function Whatsapp() {
               Send now
             </Link>{' '}
             for one tap from your phone.
+            {/* The way out when only Meta's number went with the plan: take it off, then connect a WasenderAPI key. */}
+            {s.connection && canManage && <DisconnectLocked meta={s.connection.provider === 'meta'} />}
           </CardContent>
         </Card>
       ) : s.connection ? (
@@ -97,6 +99,29 @@ function Whatsapp() {
       )}
       <InstagramCard canManage={canManage} />
     </div>
+  )
+}
+
+function DisconnectLocked({ meta }: { meta: boolean }) {
+  const disconnect = useDisconnectWhatsapp()
+  const confirm = useConfirm()
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      className="ml-auto"
+      disabled={disconnect.isPending}
+      onClick={() =>
+        void confirm({
+          title: 'Disconnect this number?',
+          description: meta ? 'You can then connect with a WasenderAPI key, which works on every plan.' : 'You can connect it again when your plan is running.',
+          confirmLabel: 'Disconnect',
+          destructive: true,
+        }).then((yes) => yes && disconnect.mutate())
+      }
+    >
+      Disconnect this number
+    </Button>
   )
 }
 
@@ -288,7 +313,8 @@ function Connected({ s, canManage }: { s: WhatsappStatus; canManage: boolean }) 
         </CardContent>
       </Card>
 
-      {c.via === 'manual' && (
+      {/* The address and the token are sent to the owner and admins only. */}
+      {canManage && c.via === 'manual' && (
         <Card>
           <CardContent className="p-4 text-sm">
             <h3 className="font-semibold tracking-tight">So that replies come in</h3>

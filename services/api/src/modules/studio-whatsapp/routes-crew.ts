@@ -190,6 +190,8 @@ export const crewWhatsappRoutes = new Hono<AppEnv>()
               from shoots s join projects p on p.id = s.project_id
              where s.id = ${d.shoot_id} and s.company_id = get_current_company_id()`
           if (!shoot) return { missing: true as const }
+          // The plan decides here as it does everywhere else (0347).
+          if (!(await plansWays(sql))[own ? 'wasender' : 'meta']) return { noPlan: true as const }
           const [brand] = await sql<{ name: string }[]>`
             select coalesce(nullif(display_name, ''), name) as name from companies where id = get_current_company_id()`
           const people = await sql<Person[]>`
@@ -230,6 +232,7 @@ export const crewWhatsappRoutes = new Hono<AppEnv>()
     )
     if (!out) fail(400, 'We could not line the messages up.')
     if ('missing' in out) fail(404, 'That function was not found.')
+    if ('noPlan' in out) fail(403, 'Your plan does not have this WhatsApp number any more.')
     if ('stale' in out) fail(409, 'Your WhatsApp connection changed. Close this and open it again.')
     if ('none' in out) fail(422, out.skipped.length ? 'Nobody booked on this function has a mobile number.' : 'Nobody is booked on this function yet.')
     // The words are offered again next time.

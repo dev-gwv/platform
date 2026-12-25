@@ -88,6 +88,63 @@ describe('which plan has it (0347)', () => {
   })
 })
 
+describe('what the 25 Dec review found (0348)', () => {
+  const OTHER = 'e3460000-0000-4000-8000-0000000000ab'
+  const send = (status: string) =>
+    one<{ id: string }>(`insert into crm_sequence_sends (company_id, lead_id, cadence_id, step_no, enrolled_at, channel, body, status, provider_id, delivery)
+                         values ('${COMPANY}', '${LEAD}', '${CADENCE}', 1, now(), 'whatsapp', 'Hi', '${status}', '100000', 'sent') returning id`)
+  const state = (id: string) => one<{ status: string; delivery: string }>(`select status, delivery from crm_sequence_sends where id = '${id}'`)
+
+  it('a receipt marks only a message of the studio whose number it is about', async () => {
+    const mine = await send('sent')
+    // Another studio, on its own Meta number, posts a made-up "failed" for our Wasender message id.
+    await db.exec(`
+      insert into companies (id, name, owner_user_id) values ('${OTHER}', 'Other Studio', '${OWNER}') on conflict do nothing;
+      insert into company_whatsapp (company_id, provider, phone_number_id, waba_id, access_token_enc, webhook_key, verify_token)
+        values ('${OTHER}', 'meta', '105500000001', '205500000001', 'v1:x', repeat('m', 32), 'verify-token-654321') on conflict do nothing;`)
+    const forged = await one<{ ok: boolean }>(`select crm_whatsapp_receipt('100000', 'failed', 'made up', '105500000001') as ok`)
+    expect(forged.ok).toBe(false)
+    expect(await state(mine.id)).toEqual({ status: 'sent', delivery: 'sent' })
+    // No number at all (an older caller) marks nothing either.
+    expect((await one<{ ok: boolean }>(`select crm_whatsapp_receipt('100000', 'failed', 'x', null) as ok`)).ok).toBe(false)
+
+    // The studio's own Meta number still marks its own.
+    const theirs = await one<{ id: string }>(`
+      with l as (insert into crm_leads (company_id, name, phone) values ('${OTHER}', 'Meera', '98111 22233') returning id),
+           c as (insert into crm_cadences (company_id, name) values ('${OTHER}', 'Chase') returning id)
+      insert into crm_sequence_sends (company_id, lead_id, cadence_id, step_no, enrolled_at, channel, body, status, provider_id, delivery)
+      select '${OTHER}', l.id, c.id, 1, now(), 'whatsapp', 'Hi', 'sent', 'wamid.9', 'sent' from l, c returning id`)
+    expect((await one<{ ok: boolean }>(`select crm_whatsapp_receipt('wamid.9', 'delivered', null, '105500000001') as ok`)).ok).toBe(true)
+    expect((await state(theirs.id)).delivery).toBe('delivered')
+    await db.exec(`delete from crm_leads where company_id = '${OTHER}'; delete from crm_cadences where company_id = '${OTHER}'; delete from company_whatsapp where company_id = '${OTHER}'`)
+  })
+
+  it('crew messages wait while the phone is unlinked, and go when it is linked again', async () => {
+    await db.exec(`
+      insert into crew_whatsapp_messages (company_id, project_id, to_phone, body, send_after, status)
+      values ('${COMPANY}', '${PROJECT}', '919700000001', 'Call time 9 am', now() - interval '1 minute', 'queued');
+      update company_whatsapp set status = 'error', last_error = 'Scan the QR code again', next_send_at = null;`)
+    const claim = () => q<{ id: string }>(`select id from crew_whatsapp_claim(20)`)
+    expect(await claim()).toHaveLength(0)
+    expect((await one<{ status: string }>(`select status from crew_whatsapp_messages limit 1`)).status).toBe('queued')
+    await db.exec(`update company_whatsapp set status = 'connected', last_error = null`)
+    expect(await claim()).toHaveLength(1)
+    expect(await claim()).toHaveLength(0)
+  })
+
+  it('counts what one studio has cost the brain today, apart from everyone else', async () => {
+    await db.exec(`
+      delete from brain_usage;
+      insert into brain_usage (answer_id, company_id, user_id, own_key, cost_micros) values
+        (gen_random_uuid(), '${COMPANY}', '${OWNER}', false, 400000),
+        (gen_random_uuid(), '${COMPANY}', '${OWNER}', true, 0);`)
+    const u = await one<{ platform_micros: string; studio_micros: string; platform_questions: number }>(`select * from brain_used_today('${COMPANY}')`)
+    expect(Number(u.studio_micros)).toBe(400000)
+    expect(Number(u.platform_micros)).toBe(400000)
+    expect(u.platform_questions).toBe(1)
+  })
+})
+
 describe('a studio on WasenderAPI', () => {
   it('may write any time with its own words, until the link breaks', async () => {
     const can = () => one<{ ok: boolean }>(`select crm_whatsapp_can_send('${COMPANY}', '${LEAD}', false) as ok`).then((r) => r.ok)

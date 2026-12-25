@@ -102,8 +102,9 @@ function MessageCard({ m }: { m: SequenceSend }) {
               <a href={href} target="_blank" rel="noreferrer" onClick={
                 m.channel === 'whatsapp'
                   ? fromOwnNumber(
-                      // Marking it sent writes it on the timeline, once.
-                      { kind: 'lead', id: m.lead_id, name: m.lead_name, phone: m.phone, text: m.text, keep: false, onSent: () => sent.mutate(m.id) },
+                      // Sent from the studio's number: the server marks it sent and keeps the words that
+                      // went, in one step (no Undo for a message that is gone). Opened by hand: Sent, with Undo.
+                      { kind: 'lead', id: m.lead_id, name: m.lead_name, phone: m.phone, text: m.text, sequenceSend: m.id, onOpened: () => sent.mutate(m.id) },
                       () => sent.mutate(m.id),
                     )
                   : () => sent.mutate(m.id)

@@ -70,6 +70,9 @@ export type Begun =
  * Write the question and an empty answer to fill. Counted and written under
  * one lock a studio, so ten questions pressed at once cannot all be the last.
  */
+/** What an answer on the platform's key is counted as until its real cost is known: fifteen US cents. */
+export const HELD_MICROS = 150_000
+
 export const begin = (env: Env, o: Owner, q: { threadId: string | null; text: string; own: boolean; limit: number }): Promise<Begun> =>
   withService(env, async (sql): Promise<Begun> => {
     await sql`select pg_advisory_xact_lock(hashtextextended(${`brain:${o.companyId}`}, 0))`
@@ -98,7 +101,10 @@ export const begin = (env: Env, o: Owner, q: { threadId: string | null; text: st
     const [a] = await sql<{ id: string }[]>`
       insert into brain_messages (thread_id, company_id, role, status, own_key, created_at)
       values (${t.id}, ${o.companyId}, 'assistant', 'working', ${q.own}, now() + interval '1 millisecond') returning id`
-    await sql`insert into brain_usage (answer_id, company_id, user_id, own_key) values (${a!.id}, ${o.companyId}, ${o.userId}, ${q.own})`
+    // On the platform's key an answer is counted at a usual price from the moment it is asked, and at
+    // its real one when it ends: answers still being written, or cut off by a restart, are not free.
+    await sql`insert into brain_usage (answer_id, company_id, user_id, own_key, cost_micros)
+              values (${a!.id}, ${o.companyId}, ${o.userId}, ${q.own}, ${q.own ? 0 : HELD_MICROS})`
     return { ok: true, thread: t, answerId: a!.id, history: remembered(before.reverse(), q.text) }
   })
 

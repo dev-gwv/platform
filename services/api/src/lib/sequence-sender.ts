@@ -1,4 +1,5 @@
 import { fillSequenceText } from '@ipc/domain'
+import type { TransactionSql } from 'postgres'
 import type { Env } from '../context'
 import { withService } from './db'
 import { AUTOMATIC_OFF_NOTE, sendStudioEmail } from './email'
@@ -8,6 +9,7 @@ import { sendWhatsAppTemplate } from './whatsapp'
 import { sendStudioText, studioNumber } from './studio-sender'
 import { WasenderError } from './wasender'
 import { describeError, log } from './log'
+import { CUT_OFF_NOTE, sendersStopping } from './sender-stop'
 
 interface SequenceSendSummary {
   claimed: number
@@ -47,8 +49,8 @@ const MAX_ATTEMPTS = 3
 /**
  * Send what sequences queued (0202). The claim commits on its own, marking
  * each row 'sending', and each result commits on its own -- so a crash half
- * way can leave a row stuck in 'sending' (visible, never resent) but can
- * never send one twice. A provider failure goes back to the queue for the
+ * way can leave a row in 'sending' but can never send one twice; the next
+ * start marks such a row not sent, with the reason (releaseStranded). A provider failure goes back to the queue for the
  * next tick, three tries in all.
  *
  * WhatsApp (0203) goes from the studio's own number: with the step's
@@ -58,10 +60,39 @@ const MAX_ATTEMPTS = 3
  */
 export async function runSequenceSends(env: Env, dryRun: boolean): Promise<SequenceSendSummary> {
   if (dryRun) return { claimed: 0, sent: 0, failed: 0 }
-  const rows = await withService(env, (sql) => sql<Claimed[]>`
+  return oneAtATime(env, 50, (sql) => sql<Claimed[]>`
     select id, company_id, lead_id, channel, subject, body, attempts, wa_template_name, wa_template_lang, wa_params
-      from crm_sequence_sends_claim(50)`)
-  return sendClaimed(env, rows)
+      from crm_sequence_sends_claim(1)`)
+}
+
+/**
+ * Take one, send it, take the next. The only row a process holds in 'sending'
+ * is then the one in its hand, so when a process dies, "this was going out
+ * and may have gone" (releaseStranded) is true of every row it finds. Taking
+ * fifty at once left forty-nine that were never started marked the same way,
+ * with no way to send them (25 Dec review).
+ */
+async function oneAtATime(env: Env, most: number, claim: (sql: TransactionSql) => Promise<Claimed[]>): Promise<SequenceSendSummary> {
+  const out: SequenceSendSummary = { claimed: 0, sent: 0, failed: 0 }
+  for (let i = 0; i < most; i++) {
+    if (sendersStopping()) break
+    let rows: Claimed[]
+    try {
+      rows = await withService(env, claim)
+    } catch (err) {
+      // Nothing taken yet: the caller hears of a run that could not start. After that,
+      // what already went is still counted, and the rest waits for the next run.
+      if (!out.claimed) throw err
+      log.error({ ...describeError(err), ...out }, 'sequence sends: a claim failed part-way; the rest waits for the next run')
+      break
+    }
+    if (!rows.length) break
+    const r = await sendClaimed(env, rows)
+    out.claimed += r.claimed
+    out.sent += r.sent
+    out.failed += r.failed
+  }
+  return out
 }
 
 /**
@@ -70,15 +101,27 @@ export async function runSequenceSends(env: Env, dryRun: boolean): Promise<Seque
  * studio's own pause between them. Called every few seconds.
  */
 export async function runPacedSequenceSends(env: Env): Promise<SequenceSendSummary> {
-  const rows = await withService(env, (sql) => sql<Claimed[]>`
+  // Each call takes one studio's next message and sets that studio's pause, so the next call takes another studio's.
+  return oneAtATime(env, 20, (sql) => sql<Claimed[]>`
     select id, company_id, lead_id, channel, subject, body, attempts, wa_template_name, wa_template_lang, wa_params
-      from crm_sequence_sends_claim_paced(20)`)
-  return sendClaimed(env, rows)
+      from crm_sequence_sends_claim_paced(1)`)
 }
 
 async function sendClaimed(env: Env, rows: Claimed[]): Promise<SequenceSendSummary> {
   const out: SequenceSendSummary = { claimed: rows.length, sent: 0, failed: 0 }
-  for (const row of rows) {
+  for (const [i, row] of rows.entries()) {
+    // A deploy: what was taken but not started goes back, to go from the next process.
+    if (sendersStopping()) {
+      const rest = rows.slice(i).map((r) => r.id)
+      await withService(env, (sql) => sql`
+        update crm_sequence_sends set status = 'queued', error = null, attempts = greatest(0, attempts - 1)
+         where id = any(${rest}::uuid[])
+           -- also what a new process's sweep marked while this one still held it (a rolling deploy)
+           and (status = 'sending' or (status = 'failed' and error = ${CUT_OFF_NOTE}))`).catch((err: unknown) =>
+        log.warn({ ...describeError(err) }, 'sequence sends: could not give messages back at shutdown'),
+      )
+      break
+    }
     let result: Result
     try {
       result = await withService(env, async (sql) => {
@@ -125,7 +168,8 @@ async function sendClaimed(env: Env, rows: Claimed[]): Promise<SequenceSendSumma
       const error = describeError(err).message.slice(0, 300) || 'Could not send'
       if (!(err instanceof WasenderError)) result = { ok: false, error }
       else if (err.fault === 'key' || err.fault === 'session') result = { manual: true, reason: error }
-      else if (err.fault === 'slow') result = { ok: false, error, wait: err.retryAfter }
+      // Asked to wait for hours (a day's quota used up): it waits in Send now with the reason instead.
+      else if (err.fault === 'slow') result = err.retryAfter <= 3600 ? { ok: false, error, wait: err.retryAfter } : { manual: true, reason: error }
       else result = { ok: false, error, final: err.fault !== 'down' }
     }
 

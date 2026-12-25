@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { ExternalLink, Send } from 'lucide-react'
 import { toast } from 'sonner'
-import { waLink } from '@ipc/domain'
+import { waLink, waShare } from '@ipc/domain'
 import { Button } from '@/shared/ui/button'
 import { Dialog, DialogContent, DialogFooter } from '@/shared/ui/dialog'
 import { Textarea } from '@/shared/ui/input'
 import { cn } from '@/shared/ui/cn'
+import { ApiError } from '@/shared/api/client'
 import { useSendFromNumber } from './api'
 import type { WhatsappTarget } from './send-box'
 
@@ -18,14 +19,22 @@ export function WhatsappSendDialog({ target, from, onClose }: { target: Whatsapp
 
   function onSend() {
     send.mutate(
-      { kind: target.kind, id: target.id, text, keep: target.keep ?? true },
+      // A follow-up: the server marks it sent and keeps the words itself. `keep` is off so that a server
+      // not yet on that version (the page goes live minutes before it) does not write the line twice.
+      { kind: target.kind, id: target.id, text, ...(target.sequenceSend ? { sequence_send: target.sequenceSend, keep: false } : { keep: target.keep ?? true }) },
       {
-        onSuccess: () => {
+        onSuccess: (res) => {
           toast.success(`Sent to ${first} from your number`)
-          target.onSent?.()
+          // An older server sent it but did not mark the follow-up: mark it the way a hand-sent one is.
+          if (target.sequenceSend && !res.follow_up) (target.onOpened ?? target.onSent)?.()
+          else target.onSent?.()
           onClose()
         },
-        onError: (e) => toast.error(e.message || 'That did not go. Use Open WhatsApp instead.'),
+        onError: (e) => {
+          toast.error(e.message || 'That did not go. Use Open WhatsApp instead.')
+          // Someone else already sent this follow-up: nothing is left to send from here.
+          if (target.sequenceSend && e instanceof ApiError && e.status === 410) onClose()
+        },
       },
     )
   }
@@ -49,11 +58,11 @@ export function WhatsappSendDialog({ target, from, onClose }: { target: Whatsapp
         <DialogFooter>
           <Button variant="outline" asChild>
             <a
-              href={waLink(target.phone, text) ?? undefined}
+              href={waLink(target.phone, text) ?? waShare(text)}
               target="_blank"
               rel="noreferrer"
               onClick={() => {
-                target.onSent?.()
+                ;(target.onOpened ?? target.onSent)?.()
                 onClose()
               }}
             >

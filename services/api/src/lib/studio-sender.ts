@@ -36,7 +36,12 @@ export async function sendStudioText(env: Env, number: StudioNumber, to: string,
     return await sendWasenderText(secret, to, text)
   } catch (e) {
     if (e instanceof WasenderError) {
-      if (e.fault === 'key' || e.fault === 'session') await markNumber(env, number.company_id, e.message)
+      if (e.fault === 'key' || e.fault === 'session') {
+        // A real send found the link broken: the next "connected" post may bring the
+        // recheck forward at once. A post cannot cause this, so its limit stands.
+        broughtForward.delete(number.company_id)
+        await markNumber(env, number.company_id, e.message)
+      }
       // Nothing else of this studio's goes by itself until then either.
       if (e.fault === 'slow') await holdNumber(env, number.company_id, e.retryAfter)
     }
@@ -62,6 +67,51 @@ export async function holdNumber(env: Env, companyId: string, seconds: number): 
      where company_id = ${companyId} and provider = 'wasender'`).catch((err: unknown) =>
     log.warn({ companyId, ...describeError(err) }, 'WhatsApp pause not saved'),
   )
+}
+
+/** When each studio's regular look was last brought forward by a "connected" post (this process). */
+const broughtForward = new Map<string, number>()
+
+/**
+ * Ask Wasender itself how this studio's link is, at most once in `everySeconds`.
+ * For a session.status post that carries no secret: what the post says is not
+ * believed, only that it is worth a look (25 Dec review).
+ */
+export async function askWasender(env: Env, companyId: string, saysConnected = false, everySeconds = 60): Promise<void> {
+  const [row] = await withService(env, (sql) => sql<{ access_token_enc: string }[]>`
+    update company_whatsapp set checked_at = now()
+     where company_id = ${companyId} and provider = 'wasender'
+       and coalesce(checked_at, '-infinity'::timestamptz) < now() - make_interval(secs => ${everySeconds})
+    returning access_token_enc`).catch(() => [])
+  if (!row) {
+    // Looked at a moment ago (the "logged out" before a quick re-scan stamps
+    // the same clock). A post saying it is back is still not believed, but the
+    // link's own regular look (recheckWasender, on the next tick) is brought
+    // forward, so the studio does not wait fifteen minutes to send again.
+    // At most once in `everySeconds` a studio, on a clock a post cannot rewind:
+    // rewinding checked_at would otherwise reopen the guard above for the very next post.
+    const last = broughtForward.get(companyId) ?? 0
+    if (saysConnected && Date.now() - last >= everySeconds * 1000) {
+      // Reserved before the wait (parallel posts must not all get through), and handed
+      // back when nothing was rewound, so a turn is only ever spent on a real rewind.
+      broughtForward.set(companyId, Date.now())
+      const moved = await withService(env, (sql) => sql<{ ok: number }[]>`
+        update company_whatsapp set checked_at = now() - interval '16 minutes'
+         where company_id = ${companyId} and provider = 'wasender' and status = 'error'
+        returning 1 as ok`).catch(() => [])
+      if (!moved.length) {
+        if (last) broughtForward.set(companyId, last)
+        else broughtForward.delete(companyId)
+      }
+    }
+    return
+  }
+  try {
+    const status = await wasenderStatus(await open(env, row.access_token_enc))
+    if (status !== 'connecting') await markNumber(env, companyId, status === 'connected' ? null : wasenderStatusWords(status))
+  } catch (err) {
+    if (err instanceof WasenderError && err.fault === 'key') await markNumber(env, companyId, err.message)
+  }
 }
 
 /**

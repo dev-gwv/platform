@@ -277,6 +277,9 @@ if [ -n "$BACKUP_ID" ]; then
     echo "deploy.sh: WARNING: the backup container is unhealthy. Its reason:" >&2
     dc exec -T backup sh /backup/backup.sh health >&2 || true
   fi
+  # Said on every deploy, so the log always answers "when was the last backup?".
+  echo "deploy.sh: backups:"
+  dc exec -T backup sh /backup/backup.sh status 2>/dev/null | sed 's/^/  /' || true
 fi
 
 dc ps

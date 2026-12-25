@@ -19,9 +19,11 @@ export async function routeStudioWhatsapp(
   onlyPhoneNumberId?: string,
 ): Promise<{ messages: number; matched: number; receipts: number }> {
   const messages = whatsappInboundMessages(body).filter((m) => !onlyPhoneNumberId || m.phoneNumberId === onlyPhoneNumberId)
-  // A receipt is matched by the message id we got back from sending, which
-  // is unique to the studio that sent it.
-  const receipts = whatsappStatusUpdates(body)
+  // A receipt marks only a message of the studio whose number it is about
+  // (0348). It used to be matched by the message id alone, which was safe
+  // while every id was Meta's long one; Wasender's ids are small numbers, so
+  // one studio's post could have marked another studio's follow-up failed.
+  const receipts = whatsappStatusUpdates(body).filter((r) => !onlyPhoneNumberId || r.phoneNumberId === onlyPhoneNumberId)
   if (!messages.length && !receipts.length) return { messages: 0, matched: 0, receipts: 0 }
   return withService(env, (sql) => keepMessages(sql, messages, receipts))
 }
@@ -56,7 +58,7 @@ async function keepMessages(sql: TransactionSql, messages: WhatsAppInbound[], re
     }
   }
   for (const u of receipts) {
-    const [r] = await sql<{ ok: boolean }[]>`select crm_whatsapp_receipt(${u.id}, ${u.status}, ${u.error}) as ok`
+    const [r] = await sql<{ ok: boolean }[]>`select crm_whatsapp_receipt(${u.id}, ${u.status}, ${u.error}, ${u.phoneNumberId}) as ok`
     if (r?.ok) marked += 1
   }
   return { messages: messages.length, matched, receipts: marked }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { sampleRate, scrubSensitive } from './instrument'
+import { sampleRate, scrubEvent, scrubSensitive } from './instrument'
 
 /**
  * What must never leave the building, and how much of the traffic is traced.
@@ -18,6 +18,28 @@ describe('scrubbing an event before it is sent', () => {
     expect(out).not.toContain('hunter2')
     expect(out).not.toContain('authenticator')
     expect(out).toContain('postgres://[redacted]')
+  })
+
+  it('takes a key out of the address, wherever the event carries it', () => {
+    // A Studio AutoPilot key can BE the address (/mcp/k/<key>), and a studio's
+    // webhook address is its password. The server integration copies the
+    // address onto every event and every traced request.
+    const key = `sap_${'k'.repeat(43)}`
+    const hook = 'h'.repeat(32)
+    const event = scrubEvent({
+      message: `POST /mcp/k/${key} failed`,
+      transaction: `POST /mcp/k/${key}`,
+      request: { url: `https://api.example/mcp/k/${key}`, headers: { authorization: `Bearer ${key}` } },
+      contexts: { trace: { data: { 'url.full': `https://api.example/webhooks/wasender/${hook}`, 'http.status': 200 } } },
+      spans: [{ description: `POST /webhooks/whatsapp/studio/${hook}`, data: { 'url.path': `/mcp/k/${key}` } }],
+      breadcrumbs: [{ data: { url: `/mcp/k/${key}` } }],
+    })
+    const all = JSON.stringify(event)
+    expect(all).not.toContain(key)
+    expect(all).not.toContain(hook)
+    expect(all).toContain('/mcp/k/sap_[redacted]')
+    expect(all).toContain('/webhooks/wasender/[key]')
+    expect((event.contexts as { trace: { data: Record<string, unknown> } }).trace.data['http.status']).toBe(200)
   })
 
   it('redacts the postgresql:// spelling too', () => {

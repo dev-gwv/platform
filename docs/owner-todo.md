@@ -22,11 +22,16 @@ What is waiting, and on whom. Update this file when an item is done.
     pending, owner 10 Dec): Platform → Support calls → **Google Sheet** → Copy the script → in the
     sheet, Extensions → Apps Script, paste, Save → Deploy → New deployment → Web app (Execute as Me,
     access Anyone) → paste the Web app URL, Save, Send a test → switch On → Fill in the last 30 days.
-    **Then for Claude**: add plans studios pay for themselves by Razorpay (0320) as rows on the
-    Sales & access tab -- today it records only what is given by hand in Studio Access Manager.
+    Plans studios pay for themselves by Razorpay are rows on the Sales & access tab too (0348,
+    25 Dec): nothing more to build, and **Fill in the last 30 days** brings in the ones already paid.
 11. **First real Razorpay payment (0320, live keys, switched on 8 Dec)**: tell Claude when one comes
-    in, to check the plan started, the webhook arrived and the order is paid. Optional: off-box
-    backups -- `BACKUP_S3_BUCKET` is unset, so backups live only on the VPS.
+    in, to check the plan started, the webhook arrived and the order is paid.
+17. **A copy of the backups off the server** (not optional any more): the backups live only on the
+    same server as the database. `docs/backups-offsite.md` is the 15-minute step-by-step (Cloudflare
+    R2, free). Every deploy ends by saying when the last backup, restore drill and off-server copy were.
+18. **WasenderAPI (0346, on every plan since 0347)**: connect your own number once on Settings →
+    Messaging · WhatsApp and press **Send a test to yourself** -- it was tested against a stand-in,
+    so yours is the first real message. Then tell studios.
 12. **Phone app push and Google sign-in (0328), ready on the API, waiting for keys** (only if a
     native app is built): a Firebase project → Service accounts → new private key → put
     `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY` in the VPS `.env`; the apps' Google

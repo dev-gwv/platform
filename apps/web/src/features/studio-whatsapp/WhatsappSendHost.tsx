@@ -1,4 +1,6 @@
 import { Suspense, lazy, useEffect, useState, useSyncExternalStore } from 'react'
+import { seesStudioWork } from '@ipc/permissions'
+import { useAccess } from '@/shared/auth/useAccess'
 import { useWhatsapp } from './api'
 import { sendBox } from './send-box'
 
@@ -15,9 +17,14 @@ export function WhatsappSendHost() {
   const s = useWhatsapp(settled).data
   const c = s?.connection
   const on = !!s?.entitled && c?.provider === 'wasender' && c.status === 'connected'
+  // The same three rules as the server's (routes-send.ts, mayMessage).
+  const access = useAccess()
+  const lead = access.hasAction('crm', 'edit')
+  const invoice = access.hasAction('billing', 'view')
+  const project = seesStudioWork(access)
   useEffect(() => {
-    sendBox.setDirect(on)
-  }, [on])
+    sendBox.setDirect(on, { lead, invoice, project })
+  }, [on, lead, invoice, project])
   const target = useSyncExternalStore(sendBox.subscribe, sendBox.get, sendBox.get)
   if (!target) return null
   return (

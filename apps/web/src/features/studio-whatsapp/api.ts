@@ -81,12 +81,18 @@ export function useWasenderSettings() {
 export function useSendFromNumber() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (v: WhatsappSendRequest) => callApi('/whatsapp/send', { method: 'POST', body: v, responseSchema: z.unknown() }),
+    // The server may wait out Wasender's own few seconds and try once more: longer than the usual 30 s.
+    mutationFn: (v: WhatsappSendRequest) =>
+      callApi('/whatsapp/send', { method: 'POST', body: v, responseSchema: z.object({ follow_up: z.boolean().optional() }).passthrough(), timeoutMs: 60_000 }),
     onSuccess: (_, v) => {
       if (v.kind === 'lead') void refreshCrm(qc)
     },
-    // A send that failed may have found the link broken.
-    onError: () => void qc.invalidateQueries({ queryKey: [...K, 'status'] }),
+    onError: (_e, v) => {
+      // A send that failed may have found the link broken.
+      void qc.invalidateQueries({ queryKey: [...K, 'status'] })
+      // A follow-up someone else sent meanwhile leaves Send now.
+      if (v.sequence_send) void refreshCrm(qc)
+    },
   })
 }
 

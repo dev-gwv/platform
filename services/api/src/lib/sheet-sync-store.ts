@@ -6,6 +6,7 @@ import { describeError, log } from './log'
 import { getTicket, ticketLink } from './support-ticket-store'
 import {
   appsScript,
+  paidRow,
   readScriptReply,
   saleRow,
   SALES_HEADERS,
@@ -13,14 +14,16 @@ import {
   SHEET_TAB_NAME,
   SUPPORT_HEADERS,
   supportRow,
+  type PaidSource,
   type SaleSource,
   type SheetTab,
 } from './sheet-sync'
 
 /**
  * The owner's Google Sheet (0319): settings, the queue and the posts to his
- * Apps Script. Rows are queued by database triggers (sales from audit_logs,
- * support from support_tickets) and sent here on the five-minute tick.
+ * Apps Script. Rows are queued by database triggers (sales from audit_logs and,
+ * since 0348, from payment_transactions; support from support_tickets) and
+ * sent here on the five-minute tick.
  */
 
 interface Row {
@@ -103,8 +106,28 @@ export async function testSheet(env: Env): Promise<{ ok: boolean; error: string 
   return { ok: res.ok, error: res.ok ? null : res.error }
 }
 
-/** The sales rows for these audit ids, read as they stand now. */
+/** The sales rows for these ids (an audit row, or a payment a studio made itself), read as they stand now. */
 async function salesRows(env: Env, ids: string[]): Promise<Map<string, (string | number)[]>> {
+  const paid = await withService(env, (sql) => sql<(Omit<PaidSource, 'at' | 'amount'> & { at: Date; amount: string | null })[]>`
+    select t.id, t.created_at as at, o.kind, t.razorpay_payment_id as "paymentId", t.amount::text as amount,
+           pp.name || case pp.billing_interval when 'yearly' then ', yearly' else ', monthly' end as "paidPlan",
+           coalesce(c.display_name, c.name) as studio,
+           nullif(btrim(u.name), '') as owner,
+           coalesce(nullif(btrim(u.phone), ''), nullif(btrim(c.invoice_phone), '')) as phone,
+           u.email,
+           case when p.name is null then null
+                else p.name || case p.billing_interval when 'yearly' then ', yearly' else ', monthly' end end as plan,
+           company_access_until(c.plan_expiry, c.grandfathered_until, c.grace_until)::text as "accessUntil"
+      from payment_transactions t
+      join payment_orders o on o.id = t.order_id
+      join companies c on c.id = t.company_id
+      left join plans pp on pp.id = o.plan_id
+      left join users u on u.user_id = c.owner_user_id and u.company_id = c.id
+      left join plans p on p.key = c.plan
+     where t.id = any(${ids}::uuid[])`)
+  const out = new Map<string, (string | number)[]>(
+    paid.map((r) => [r.id, paidRow({ ...r, at: new Date(r.at).toISOString(), amount: r.amount === null ? null : Number(r.amount) })]),
+  )
   const rows = await withService(env, (sql) => sql<(Omit<SaleSource, 'at'> & { at: Date })[]>`
     select a.id, a.created_at as at, a.action, a.after,
            coalesce(c.display_name, c.name) as studio,
@@ -125,7 +148,8 @@ async function salesRows(env: Env, ids: string[]): Promise<Map<string, (string |
       left join auth.users au on au.id = a.actor_user_id
       left join users byu on byu.user_id = a.actor_user_id and byu.company_id = a.company_id
      where a.id = any(${ids}::uuid[])`)
-  return new Map(rows.map((r) => [r.id, saleRow({ ...r, at: new Date(r.at).toISOString() })]))
+  for (const r of rows) out.set(r.id, saleRow({ ...r, at: new Date(r.at).toISOString() }))
+  return out
 }
 
 /**
@@ -181,7 +205,7 @@ export async function drainSheet(env: Env): Promise<{ sent: number; failed: numb
 
 /**
  * The last N days into the queue: sales from the audit trail (tracked
- * accounts only) and every ticket touched since. Rows already sent are sent
+ * accounts only), plans studios paid for online, and every ticket touched since. Rows already sent are sent
  * again, which the script writes in place. Failed rows are tried again.
  */
 export async function backfillSheet(env: Env, days: number): Promise<{ sales: number; support: number }> {
@@ -194,12 +218,17 @@ export async function backfillSheet(env: Env, days: number): Promise<{ sales: nu
          and lower(u.email) = any (select lower(e) from unnest(ps.sheet_track_emails) e)
       on conflict (tab, ref) do update set status = 'queued', attempts = 0, last_error = null, updated_at = now()
       returning id`
+    const paid = await sql`
+      insert into sheet_outbox (tab, ref, created_at)
+      select 'sales', id, created_at from payment_transactions where created_at > now() - make_interval(days => ${days})
+      on conflict (tab, ref) do update set status = 'queued', attempts = 0, last_error = null, updated_at = now()
+      returning id`
     const t = await sql`
       insert into sheet_outbox (tab, ref, created_at)
       select 'support', id, created_at from support_tickets where updated_at > now() - make_interval(days => ${days})
       on conflict (tab, ref) do update set status = 'queued', attempts = 0, last_error = null, updated_at = now()
       returning id`
-    return { sales: s.length, support: t.length }
+    return { sales: s.length + paid.length, support: t.length }
   })
 }
 

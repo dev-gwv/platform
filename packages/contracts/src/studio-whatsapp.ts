@@ -50,7 +50,14 @@ export const whatsappSendRequest = z.object({
   text: z.string().trim().min(1, 'Write the message first.').max(4000),
   /** Keep it on the lead's timeline (off when the caller keeps it itself). */
   keep: z.boolean().default(true),
+  /**
+   * The follow-up in Send now this message is (kind 'lead' only). The server
+   * marks it sent with the send itself, so it can never be sent, undone and
+   * sent again.
+   */
+  sequence_send: uuid.nullish(),
 }).refine((v) => v.kind === 'test' || !!v.id, { message: 'Who is it for?' })
+  .refine((v) => !v.sequence_send || v.kind === 'lead', { message: 'A follow-up belongs to a lead.' })
 export type WhatsappSendRequest = z.input<typeof whatsappSendRequest>
 
 export const whatsappStatus = z.object({

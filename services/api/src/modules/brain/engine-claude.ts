@@ -1,5 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk'
-import { CUT_SHORT, EMPTY, MAX_ROUNDS, noUse, whyRefused, type Engine, type Turn, type TurnResult, type Used } from './engine'
+import { CUT_SHORT, EMPTY, MAX_ROUNDS, NEXT_STEP, TOOLS_A_STEP, noUse, whyRefused, type Engine, type Turn, type TurnResult, type Used } from './engine'
 
 type BetaMessages = Anthropic['beta']['messages']
 /** The part of the SDK we use; a stand-in replaces it in tests. */
@@ -105,7 +105,8 @@ export function claudeEngine(apiKey: string, model: string, client?: ClaudeClien
           messages.push({ role: 'assistant', content: m.content })
           const calls = m.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use')
           const results = await Promise.all(
-            calls.map(async (b): Promise<Anthropic.Beta.BetaToolResultBlockParam> => {
+            calls.map(async (b, i): Promise<Anthropic.Beta.BetaToolResultBlockParam> => {
+              if (i >= TOOLS_A_STEP) return { type: 'tool_result', tool_use_id: b.id, content: NEXT_STEP, is_error: true }
               const r = await t.runTool(b.name, b.input)
               return { type: 'tool_result', tool_use_id: b.id, content: r.text, ...(r.failed ? { is_error: true } : {}) }
             }),
