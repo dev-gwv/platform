@@ -14,6 +14,8 @@ import { afterWrite } from '../api'
 import { useAssignments } from '../api-work'
 import { useBatchSends, useEditStudent } from '../api-graduation'
 import { ago, callName } from '../format'
+import { useReminders } from './api-reminders'
+import { maySwitch, stoppedToast, stoppedWords } from './remind-logic'
 import { sayError } from './settings/kit'
 import { StudentCertificate } from './StudentCertificate'
 import { StudentDialog } from './StudentDialogs'
@@ -81,8 +83,11 @@ export function StudentDrawer({
 function Body({ member: m, batch, overview, fresh, of, onRemoved }: { member: StMember; batch: StBatch; overview: StOverview | null; fresh: boolean; of: number; onRemoved: (id: string) => void }) {
   const confirm = useConfirm()
   const edit = useEditStudent()
+  // Reminders from the studio's own number (0349). Null on an older server: the switch is not drawn and `no_reminders` is not sent.
+  const reminders = useReminders(batch.id).data ?? null
   const [editing, setEditing] = useState(false)
   const first = callName(m.name)
+  const stopped = stoppedWords(m)
   const chip = stageChip(m)
   const held = m.certificate && !m.certificate.revoked_at ? m.certificate : null
 
@@ -99,6 +104,17 @@ function Body({ member: m, batch, overview, fresh, of, onRemoved }: { member: St
       { id: m.id, paid: next },
       {
         onSuccess: () => toast.success(next ? `${first} is marked paid.` : `${first} is marked not paid.`),
+        onError: (e) => toast.error(sayError(e, 'We could not save that.')),
+      },
+    )
+  }
+
+  /** Stop, or allow again, WhatsApp reminders to this student's number: every row of that number in the studio. */
+  function setStopped(next: boolean) {
+    edit.mutate(
+      { id: m.id, no_reminders: next },
+      {
+        onSuccess: () => toast.success(stoppedToast(first, next)),
         onError: (e) => toast.error(sayError(e, 'We could not save that.')),
       },
     )
@@ -152,6 +168,11 @@ function Body({ member: m, batch, overview, fresh, of, onRemoved }: { member: St
           <div className="rounded-xl border border-border bg-card px-3 py-2.5">
             <Switch checked={m.paid} disabled={edit.isPending} onChange={(next) => void setPaid(next)} label="Paid" description={m.paid ? 'On the paid list' : 'Not marked paid'} />
           </div>
+          {maySwitch(reminders) && (
+            <div className="rounded-xl border border-border bg-card px-3 py-2.5">
+              <Switch checked={!!m.no_reminders_at} disabled={edit.isPending} onChange={setStopped} label="No WhatsApp reminders" {...(stopped ? { description: stopped } : {})} />
+            </div>
+          )}
         </section>
 
         <section className="space-y-3">

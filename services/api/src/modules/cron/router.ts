@@ -32,6 +32,7 @@ import { drainPush } from '../../lib/push-store'
 import { autoCloseTickets, queueWeeklySummary } from '../../lib/support-ticket-followups'
 import { sweepSupportChats } from '../../lib/support-chat-store'
 import { runSuccessSync } from '../success/sync'
+import { queueDueReminders } from '../success/reminders-auto'
 
 /**
  * Cron ingress. Authenticated ONLY by a shared secret compared in constant
@@ -383,7 +384,11 @@ export const cronRouter = new Hono<AppEnv>()
       const push = await drainPush(c.env).catch((err: unknown) => ({ error: String(err instanceof Error ? err.message : err) }))
       return { calendar, summary, tickets, selfClosed, weekly, chats, sheet, push, ...(await drainSupportCalls(c.env)) }
     })
-    log.info({ path: c.req.path, ...result, attendance_reminders: nudged, follow_ups_soon: followUps, daily_tasks: dailyTasks, plans_started: plansStarted, support_calls: supportCalls }, 'cron messages ran')
+    // The Success Tracker's reminders that go by themselves (0349) are lined up
+    // here, last, and sent one at a time by the five-second sender. A failure
+    // here never fails the rest.
+    const studentReminders = await attempt(c, 'cron.student_reminders', () => queueDueReminders(c.env, Date.now()))
+    log.info({ path: c.req.path, ...result, attendance_reminders: nudged, follow_ups_soon: followUps, daily_tasks: dailyTasks, plans_started: plansStarted, support_calls: supportCalls, student_reminders: studentReminders }, 'cron messages ran')
     return c.json(messagesCronResult.parse({ ok: true, ...result }))
   })
 

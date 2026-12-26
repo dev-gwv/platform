@@ -11,7 +11,7 @@ import {
   stSyncResult,
   z,
 } from '@ipc/contracts'
-import type { StCertificateDesign, StCertificateDoc, StSettings } from '@ipc/contracts'
+import type { StCertificateDesign, StCertificateDoc, StReminderSwitches, StSettings } from '@ipc/contracts'
 import { callApi } from '@/shared/api/client'
 import { adminKeys, asRead } from './api'
 
@@ -70,6 +70,11 @@ export interface StudentBody {
   paid?: boolean
   /** true removes, false brings back. */
   archived?: boolean
+  /**
+   * true stops WhatsApp reminders to this student's number, false allows them again (0349).
+   * Sent only once `useReminders` has answered: an older server would drop it and say "saved".
+   */
+  no_reminders?: boolean
 }
 
 export const useAddStudent = () =>
@@ -174,6 +179,8 @@ export interface BatchPatch {
   zoom_meeting_id?: string | null
   join_url?: string | null
   certificate?: StCertificateDesign
+  /** Which reminders go by themselves (0349). Sent only once `useReminders` has answered, for a Wasender number. */
+  reminders?: StReminderSwitches
 }
 
 /**

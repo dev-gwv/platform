@@ -43,6 +43,8 @@ export function removedOut(d: Pick<BatchData, 'certificates'>, m: MemberRow): St
     waits_for: null,
     certificate: cert ? certificateBrief(cert) : null,
     removed_at: m.archived_at,
+    no_reminders_at: m.no_reminders_at ?? null,
+    no_reminders_by: m.no_reminders_by ?? null,
   }
 }
 
@@ -134,6 +136,18 @@ export const membersRoutes = new Hono<AppEnv>()
               archived_at = case when ${d.archived === undefined} then archived_at
                                  when ${d.archived === true} then coalesce(archived_at, now()) else null end
              where id = ${id}`
+          // 0349: "No WhatsApp reminders" is about the number, not this row: it is set
+          // or lifted on every row of the studio that carries it (another batch, a
+          // removed row), as a student's own STOP is. A student's own STOP keeps its
+          // name and day when the switch is only set again; lifting clears both.
+          if (d.no_reminders !== undefined) {
+            const number = phone ?? old.phone_norm
+            await sql`
+              update st_members set
+                no_reminders_at = case when ${d.no_reminders} then coalesce(no_reminders_at, now()) end,
+                no_reminders_by = case when ${d.no_reminders} then coalesce(no_reminders_by, 'admin') end
+               where company_id = ${auth.companyId} and (id = ${id} or (${number}::text is not null and phone_norm = ${number}))`
+          }
           const back = d.archived === false && !!old.archived_at
           if (back || name !== undefined || phone !== undefined || emailSent) await relinkUnmatched(sql, old.batch_id, 'all')
           return {

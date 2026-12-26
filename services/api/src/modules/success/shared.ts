@@ -16,6 +16,8 @@ import {
 } from '@ipc/domain'
 import {
   stCertificateDesign,
+  stReminderSwitches,
+  type StReminderSwitches,
   DEFAULT_ST_CERTIFICATE,
   type StBatch,
   type StMember,
@@ -78,6 +80,8 @@ export interface BatchRow {
   ingest_last_error_at: string | null
   bare_join: boolean
   certificate: unknown
+  /** 0349: which WhatsApp reminders go by themselves (as stored). */
+  reminders: unknown
 }
 
 export type MissionRow = StMission & { batch_id: string }
@@ -96,6 +100,9 @@ export interface MemberRow {
   created_at: string
   /** Set on a removed student; only loaded when asked for (`removed`). */
   archived_at: string | null
+  /** 0349: no WhatsApp reminders to this number, since when and who said so. Not set by rows made in tests. */
+  no_reminders_at?: string | null
+  no_reminders_by?: 'student' | 'admin' | null
 }
 
 /** A certificate as stored (0344). */
@@ -149,7 +156,7 @@ export const BATCH_COLUMNS = (sql: TransactionSql) => sql`
   to_char(b.starts_on, 'YYYY-MM-DD') as starts_on, b.mission_count, b.status, b.settings,
   b.paid_sheet_url, b.paid_sheet_map, b.paid_synced_at, b.paid_sync_error, b.open_signin, b.zoom_ignore,
   b.zoom_meeting_id, b.join_url, b.join_code, b.ingest_key, b.ingest_last_at, b.ingest_count,
-  b.ingest_last_error, b.ingest_last_error_at, b.bare_join, b.certificate,
+  b.ingest_last_error, b.ingest_last_error_at, b.bare_join, b.certificate, b.reminders,
   (select count(*)::int from st_members m where m.batch_id = b.id and m.archived_at is null) as members`
 
 export const MISSION_COLUMNS = (sql: TransactionSql) => sql`
@@ -170,8 +177,16 @@ export async function loadBatch(sql: TransactionSql, batchId: string, opts: { re
     MissionRow[]
   >`select ${MISSION_COLUMNS(sql)} from st_missions where batch_id = ${batchId} order by number`
   const members = await sql<MemberRow[]>`
-    select id, name, phone_norm, email, source, paid, zoom_aliases, linked_at, last_seen_at, created_at, archived_at
-      from st_members where batch_id = ${batchId} and (archived_at is null or ${!!opts.removed}) order by name`
+    select m.id, m.name, m.phone_norm, m.email, m.source, m.paid, m.zoom_aliases, m.linked_at, m.last_seen_at, m.created_at, m.archived_at,
+           no.no_reminders_at, no.no_reminders_by
+      from st_members m
+      -- "No reminders" is about the number: a STOP said in an earlier batch shows on this one's row too (0349).
+      left join lateral (
+        select o.no_reminders_at, o.no_reminders_by from st_members o
+         where o.company_id = m.company_id and o.no_reminders_at is not null
+           and (o.id = m.id or o.phone_norm = m.phone_norm)
+         order by o.no_reminders_by desc nulls last, o.no_reminders_at limit 1) no on true
+     where m.batch_id = ${batchId} and (m.archived_at is null or ${!!opts.removed}) order by m.name`
   const attendance = await sql<AttendanceDbRow[]>`
     select a.id, a.mission_id, a.member_id, a.zoom_name, a.zoom_email, a.joined_at, a.left_at, a.minutes,
            a.stayed_to_end, a.matched_by, a.by_hand
@@ -196,6 +211,12 @@ export async function loadBatch(sql: TransactionSql, batchId: string, opts: { re
 export function certificateDesign(raw: unknown) {
   const parsed = stCertificateDesign.safeParse(raw && typeof raw === 'object' ? raw : {})
   return parsed.success ? parsed.data : DEFAULT_ST_CERTIFICATE
+}
+
+/** Which reminders a batch sends by itself (0349): what is stored, with every missing switch off. */
+export function reminderSwitches(raw: unknown): StReminderSwitches {
+  const parsed = stReminderSwitches.safeParse(raw && typeof raw === 'object' ? raw : {})
+  return parsed.success ? parsed.data : { class: false, assignment: false, at_risk: false }
 }
 
 export function batchOut(b: BatchRow): StBatch {
@@ -226,6 +247,7 @@ export function batchOut(b: BatchRow): StBatch {
     bare_join: b.bare_join,
     certificate: certificateDesign(b.certificate),
     certificate_saved: designSaved({ batch: b }),
+    reminders: reminderSwitches(b.reminders),
   }
 }
 
@@ -386,6 +408,8 @@ export function memberOut(s: Scored): StMember {
     counting: s.counting,
     certificate: s.certificate ? certificateBrief(s.certificate) : null,
     removed_at: s.member.archived_at,
+    no_reminders_at: s.member.no_reminders_at ?? null,
+    no_reminders_by: s.member.no_reminders_by ?? null,
   }
 }
 

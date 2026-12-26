@@ -1,5 +1,5 @@
 import type { StAssignment, StNeed, StOverview } from '@ipc/contracts'
-import { comingWords, dueShort, istDayLong, istTime, istWeekday, istWhen, listWords, plural } from '../format'
+import { comingWords, dueShort, istDayGap, istDayLong, istTime, istWeekday, istWhen, listWords, plural } from '../format'
 
 /**
  * What "This week" says (0344): which mission it is about, its four steps in
@@ -74,6 +74,8 @@ export type StepAction =
   | 'check'
   /** The mission itself, to set its date. */
   | 'mission'
+  /** Remind everyone of today's live class from the studio's own WhatsApp number (0349). */
+  | 'remind'
 
 export interface StepButton {
   label: string
@@ -98,11 +100,34 @@ export const cameWords = (m: Pick<OvMission, 'came' | 'till_end'>, students: num
 export const zoomReads = (o: Pick<Ov, 'zoom' | 'batch'>, m: Pick<OvMission, 'zoom_meeting_id'>): boolean =>
   o.zoom.configured && !!(m.zoom_meeting_id ?? o.batch.zoom_meeting_id)
 
-function liveStep(m: OvMission, now: number): Step {
+/** Is this mission's live class today (India day) and still to start? */
+const isToday = (m: OvMission | null, now: number): m is OvMission => !!m?.live_at && !liveClock(m, now).started && istDayGap(m.live_at, now) === 0
+
+/**
+ * Today's live class that has not started, and the line of This week that
+ * names it (0349): the card's own Live class step before a batch's first
+ * class, else the "Next: Mission N" line, because the card is about the
+ * latest class that has STARTED. "Remind everyone" sits on that line.
+ */
+export function classToday(o: Pick<Ov, 'missions'>, current: OvMission | null, now: number): { mission: OvMission; on: 'live' | 'next' } | null {
+  if (isToday(current, now)) return { mission: current, on: 'live' }
+  const next = nextMission(o, current, now)
+  return isToday(next, now) ? { mission: next, on: 'next' } : null
+}
+
+/** The button's words: "Remind everyone", and once some are lined up, how far it has got ("120 of 200 reminded"). */
+export const remindEveryoneWords = (linedUp: number, reminded: number, students: number): string =>
+  linedUp > 0 ? `${reminded} of ${Math.max(students, reminded)} reminded` : 'Remind everyone'
+
+function liveStep(m: OvMission, now: number, remind: string | null = null): Step {
   const base = { key: 'live', title: 'Live class' } as const
   const c = liveClock(m, now)
   if (!m.live_at) return { ...base, sentence: 'No date yet', tone: 'amber', button: { label: 'Set it', action: 'mission' } }
-  if (!c.started) return { ...base, sentence: comingWords(m.live_at, now), tone: 'neutral' }
+  if (!c.started) {
+    // The step's one button, and never amber: reminding is offered, not asked for.
+    const button = remind && isToday(m, now) ? { button: { label: remind, action: 'remind' as const } } : {}
+    return { ...base, sentence: comingWords(m.live_at, now), tone: 'neutral', ...button }
+  }
   if (!c.ended) return { ...base, sentence: 'Live now', tone: 'neutral' }
   return { ...base, sentence: `Ran on ${istDayLong(m.live_at)}`, tone: 'green' }
 }
@@ -166,9 +191,11 @@ function checkedStep(m: OvMission, now: number): Step {
 /**
  * The mission's four steps. Amber is the one next thing: the first step that
  * needs the admin keeps it, a later one stays neutral with its button.
+ * `remind`: what the Remind everyone button reads when the studio's number
+ * can send reminders; without it (an older server, no number) there is none.
  */
-export function weekSteps(o: Ov, m: OvMission, now: number): Step[] {
-  const steps = [liveStep(m, now), attendanceStep(o, m, now), assignmentStep(o, m, now), checkedStep(m, now)]
+export function weekSteps(o: Ov, m: OvMission, now: number, remind: string | null = null): Step[] {
+  const steps = [liveStep(m, now, remind), attendanceStep(o, m, now), assignmentStep(o, m, now), checkedStep(m, now)]
   let taken = false
   return steps.map((s) => {
     if (s.tone !== 'amber') return s

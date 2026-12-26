@@ -4,6 +4,7 @@ import { at, testBatch, testMission, testOverview } from './fixtures'
 import { readShow } from './students-logic'
 import {
   certificatesGoOut,
+  classToday,
   currentMission,
   endedWords,
   graduationLine,
@@ -15,6 +16,7 @@ import {
   needRows,
   nextLine,
   nextLiveGuess,
+  remindEveryoneWords,
   removeAssignmentWords,
   removeMissionWords,
   settingUp,
@@ -118,6 +120,57 @@ describe('the four steps', () => {
     expect(words(o, 9, at('2026-12-26T10:00')).slice(2)).toEqual(['green: 14 of 14 sent · was due Thu 24 Dec (Edit)', 'green: All checked'])
     const undated = testOverview({ missions: [testMission(1, null)] })
     expect(words(undated, 1, at('2026-12-22T10:00'))[0]).toBe('amber: No date yet [Set it]')
+  })
+})
+
+describe('Remind everyone, on the line that names today’s class', () => {
+  const nine = ran(9, '2026-12-20T20:00')
+  const ten = testMission(10, '2026-12-27T20:00')
+  const o = testOverview({ missions: [nine, ten] })
+  const where = (ov: ReturnType<typeof testOverview>, now: number) => {
+    const t = classToday(ov, currentMission(ov, now), now)
+    return t ? `${t.on}: Mission ${t.mission.number}` : null
+  }
+
+  it('is the Next line on a class day: the card is still about last week’s class', () => {
+    expect(where(o, at('2026-12-27T09:00'))).toBe('next: Mission 10')
+    // 12:30 am India time is already the class's day, though it is still the 26th in UTC.
+    expect(where(o, at('2026-12-27T00:30'))).toBe('next: Mission 10')
+    expect(where(o, at('2026-12-27T19:59'))).toBe('next: Mission 10')
+  })
+
+  it('is on no line the day before, once the class has started, or without a date', () => {
+    expect(where(o, at('2026-12-26T21:00'))).toBeNull()
+    expect(where(o, at('2026-12-27T20:00'))).toBeNull()
+    expect(where(o, at('2026-12-28T09:00'))).toBeNull()
+    expect(where(testOverview({ missions: [nine, testMission(10, null)] }), at('2026-12-27T09:00'))).toBeNull()
+    expect(classToday(testOverview(), null, at('2026-12-27T09:00'))).toBeNull()
+  })
+
+  it('is the Live class step before a batch’s first class: its one button, outline and never amber', () => {
+    const first = testOverview({ missions: [ten] })
+    const now = at('2026-12-27T09:00')
+    expect(where(first, now)).toBe('live: Mission 10')
+    const live = weekSteps(first, ten, now, 'Remind everyone')[0]!
+    expect(live).toEqual({ key: 'live', title: 'Live class', sentence: 'Today at 8 pm', tone: 'neutral', button: { label: 'Remind everyone', action: 'remind' } })
+    expect(live.quiet).toBeUndefined()
+    // The day before, and once it is live, the step has no such button.
+    expect(weekSteps(first, ten, at('2026-12-26T09:00'), 'Remind everyone')[0]!.button).toBeUndefined()
+    expect(weekSteps(first, ten, at('2026-12-27T20:30'), 'Remind everyone')[0]!.button).toBeUndefined()
+  })
+
+  it('is not drawn when reminders cannot be sent (an older server, no number)', () => {
+    const first = testOverview({ missions: [ten] })
+    expect(weekSteps(first, ten, at('2026-12-27T09:00'))[0]!.button).toBeUndefined()
+    expect(weekSteps(first, ten, at('2026-12-27T09:00'), null)[0]!.button).toBeUndefined()
+  })
+
+  it('reads how far a press has got', () => {
+    expect(remindEveryoneWords(0, 0, 200)).toBe('Remind everyone')
+    expect(remindEveryoneWords(200, 0, 200)).toBe('0 of 200 reminded')
+    expect(remindEveryoneWords(200, 120, 200)).toBe('120 of 200 reminded')
+    // A student removed since: never "15 of 14".
+    expect(remindEveryoneWords(15, 15, 14)).toBe('15 of 15 reminded')
   })
 })
 

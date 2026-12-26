@@ -7,6 +7,7 @@ import { runPacedSequenceSends } from './sequence-sender'
 import { WasenderError } from './wasender'
 import { describeError, log } from './log'
 import { CUT_OFF_NOTE, sendersStopping } from './sender-stop'
+import { runStudentReminders } from '../modules/success/reminder-sender'
 
 /** On a crew message that waited too long for the phone to be linked again. */
 export const TOO_LATE_NOTE = 'Your WhatsApp was not linked in time, so this was not sent. Send it again if it is still needed.'
@@ -123,13 +124,16 @@ export async function runCrewWhatsapp(env: Env): Promise<{ sent: number; failed:
  * booked since): the same end as a send Wasender never answered. Run once, as
  * the API starts.
  */
-export async function releaseStranded(env: Env): Promise<{ crew: number; followUps: number }> {
+export async function releaseStranded(env: Env): Promise<{ crew: number; followUps: number; reminders: number }> {
   return withService(env, async (sql) => {
     const crew = await sql`
       update crew_whatsapp_messages set status = 'failed', error = ${CUT_OFF_NOTE} where status = 'sending' returning id`
     const followUps = await sql`
       update crm_sequence_sends set status = 'failed', error = ${CUT_OFF_NOTE} where status = 'sending' returning id`
-    return { crew: crew.length, followUps: followUps.length }
+    // 0349: a student's reminder left mid-send has the same end.
+    const reminders = await sql`
+      update st_reminders set status = 'failed', error = ${CUT_OFF_NOTE} where status = 'sending' returning id`
+    return { crew: crew.length, followUps: followUps.length, reminders: reminders.length }
   })
 }
 
@@ -152,7 +156,7 @@ export function startCrewWhatsapp(env: Env, everyMs = 5_000): () => Promise<void
       : releaseStranded(env).then(
           (r) => {
             swept = true
-            if (r.crew || r.followUps) log.warn(r, 'messages left mid-send by the last process were marked')
+            if (r.crew || r.followUps || r.reminders) log.warn(r, 'messages left mid-send by the last process were marked')
           },
           (err: unknown) => log.warn({ ...describeError(err) }, 'stranded messages not looked at'),
         )
@@ -165,6 +169,12 @@ export function startCrewWhatsapp(env: Env, everyMs = 5_000): () => Promise<void
       .then(() => recheckWasender(env))
       .then(() => undefined)
       .catch((err: unknown) => log.warn({ ...describeError(err) }, 'paced WhatsApp run failed'))
+      // 0349: the Success Tracker's reminders to students go last, so they never
+      // hold up a crew message or a follow-up; after the catch above, so a
+      // failure there never skips them, and with their own, so theirs skips nothing.
+      .then(() => runStudentReminders(env))
+      .then(() => undefined)
+      .catch((err: unknown) => log.warn({ ...describeError(err) }, 'student reminders run failed'))
       .finally(() => {
         busy = false
       })

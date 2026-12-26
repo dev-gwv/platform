@@ -10,8 +10,8 @@ its title to the index in CLAUDE.md.
   built for any studio or coach (company-scoped like everything else, the student app's title per program);
   IPC is the first user. Part 1 is live attendance and points; part 2 (0326) is assignments with an AI check;
   part 4 (0344, 22 Dec) is graduation, certificates, the files clean-up and the weekly view (below);
-  WhatsApp reminders through WA Sender (part 3) and a help assistant come later -- until then no screen
-  shows "coming soon".
+  part 3 (0349, 26 Dec) is WhatsApp reminders from the studio's own number (its own section at the end);
+  a help assistant comes later -- until then no screen shows "coming soon".
 
 - **Where it lives.** The studio side is `/ai/success`, a card on the AI page (the menu stays fourteen
   lines), gated by the `success_tracker` module: owners and admins by default, nobody else unless given it.
@@ -197,9 +197,11 @@ its title to the index in CLAUDE.md.
   taken off by hand (`st_members.paid_off_at`), until someone marks them paid again. Removing a student or
   changing their number ends their sign-ins.
 
-- **At risk = missed the last two lives.** Nudge opens WhatsApp (wa.me) with a message and copies it;
-  sending through WA Sender comes in part 3. The message speaks of a recording only when a class they missed
-  has a recording link ("A recording is waiting in your app"; else "Your app has what comes next").
+- **At risk = missed the last two lives.** Nudge opens WhatsApp (wa.me) with a message and copies it, as it
+  always has; since 0349 a studio whose own number is connected can also send it from that number, to one
+  student or to all of them (WhatsApp reminders, at the end). The message speaks of a recording only when a
+  class they missed has a recording link ("A recording is waiting in your app"; else "Your app has what comes
+  next").
 
 - **Assignments (15 Dec, 0326; 0325 is an empty claim).** Each mission can carry one weekly assignment, and
   a batch can have monthly ones ("This month" on Home and Missions). An assignment says what to send, the
@@ -250,8 +252,11 @@ its title to the index in CLAUDE.md.
   for each mission that has something waiting. A Missions row says it in one sentence ("8 came · 7 of 14 sent
   · due Thu") with **Attendance** and **Assignment** beside it.
 - **Part 3 seam**: `st_assignment_pending(assignment)` (server-only; `pendingForAssignment` in
-  `modules/success/work.ts`) lists who has not sent or must redo, with phone and first name, for the
-  WhatsApp reminders. It is on no route and never reaches a student.
+  `modules/success/work.ts`) lists who has not sent or must redo, with phone and first name. Since 0349 the
+  WhatsApp reminders use it: they take who is pending and whether it is a first send or a send-again from it,
+  and read the rest (the full name, paid, their join day, the number) from the student's own row -- its
+  `first_name` would greet a stand-in as "Student". 0349 does not change it, nor any function of 0324, 0326,
+  0327 or 0344 (the tracker's database test runs those files again last). The list never reaches a student.
 - **Every mission carries an assignment, and it takes any file or link** (owner, 15 Dec: "option to
   upload any file or upload any link"; 0332). A mission gets "Mission N assignment" the moment it is
   made (trigger `st_default_assignment`, `auto = true`): photos, screenshots or a PDF (up to 10, 8 MB
@@ -356,7 +361,9 @@ so that we can free up the space ... Make sure the system does not look cluttere
 - **This week** is the admin's first tab: one card for the current mission with four steps (Live class ·
   Attendance · Assignment · Checked), each a sentence and at most one button, the one that needs them amber;
   a "Next: Mission 10 …" line that turns amber only when something is missing; **Needs you** (from
-  `overview.needs`, the first four); one Graduation line. Once the course has run the card says so and
+  `overview.needs`, the first four); one Graduation line. Since 0349 whichever line names today's class also
+  carries the outline button **Remind everyone**, for a studio whose own number is connected (WhatsApp
+  reminders, below). Once the course has run the card says so and
   offers **Give certificates** and **Mark the batch finished**. The header is the batch switcher and
   "Mission 9 of 12", nothing else; **New batch** starts on the program of the batch that is open. Settings is
   a five-line rail: Batch · Student list · Assignments and files · Points and graduation · Certificate.
@@ -379,5 +386,108 @@ so that we can free up the space ... Make sure the system does not look cluttere
   answer gets. A tracker query added later does the same; a field added without a default needs a new
   `CACHE_FORMAT`.
 - **Not built yet, on purpose**: Hindi for the student app; an offline shell; thumbnails kept after the
-  files go; uploads that resume; WhatsApp reminders through WA Sender; a studio's own Zoom connection; one
-  certificate date for a whole batch.
+  files go; uploads that resume; a studio's own Zoom connection; one certificate date for a whole batch.
+  (WhatsApp reminders are built since 0349; what they leave out is the last bullet of their section below.)
+
+## WhatsApp reminders (part 3, 0349)
+
+Owner, 26 Dec: "Build student reminders". The studio's own WhatsApp number writes to the students of a batch,
+one message at a time. **Every wa.me button and "Copy for the group" stays exactly as it was**: this is one
+more way to send, never the only one.
+
+- **Only from the studio's own number, and only a WasenderAPI one** (Settings → Messaging · WhatsApp, 0346).
+  A studio on Meta's official number, or whose plan has ended, sees nothing new. A studio with no
+  number sees one line in Settings → Batch, "Reminders go from your studio's own WhatsApp number.", with a
+  solid **Connect your WhatsApp number**, and nothing else.
+- **Three reminders, with fixed words** (`packages/domain/src/success-reminders.ts`; the assignment and
+  at-risk ones say the same sentences as the wa.me buttons). **Class**: to the batch's students, "Hi Priya, Mission 9 ·
+  Albums that sell is today at 8 pm.", then the Zoom link (the mission's own, else the batch's) and the app,
+  each on a line of its own. **Assignment**: to whoever has not sent it or was asked to send it again, never
+  for one that is not open yet; each student is told THEIR OWN deadline, and the link opens that assignment's
+  Send page. **At risk**: to a student with no certificate who missed the last two live classes; it speaks of
+  a recording only when one of those two classes has one. A stand-in name is never greeted ("Hi,"); every
+  time and day is India time; a link ends its own line with nothing after it (a full stop after a Zoom link
+  travels with it); never a word about payment; "your coach", never "mentor".
+- **Pressed.** On **Who has not sent** and **At risk**: a solid button whose number is the rows not yet on the
+  way or reminded today ("Send to all 7 from your number", then "Send to the 4 not yet reminded from
+  your number"); once nobody is
+  left, nothing waits and nothing failed it reads "All reminded today". On This week: **Remind everyone**, an outline button (never amber), on whichever line names TODAY's
+  class (India day) that has not started -- the "Next: Mission N" line, or the Live class step when the
+  card's own mission is today's. It opens the sheet "Remind everyone · Mission 10". **Before anything goes
+  the admin reads** the exact message the first student gets, "N messages, one every <the studio's own
+  pause> seconds; the last about 4:12 pm", and one sentence on anybody left out, all worked out on the
+  server; then **Send**. After it: "3 sent · 2 on the way · 1 did not go" and **Stop the rest**
+  (of that class, that assignment or that list only). A row reads
+  "On the way" while it waits, "Reminded today" once sent, "Did not go: <why>" when it failed, and keeps its
+  own WhatsApp button. A student who no longer needs the reminder is on no row and in no count.
+- **By themselves, per batch, OFF until switched on.** Settings → Batch → **WhatsApp reminders** has three
+  switches: **Before the live class** · **The day before an assignment is due** · **After two missed classes**
+  (`st_batches.reminders`). **A batch copied from another starts with all three off.** Switching one off
+  cancels that batch's waiting reminders of that kind that went by themselves. Each one that goes by itself
+  ends, on a line of its own, "Reply STOP to stop these messages."
+  - *Before the live class*: from 3 hours before it (never before 8 am India time), not in its last 30 minutes.
+  - *The day before an assignment is due*: the India day before THE STUDENT'S OWN deadline, from 10 am.
+  - *After two missed classes*: once per run of misses (the last two classes missed, the one before not, or
+    none before), from 10 am of the India day after the last missed class, and only while that class is the
+    batch's latest one that has run. Never while either missed class still has Zoom names to link (the
+    student may have been there), nor when the batch has no live class still to come.
+- **Who gets one.** Every kind, pressed too: not removed, has a number, has not stopped them, and **could sign
+  in today** (the batch lets anyone join, or they are paid, or Zoom saw them, or they hold a certificate) --
+  nobody is sent a class's Zoom link and an app they cannot open. The rest come back to the admin as "Cannot
+  open the app yet"; the student is told nothing. **By itself, also**: paid, or seen by Zoom at a class, or
+  signed in to the app and not a student who joined by themselves -- a number somebody typed on a join link
+  never gets a message nobody pressed for.
+- **8 am to 9 pm by themselves.** They are lined up 8 am-8 pm and sent 8 am-9 pm India time. **A press goes at
+  any hour for the two hours after it**; what still waits then keeps to 8 am-9 pm and is dropped six hours
+  after the press.
+- **300 a press, 500 a studio a day, two assignment reminders a number a day** (`REMINDER_LIMITS`; the day is
+  India's, and class and at-risk reminders are not counted in the two). Only as many as can leave before they
+  run out are lined up ("Would not reach them in time"). **Everything left out is said, with its number and
+  reason; nothing is silently dropped**: after a press in the sheet, by themselves under the switches ("40
+  were not reminded today: the day's limit of 500 was reached.").
+- **One at a time, last in line.** They go on the studio's shared pause (`company_whatsapp.next_send_at`) as
+  the last step of the five-second timer, **after crew messages and follow-ups, which they never hold up**
+  (a tick takes at most 20 reminders, or about ten seconds of them). Of a studio's waiting reminders, the one
+  that runs out soonest goes first.
+- **Never twice a day for the same thing.** One row per student and key (`unique (member_id, dedupe_key)`),
+  and a press and the scheduler both leave out a student who already has a reminder of that kind about the
+  same thing (class: the mission; assignment: the assignment; at risk: the batch) made the same India day
+  that waits, went or failed ("already reminded today"). A class that is moved is a new thing to say:
+  everyone is told the new time. A press after **Stop the rest**, or after reminders were not sent in time,
+  lines the same students up again; the scheduler never does, so Stop holds.
+- **Looked at again the moment it goes, and the words are made again then**, from the mission, assignment,
+  batch and student as they are (what was stored when it was lined up is only the preview; a corrected Zoom
+  link or a new join link is what the student gets). It is not sent when the student is removed, has stopped
+  reminders or has no number; the batch is not Running; the class moved or has started; the mission or
+  assignment is gone; the assignment was sent meanwhile; the student is no longer at risk or holds a
+  certificate; or, for one that went by itself, the switch is now off.
+- **Never sent late.** Every reminder has an end (`expires_at`). By itself: a class reminder ends at the
+  class's start, an assignment one at the student's own deadline, an at-risk one after 24 hours. Pressed: six
+  hours after the press, and for a class never later than its start. Past its end it is skipped, "Not sent in
+  time".
+- **A student can say STOP, and the admin can stop them for one student.** A reply of at most four words
+  whose first is stop or unsubscribe (any case, punctuation ignored) stops reminders to that number in that
+  studio: every row of that number, removed ones too, so the next batch does not start again. The student's
+  drawer has **No WhatsApp reminders**, which sets or lifts it on every row of that number and reads "Stopped
+  by the student on 26 Dec" when the student did it (`st_members.no_reminders_at`, `no_reminders_by`).
+- **A student's reply never makes a new lead.** A message from a number that is a not-removed student of the
+  studio and is no lead there is not handed to the CRM, whatever "A new number becomes a new lead" is set to;
+  a student who is already a lead goes on to the lead as before.
+- **Whoever may edit the tracker may send** (`requireAction('success_tracker', 'edit')`): press, stop the
+  rest, the three switches and a student's switch. The audience, the numbers and the words are made on the
+  server; a page only says which reminder.
+- **When the phone is unlinked** the sheet still shows the counter, "Not sending: <reason>" with the way to
+  Settings → Messaging · WhatsApp, and **Stop the rest**; only Send is held back, and the switches stay so
+  one can always be turned off. The 0348 rules hold here too: a send Wasender never answered is not sent
+  again by itself, "too soon" waits without counting a try, and a deploy gives back what was not started.
+- **Old and new together.** The page draws nothing new and sends neither `reminders` nor `no_reminders` until
+  `GET /success/batches/:id/reminders` has answered and the number is a Wasender one; a 404 is an older
+  server.
+- **Where it is.** `st_reminders` (0349, read and written by the server alone) and `st_reminders_claim()`;
+  `modules/success/routes-reminders.ts`, `reminders.ts`, `reminder-sender.ts` and `reminders-look.ts`; the
+  screens are `RemindAll` and `api-reminders.ts` in `features/success/admin`.
+- **Not in this build, on purpose**: a certificate-ready message; a message the moment a coach asks for a
+  redo; Hindi; reminders through Meta's official number; a student's own on/off switch in the app; the
+  studio's own words for a reminder (they are fixed); numbers outside India (the tracker keeps ten digits and
+  reminders go to +91); a STOP from a number WhatsApp hides (the drawer's switch is the way). A number
+  abroad that ends in a student's ten digits is not that student: its STOP and its messages change nothing here.

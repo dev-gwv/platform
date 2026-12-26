@@ -56,6 +56,8 @@ const member = (over: Partial<StMember>): StMember => ({
   waits_for: null,
   certificate: null,
   removed_at: null,
+  no_reminders_at: null,
+  no_reminders_by: null,
   ...over,
 })
 
