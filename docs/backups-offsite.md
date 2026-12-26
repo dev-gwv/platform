@@ -2,6 +2,9 @@
 
 Written for the owner, 25 Dec 2026. About 15 minutes, once.
 
+**Done on 27 Dec 2026** (bucket `studioautopilot-backups`, first copy restored as a test). Keep this for
+changing the key, or setting it up on a new server. Step 5 still needs you whenever `.env` changes.
+
 **Why.** Every night the server saves a full copy of the database, and every
 Sunday it proves the newest copy can be restored. But those copies sit on the
 same server as the database. If Hostinger loses that server, the backups go

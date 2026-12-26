@@ -26,9 +26,10 @@ What is waiting, and on whom. Update this file when an item is done.
     25 Dec): nothing more to build, and **Fill in the last 30 days** brings in the ones already paid.
 11. **First real Razorpay payment (0320, live keys, switched on 8 Dec)**: tell Claude when one comes
     in, to check the plan started, the webhook arrived and the order is paid.
-17. **A copy of the backups off the server** (not optional any more): the backups live only on the
-    same server as the database. `docs/backups-offsite.md` is the 15-minute step-by-step (Cloudflare
-    R2; a few tens of rupees a month at today's 1.6 GB a backup). Every deploy ends by saying when the last backup, restore drill and off-server copy were.
+17. ~~A copy of the backups off the server~~ -- **done 27 Dec**: every night's backup also goes to the
+    private Cloudflare R2 bucket `studioautopilot-backups`, 30 nights kept. The first copy was downloaded
+    from Cloudflare and restored into a scratch database: every checked table came back. Still yours: keep
+    a copy of `/root/ipc/platform/.env` in your password manager (`docs/backups-offsite.md`, step 5).
 18. **WasenderAPI (0346, on every plan since 0347)**: connect your own number once on Settings →
     Messaging · WhatsApp and press **Send a test to yourself** -- it was tested against a stand-in,
     so yours is the first real message. Then tell studios.
