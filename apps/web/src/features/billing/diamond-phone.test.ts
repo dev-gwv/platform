@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { diamondOutcomeWords } from './diamond-phone'
+import { diamondAskWords, diamondOutcomeWords } from './diamond-phone'
 
 describe('the IPC Diamond number check', () => {
   it('says a match plainly, with the 30 days', () => {
@@ -13,5 +13,15 @@ describe('the IPC Diamond number check', () => {
       expect(w.line).not.toMatch(/whatsapp|message us/i)
     }
     expect(diamondOutcomeWords('not_found').line).toMatch(/regular plan/)
+  })
+})
+
+describe('the line above the number box names the real next step', () => {
+  it('says pay, not WhatsApp, when plans are paid in the app', () => {
+    expect(diamondAskWords(true)).toContain('then you can pay')
+    expect(diamondAskWords(true)).not.toContain('WhatsApp')
+  })
+  it('still says WhatsApp when they are not', () => {
+    expect(diamondAskWords(false)).toContain('WhatsApp')
   })
 })

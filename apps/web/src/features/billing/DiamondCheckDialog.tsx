@@ -9,7 +9,7 @@ import { Button } from '@/shared/ui/button'
 import { Dialog, DialogContent } from '@/shared/ui/dialog'
 import { Input } from '@/shared/ui/input'
 import { cn } from '@/shared/ui/cn'
-import { diamondOutcomeWords } from './diamond-phone'
+import { diamondAskWords, diamondOutcomeWords } from './diamond-phone'
 
 /**
  * The door to the member price (owner, 14 Oct): everyone sees the IPC Diamond
@@ -132,7 +132,7 @@ function CheckBody({
         ) : (
           <>
             <p className="text-sm text-muted-foreground">
-              Only IPC Diamond members can take this price to WhatsApp. Type the mobile number you registered with IPC and we'll check it.
+              {diamondAskWords(payOnline)}
             </p>
             <form
               className="flex flex-col gap-2"
