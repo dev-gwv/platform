@@ -21,19 +21,23 @@ import { ErrorState } from '@/shared/ui/states'
 import { cn } from '@/shared/ui/cn'
 import { useOverview } from '../api'
 import { useAssignments } from '../api-work'
+import { useReminders } from './api-reminders'
 import { readZoomFile } from './AttendanceDialog'
 import { Panel, TONE_BOX, TONE_TILE, copyWords, useGo } from './parts'
+import { offersRemindEveryone, remindCounts, rowMarks } from './remind-logic'
 import { chipOf, studentLink } from './sends'
 import { finishSave } from './settings/careful'
 import { useCarefulSave } from './settings/frame'
 import { TrackerDialogs, type Opened } from './TrackerDialogs'
 import {
+  classToday,
   currentMission,
   endedWords,
   graduationLine,
   missionTitle,
   needRows,
   nextLine,
+  remindEveryoneWords,
   settingUp,
   setupSteps,
   weekSteps,
@@ -71,6 +75,8 @@ const SETUP_ICON: Record<SetupKey, LucideIcon> = {
 export function ThisWeek({ batch }: { batch: StBatch }) {
   const q = useOverview(batch.id)
   const assignments = useAssignments(batch.id)
+  // Null on an older server (the website is updated first): then Remind everyone is not drawn.
+  const reminders = useReminders(batch.id).data ?? null
   const [opened, setOpened] = useState<Opened>(null)
   const [allNeeds, setAllNeeds] = useState(false)
   const go = useGo()
@@ -84,7 +90,14 @@ export function ThisWeek({ batch }: { batch: StBatch }) {
   const now = Date.now()
   const current = currentMission(o, now)
   const setup = settingUp(o, now)
-  const steps = current && !setup && !o.course.done ? weekSteps(o, current, now) : []
+  // Today's class that has not started: its line carries Remind everyone, reading how far a press has got.
+  const today = classToday(o, current, now)
+  const reminded = remindCounts(rowMarks(reminders, { kind: 'class', missionId: today?.mission.id ?? '' }, now))
+  const remind =
+    today && offersRemindEveryone(reminders, reminded)
+      ? { missionId: today.mission.id, on: today.on, label: remindEveryoneWords(reminded.sent + reminded.waiting + reminded.failed, reminded.sent, o.students) }
+      : null
+  const steps = current && !setup && !o.course.done ? weekSteps(o, current, now, remind?.on === 'live' ? remind.label : null) : []
   const next = !o.course.done ? nextLine(o, current, assignments.data, now) : null
   const needs = needRows(o.needs, allNeeds, steps.length ? current : o.course.done && !setup ? 'ended' : null)
   const grad = graduationLine(o)
@@ -111,6 +124,8 @@ export function ThisWeek({ batch }: { batch: StBatch }) {
         return go({ tab: 'check', m: chipOf(m.number) })
       case 'mission':
         return setOpened({ kind: 'mission', missionId: m.id })
+      case 'remind':
+        return setOpened({ kind: 'remind', missionId: m.id })
     }
   }
 
@@ -190,6 +205,12 @@ export function ThisWeek({ batch }: { batch: StBatch }) {
               {next.missing && (
                 <Button size="sm" variant={nextAmber ? 'default' : 'outline'} className={cn(nextAmber && AMBER_BUTTON)} onClick={() => actNext(next.missing!.action, next.mission)}>
                   {next.missing.label}
+                </Button>
+              )}
+              {/* Today's class is the next one: an outline button, never amber, beside the line's own. */}
+              {remind?.on === 'next' && (
+                <Button size="sm" variant="outline" onClick={() => setOpened({ kind: 'remind', missionId: remind.missionId })}>
+                  {remind.label}
                 </Button>
               )}
             </div>

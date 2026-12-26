@@ -177,9 +177,16 @@ export async function loadBatch(sql: TransactionSql, batchId: string, opts: { re
     MissionRow[]
   >`select ${MISSION_COLUMNS(sql)} from st_missions where batch_id = ${batchId} order by number`
   const members = await sql<MemberRow[]>`
-    select id, name, phone_norm, email, source, paid, zoom_aliases, linked_at, last_seen_at, created_at, archived_at,
-           no_reminders_at, no_reminders_by
-      from st_members where batch_id = ${batchId} and (archived_at is null or ${!!opts.removed}) order by name`
+    select m.id, m.name, m.phone_norm, m.email, m.source, m.paid, m.zoom_aliases, m.linked_at, m.last_seen_at, m.created_at, m.archived_at,
+           no.no_reminders_at, no.no_reminders_by
+      from st_members m
+      -- "No reminders" is about the number: a STOP said in an earlier batch shows on this one's row too (0349).
+      left join lateral (
+        select o.no_reminders_at, o.no_reminders_by from st_members o
+         where o.company_id = m.company_id and o.no_reminders_at is not null
+           and (o.id = m.id or o.phone_norm = m.phone_norm)
+         order by o.no_reminders_by desc nulls last, o.no_reminders_at limit 1) no on true
+     where m.batch_id = ${batchId} and (m.archived_at is null or ${!!opts.removed}) order by m.name`
   const attendance = await sql<AttendanceDbRow[]>`
     select a.id, a.mission_id, a.member_id, a.zoom_name, a.zoom_email, a.joined_at, a.left_at, a.minutes,
            a.stayed_to_end, a.matched_by, a.by_hand

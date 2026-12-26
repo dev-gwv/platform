@@ -32,6 +32,13 @@ What is waiting, and on whom. Update this file when an item is done.
 18. **WasenderAPI (0346, on every plan since 0347)**: connect your own number once on Settings →
     Messaging · WhatsApp and press **Send a test to yourself** -- it was tested against a stand-in,
     so yours is the first real message. Then tell studios.
+19. **WhatsApp reminders to students (0349), every one off until you switch it on**: first do item 18
+    if your number is not connected yet. Then try it on yourself: make a test batch (Running) whose one
+    student is a number of your own (a second phone, if the connected number is the one in your hand),
+    open **AI → Success Tracker → This week → Who has not**, press the solid **Send to 1 student from
+    your number**, read the message and press **Send**. It should reach that phone within
+    a minute. Only then switch a reminder on for a real batch (the tracker's Settings → Batch →
+    **WhatsApp reminders**), one switch at a time.
 12. **Phone app push and Google sign-in (0328), ready on the API, waiting for keys** (only if a
     native app is built): a Firebase project → Service accounts → new private key → put
     `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY` in the VPS `.env`; the apps' Google

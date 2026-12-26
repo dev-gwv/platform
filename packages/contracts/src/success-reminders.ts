@@ -84,5 +84,11 @@ export const stRemindResponse = z.object({
 })
 export type StRemindResponse = z.infer<typeof stRemindResponse>
 
-export const stRemindCancelRequest = z.object({ kind: stReminderKind.nullish() })
+/** Stop the rest: of one kind, and of one class or assignment when the page says which. */
+export const stRemindCancelRequest = z.object({
+  kind: stReminderKind.nullish(),
+  mission_id: uuid.nullish(),
+  assignment_id: uuid.nullish(),
+})
+export type StRemindCancelRequest = z.input<typeof stRemindCancelRequest>
 export const stRemindCancelResponse = z.object({ stopped: z.number().int() })

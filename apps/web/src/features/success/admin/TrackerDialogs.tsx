@@ -2,7 +2,7 @@ import type { StAssignment, StBatch, StOverview } from '@ipc/contracts'
 import { AssignmentDialog } from './AssignmentDialog'
 import { AttendanceDialog, type ZoomFile } from './AttendanceDialog'
 import { MissionDialog } from './MissionDialog'
-import { AtRiskSheet, WhoHasNotSheet, type WhoTarget } from './NudgeSheets'
+import { AtRiskSheet, RemindEveryoneSheet, WhoHasNotSheet, type WhoTarget } from './NudgeSheets'
 import { PlanDialog } from './PlanDialog'
 
 /**
@@ -17,6 +17,8 @@ export type Opened =
   | { kind: 'mission'; missionId: string | null }
   | { kind: 'who'; assignmentId: string }
   | { kind: 'at_risk' }
+  /** Remind everyone of today's live class, from the studio's own WhatsApp number (0349). */
+  | { kind: 'remind'; missionId: string }
   | { kind: 'plan' }
   | null
 
@@ -75,6 +77,7 @@ export function TrackerDialogs({
       />
       <WhoHasNotSheet batch={batch} target={opened?.kind === 'who' ? whoTarget(o, opened.assignmentId) : null} onClose={onClose} />
       <AtRiskSheet batch={batch} overview={o} open={opened?.kind === 'at_risk'} onClose={onClose} />
+      <RemindEveryoneSheet batch={batch} mission={opened?.kind === 'remind' ? missionOf(opened.missionId) : null} onClose={onClose} />
       <PlanDialog batchId={batch.id} missions={o.missions} open={opened?.kind === 'plan'} onOpenChange={(x) => !x && onClose()} />
     </>
   )

@@ -1145,6 +1145,21 @@ export const KB: readonly KbArticle[] = [
     ],
   },
   {
+    key: 'success-reminders',
+    title: 'Remind your students on WhatsApp',
+    area: 'Settings',
+    menu: 'AI → Success Tracker',
+    to: '/ai/success',
+    keywords: ['success tracker', 'batch', 'course', 'cohort', 'class reminder', 'assignment reminder', 'not sent', 'at risk', 'missed class', 'nudge', 'remind everyone', 'zoom link', 'stop', 'unsubscribe', 'yaad dilana'],
+    body: [
+      'The Success Tracker can remind a batch\'s students from your studio\'s own WhatsApp number. First connect that number with a **WasenderAPI key** on **Settings → Messages & lists → WhatsApp**. Without it, the WhatsApp buttons open your own WhatsApp as before.',
+      'To send one yourself, open **AI → Success Tracker → This week**. **Who has not** lists the students still to send an assignment, and **Nudge** those who missed the last two live classes; each list has one solid **Send** button for everyone not yet reminded. On the day of a class, **Remind everyone** sits beside that class. You read the message before you press **Send**, and **Stop the rest** stops what has not gone yet.',
+      'To have them go by themselves, open the tracker\'s **Settings → Batch → WhatsApp reminders**. It has three switches: **Before the live class**, **The day before an assignment is due** and **After two missed classes**. All three are off until you switch them on, batch by batch.',
+      'Messages go one at a time, with a pause between them. One you press starts at once; the ones that go by themselves go only between 8 am and 9 pm. Nobody is reminded twice about the same thing in a day.',
+      'A student can reply **STOP** to stop them. You can stop them for one student too: open the student on **Students** and switch on **No WhatsApp reminders**.',
+    ],
+  },
+  {
     key: 'refer-a-studio',
     title: 'Referring another studio',
     area: 'Settings',

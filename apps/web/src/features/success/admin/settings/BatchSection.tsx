@@ -1,7 +1,8 @@
 import { useMemo } from 'react'
+import { Link } from '@tanstack/react-router'
 import { Check, Copy, QrCode, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
-import type { StBatch, StOverview } from '@ipc/contracts'
+import type { StBatch, StOverview, StReminderState, StReminderSwitches } from '@ipc/contracts'
 import { phoneNorm } from '@ipc/domain'
 import { Button } from '@/shared/ui/button'
 import { useConfirm } from '@/shared/ui/confirm'
@@ -14,10 +15,12 @@ import { Switch } from '@/shared/ui/switch'
 import { cn } from '@/shared/ui/cn'
 import { useCreateProgram, useUpdateProgram } from '../../api'
 import { useNewKey, useStudents, type BatchPatch } from '../../api-graduation'
+import { useReminders } from '../api-reminders'
+import { CONNECT_LABEL, CONNECT_LINE, maySwitch, REMINDER_SWITCHES, remindersGroup, switchLines, WHATSAPP_SETTINGS, WHATSAPP_SETTINGS_WORDS } from '../remind-logic'
 import { joinLink } from '../students-logic'
 import { Group, SectionFrame, useCarefulSave, useDraft } from './frame'
 import { copyText, Field, JoinQr, need, sayError } from './kit'
-import { draftKey, joinOffAsk, STATUSES, statusAsk, statusWords, zoomIdFromLink, zoomIdWords, zoomToSave, zoomWords } from './logic'
+import { draftKey, joinOffAsk, same, STATUSES, statusAsk, statusWords, zoomIdFromLink, zoomIdWords, zoomToSave, zoomWords } from './logic'
 
 export type Program = { id: string; name: string; app_title: string }
 const NEW = '__new__'
@@ -33,6 +36,8 @@ interface Form {
   zoom_id: string
   help_email: string
   help_whatsapp: string
+  /** The reminders that go by themselves (0349). */
+  reminders: StReminderSwitches
 }
 
 const emailOk = (v: string) => !v.trim() || /^\S+@\S+\.\S+$/.test(v.trim())
@@ -46,6 +51,8 @@ export function BatchSection({ batch, programs, overview, fresh }: { batch: StBa
   const saveProgram = useUpdateProgram()
   const newKey = useNewKey()
   const students = useStudents(batch.id).data
+  // Null on an older server (the website is updated first): the group is not drawn and `reminders` is not sent.
+  const reminders = useReminders(batch.id).data ?? null
   const own = programs.find((p) => p.id === batch.program_id)
   const server = useMemo<Form>(
     () => ({
@@ -60,6 +67,7 @@ export function BatchSection({ batch, programs, overview, fresh }: { batch: StBa
       zoom_id: batch.join_url && zoomIdFromLink(batch.join_url) ? '' : (batch.zoom_meeting_id ?? ''),
       help_email: batch.settings.help_email ?? '',
       help_whatsapp: batch.settings.help_whatsapp ?? '',
+      reminders: { class: batch.reminders.class, assignment: batch.reminders.assignment, at_risk: batch.reminders.at_risk },
     }),
     [batch, own],
   )
@@ -102,6 +110,8 @@ export function BatchSection({ batch, programs, overview, fresh }: { batch: StBa
     const email = f.help_email.trim().toLowerCase() || null
     if (email !== batch.settings.help_email || (whatsapp || null) !== batch.settings.help_whatsapp)
       patch.settings = { ...batch.settings, help_email: email, help_whatsapp: whatsapp || null }
+    // Only to a server that has reminders, for a studio whose number is a Wasender one: an older server would drop it and say "saved".
+    if (maySwitch(reminders) && !same(f.reminders, server.reminders)) patch.reminders = f.reminders
     if (!Object.keys(patch).length) {
       toast.success('Batch saved.')
       reset()
@@ -238,6 +248,55 @@ export function BatchSection({ batch, programs, overview, fresh }: { batch: StBa
           )}
         </div>
       </Group>
+
+      <RemindersGroup state={reminders} value={f.reminders} saved={batch.reminders} onChange={(next) => put('reminders', next)} />
     </SectionFrame>
+  )
+}
+
+/**
+ * WhatsApp reminders that go by themselves (0349): three switches, off until
+ * the studio turns one on, saved with the section. Not drawn on an older
+ * server, for Meta's official number or a plan that has ended; with no
+ * number yet, one line and the way to connect one.
+ */
+export function RemindersGroup({ state, value, saved, onChange }: { state: StReminderState | null; value: StReminderSwitches; saved: StReminderSwitches; onChange: (next: StReminderSwitches) => void }) {
+  const shows = remindersGroup(state)
+  if (!state || shows === 'none') return null
+  if (shows === 'connect') {
+    return (
+      <Group title="WhatsApp reminders">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p className="min-w-0 flex-1 basis-56 text-sm">{CONNECT_LINE}</p>
+          <Button asChild>
+            <Link to={WHATSAPP_SETTINGS}>{CONNECT_LABEL}</Link>
+          </Button>
+        </div>
+      </Group>
+    )
+  }
+  return (
+    <Group title="WhatsApp reminders">
+      <div className="divide-y divide-border rounded-xl border border-border bg-card">
+        {REMINDER_SWITCHES.map((x) => (
+          <div key={x.key} className="px-3 py-2.5">
+            <Switch checked={value[x.key]} onChange={(next) => onChange({ ...value, [x.key]: next })} label={x.label} />
+          </div>
+        ))}
+      </div>
+      {switchLines(state, saved).map((line) => (
+        <p key={line.text} className={cn('text-sm', line.tone === 'red' ? 'font-medium text-tone-rose' : 'text-muted-foreground')}>
+          {line.text}
+          {line.toNumber && (
+            <>
+              {' '}
+              <Link to={WHATSAPP_SETTINGS} className="underline underline-offset-4">
+                {WHATSAPP_SETTINGS_WORDS}
+              </Link>
+            </>
+          )}
+        </p>
+      ))}
+    </Group>
   )
 }

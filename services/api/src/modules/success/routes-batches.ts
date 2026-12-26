@@ -1,4 +1,5 @@
 import { Hono } from 'hono'
+import type { TransactionSql } from 'postgres'
 import { guessSheetMap } from '@ipc/domain'
 import {
   stBatchDryRun,
@@ -12,6 +13,7 @@ import {
   stSheetPreview,
   stSheetPreviewRequest,
   stSyncResult,
+  type StReminderSwitches,
 } from '@ipc/contracts'
 import type { AppEnv } from '../../context'
 import { requireAction } from '../../middleware/permissions'
@@ -27,6 +29,27 @@ import { dryRun, meetingIdToStore } from './batch-change'
 import { afterChange } from './certificates'
 
 const edit = requireAction('success_tracker', 'edit')
+
+/** On a reminder that was waiting when its switch was turned off (0349). */
+export const SWITCHED_OFF = 'Switched off'
+
+/**
+ * A switch turned off stops what it had lined up: this batch's waiting
+ * reminders of that kind that went by themselves (a pressed one is a person's
+ * own, and has its own Stop the rest). No login may touch st_reminders (0349),
+ * so this one statement runs as the service, inside the save's own
+ * transaction and only after row security has let this person change the
+ * batch; the role goes straight back.
+ */
+async function stopSwitchedOff(sql: TransactionSql, companyId: string, batchId: string, on: StReminderSwitches): Promise<void> {
+  if (on.class && on.assignment && on.at_risk) return
+  await sql`set local role service_role`
+  await sql`
+    update st_reminders set status = 'cancelled', error = ${SWITCHED_OFF}
+     where company_id = ${companyId} and batch_id = ${batchId} and status = 'queued' and created_by is null
+       and ((kind = 'class' and ${!on.class}) or (kind = 'assignment' and ${!on.assignment}) or (kind = 'at_risk' and ${!on.at_risk}))`
+  await sql`set local role authenticated`
+}
 
 /**
  * Programs and batches, a batch's overview, its settings (with a dry run of
@@ -86,6 +109,8 @@ export const batchesRoutes = new Hono<AppEnv>()
   // A new batch. "Same settings and certificate as Batch 7" (copy_from) copies
   // that batch's settings (the help contacts are in them), its certificate and
   // its weekly Zoom. The meeting ID is read from the join link when it holds one.
+  // Its WhatsApp reminders (0349) are never copied: a new batch sends nothing
+  // by itself until its own switches are turned on.
   .post('/batches', edit, async (c) => {
     const body = stBatchRequest.safeParse(await c.req.json().catch(() => ({})))
     if (!body.success) fail(422, body.error.issues[0]?.message ?? 'Give the batch a name and a program.')
@@ -169,6 +194,8 @@ export const batchesRoutes = new Hono<AppEnv>()
     const meeting = meetingIdToStore({ id: sent('zoom_meeting_id'), url: sent('join_url') }, d.zoom_meeting_id, d.join_url)
     const settingsSent = sent('settings') && !!d.settings
     const certSent = sent('certificate') && !!d.certificate
+    // 0349: the three switches are saved together; one left out of them is off.
+    const reminders = sent('reminders') && d.reminders ? d.reminders : null
     const sheetGone = sent('paid_sheet_url') && !d.paid_sheet_url
     const row = await attempt(c, 'success.batch_update', () =>
       withUser(c.env, auth.userId, async (sql) => {
@@ -201,9 +228,11 @@ export const batchesRoutes = new Hono<AppEnv>()
             paid_sheet_map = case when ${sent('paid_sheet_map')} then ${d.paid_sheet_map ? sql.json(d.paid_sheet_map) : null}::jsonb else paid_sheet_map end,
             -- No sheet any more: its last trouble is not a trouble any more.
             paid_sync_error = case when ${sheetGone} then null else paid_sync_error end,
-            open_signin = coalesce(${d.open_signin ?? null}, open_signin)
+            open_signin = coalesce(${d.open_signin ?? null}, open_signin),
+            reminders = case when ${!!reminders} then ${sql.json((reminders ?? {}) as never)}::jsonb else reminders end
            where id = ${id} and company_id = ${auth.companyId}
           returning paid_sheet_url, (paid_sheet_map is not null) as has_map`
+        if (rows[0] && reminders) await stopSwitchedOff(sql, auth.companyId, id, reminders)
         return rows[0] ?? ('missing' as const)
       }),
     )
