@@ -123,6 +123,14 @@ export const stSheetMap = z.object({
 // ── Admin: programs and batches ────────────────────────────────────────
 export const stBatchStatus = z.enum(['draft', 'active', 'finished', 'archived'])
 
+/** The three reminders a batch can send by itself (0349). A key left out reads as off. */
+export const stReminderSwitches = z.object({
+  class: z.boolean().default(false),
+  assignment: z.boolean().default(false),
+  at_risk: z.boolean().default(false),
+})
+export type StReminderSwitches = z.infer<typeof stReminderSwitches>
+
 export const stProgram = z.object({ id: uuid, name: z.string(), app_title: z.string() })
 export const stProgramRequest = z.object({ name: text(120), app_title: text(60).optional() })
 
@@ -162,6 +170,8 @@ export const stBatch = z.object({
   certificate: stCertificateDesign.default(DEFAULT_ST_CERTIFICATE),
   /** The studio has saved the certificate at least once (0344): until then none is given by itself. */
   certificate_saved: z.boolean().default(false),
+  /** WhatsApp reminders that go by themselves (0349): all off until the studio switches one on. */
+  reminders: stReminderSwitches.default({ class: false, assignment: false, at_risk: false }),
 })
 export type StBatch = z.infer<typeof stBatch>
 
@@ -211,6 +221,11 @@ export const stBatchPatch = z.object({
   zoom_meeting_id: zoomId,
   join_url: optUrl,
   certificate: stCertificateDesign.optional(),
+  /**
+   * Which reminders go by themselves (0349). Sent only by a page that knows the server has them
+   * (GET …/reminders answered): an older server would drop it and answer as if it had saved.
+   */
+  reminders: stReminderSwitches.optional(),
   /** Save nothing: answer what saving would do (certificates given, files removed), for the confirm (0344). */
   dry: z.boolean().optional(),
 })
@@ -359,6 +374,9 @@ export const stMember = z.object({
   counting: z.boolean().default(false),
   certificate: stCertificateBrief.nullable().default(null),
   removed_at: isoDateTime.nullable().default(null),
+  /** No WhatsApp reminders to this number (0349): since when, and whether the student said STOP or an admin set it. */
+  no_reminders_at: isoDateTime.nullable().default(null),
+  no_reminders_by: z.enum(['student', 'admin']).nullable().default(null),
 })
 export type StMember = z.infer<typeof stMember>
 
@@ -381,6 +399,8 @@ export const stMemberPatch = z.object({
     .transform((v) => (v === undefined ? undefined : v ? v : null)),
   paid: z.boolean().optional(),
   archived: z.boolean().optional(),
+  /** Stop, or allow again, WhatsApp reminders to this student's number (0349): every row of that number in the studio. */
+  no_reminders: z.boolean().optional(),
 })
 export const stImportRequest = z.object({ text: z.string().min(1).max(500_000) })
 export const stImportResult = z.object({

@@ -43,6 +43,8 @@ export function removedOut(d: Pick<BatchData, 'certificates'>, m: MemberRow): St
     waits_for: null,
     certificate: cert ? certificateBrief(cert) : null,
     removed_at: m.archived_at,
+    no_reminders_at: m.no_reminders_at ?? null,
+    no_reminders_by: m.no_reminders_by ?? null,
   }
 }
 
