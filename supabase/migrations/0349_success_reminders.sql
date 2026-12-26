@@ -1,0 +1,6 @@
+-- 0349: WhatsApp reminders to Success Tracker students, from the studio's own
+-- number through WasenderAPI (part 3 of the Success Tracker; owner, 26 Dec:
+-- "Build student reminders").
+--
+-- Claimed 26 Dec 2026; the body follows in the same number (migrate.sh skips a
+-- header-only file without recording it, 0314).
