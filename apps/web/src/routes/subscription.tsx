@@ -202,7 +202,7 @@ function Subscription() {
           offer={offer}
         />
       )}
-      <UpiPayDialog qr={payPlan.qr} onClose={payPlan.closeQr} />
+      <UpiPayDialog qr={payPlan.qr} onClose={payPlan.closeQr} onRazorpay={payPlan.payByRazorpay} />
       <DiamondCheckDialog
         open={!!checking}
         plan={checking?.plan ?? null}

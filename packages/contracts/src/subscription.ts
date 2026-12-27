@@ -199,7 +199,8 @@ export type DiamondLookup = z.infer<typeof diamondLookup>
 
 export const diamondSheetRequest = z.object({ url: z.string().trim().max(500).nullable() })
 
-export const createOrderRequest = z.object({ plan_id: uuid })
+/** `via: 'razorpay'`: the buyer asked for Razorpay where the order would be paid another way. */
+export const createOrderRequest = z.object({ plan_id: uuid, via: z.enum(['razorpay']).optional() })
 export type CreateOrderRequest = z.infer<typeof createOrderRequest>
 
 /**

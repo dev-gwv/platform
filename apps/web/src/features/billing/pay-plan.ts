@@ -21,11 +21,11 @@ export function usePayForPlan() {
   const [qr, setQr] = useState<{ plan: Plan; order: CreateOrderResponse } | null>(null)
   const studio = session?.studios.find((s) => s.company_id === session.company_id)?.company_name ?? 'Studio AutoPilot'
 
-  async function pay(plan: Plan) {
+  async function pay(plan: Plan, via?: 'razorpay') {
     if (busyPlan) return
     setBusyPlan(plan.id)
     try {
-      const order = await callApi('/subscription/order', { method: 'POST', body: { plan_id: plan.id }, responseSchema: createOrderResponse })
+      const order = await callApi('/subscription/order', { method: 'POST', body: via ? { plan_id: plan.id, via } : { plan_id: plan.id }, responseSchema: createOrderResponse })
       if (order.method === 'upi_qr' && order.upi_id) {
         setQr({ plan, order })
         return
@@ -66,5 +66,11 @@ export function usePayForPlan() {
     }
   }
 
-  return { pay, busyPlan, qr, closeQr: () => setQr(null) }
+  /** From the QR dialog: the same plan through Razorpay instead. */
+  const payByRazorpay = (plan: Plan) => {
+    setQr(null)
+    void pay(plan, 'razorpay')
+  }
+
+  return { pay, busyPlan, qr, closeQr: () => setQr(null), payByRazorpay }
 }

@@ -28,6 +28,15 @@ export async function upiOrderAnswer(c: Context<AppEnv>, row: { order_id: string
   )
 }
 
+/** The buyer would rather pay by Razorpay: the order becomes a Razorpay one (the caller makes the provider order). */
+export async function orderToRazorpay(c: Context<AppEnv>, orderId: string): Promise<boolean> {
+  const done = await attempt(c, 'subscription.order_to_razorpay', () =>
+    withService(c.env, (sql) => sql`
+      update payment_orders set method = 'razorpay' where id = ${orderId} and status = 'created' and claimed_at is null`).then(() => true),
+  )
+  return !!done
+}
+
 export const subscriptionUpiRouter = new Hono<AppEnv>()
   /**
    * "I've paid". The screenshot is required and is the owner's own upload;

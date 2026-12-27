@@ -19,7 +19,7 @@ import { isDevLike, razorpayConfigured } from '../../lib/env'
 import { createRazorpayOrder, fetchOrderPayments, paymentState, verifyRazorpaySignature } from '../../lib/razorpay'
 import { pushCover } from '../../lib/gallery-cover'
 import { subscriptionOfferRouter } from './offer'
-import { subscriptionUpiRouter, upiOrderAnswer } from './upi'
+import { orderToRazorpay, subscriptionUpiRouter, upiOrderAnswer } from './upi'
 
 /** One plans row as the contract reads it; numerics arrive as strings from the driver. */
 function planRow(r: Record<string, unknown>) {
@@ -268,7 +268,11 @@ export const subscriptionRouter = new Hono<AppEnv>()
     )
     if (!row) fail(400, 'We could not start checkout.')
 
-    if (row.method === 'upi_qr') return upiOrderAnswer(c, row, planId)
+    if (row.method === 'upi_qr') {
+      if (parsed.data.via !== 'razorpay') return upiOrderAnswer(c, row, planId)
+      // The buyer chose Razorpay instead: the same order, paid there.
+      if (!(await orderToRazorpay(c, row.order_id))) fail(400, 'We could not start checkout.')
+    }
 
     let razorpayOrderId: string | null = null
     if (razorpayConfigured(c.env)) {

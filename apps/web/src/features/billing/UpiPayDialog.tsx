@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { CheckCircle2, Copy, ImagePlus, Loader2, Smartphone, X } from 'lucide-react'
+import { CheckCircle2, Copy, CreditCard, ImagePlus, Loader2, Smartphone, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { upiPaidResponse, type CreateOrderResponse, type Plan } from '@ipc/contracts'
 import { callApi, uploadFile } from '@/shared/api/client'
@@ -19,16 +19,25 @@ import { exactRupees, upiPlanNote, upiStepWords } from './upi-pay'
  * I've paid, and the plan starts at once. The platform owner checks the money
  * afterwards on Platform -> Payments.
  */
-export function UpiPayDialog({ qr, onClose }: { qr: { plan: Plan; order: CreateOrderResponse } | null; onClose: () => void }) {
+export function UpiPayDialog({
+  qr,
+  onClose,
+  onRazorpay,
+}: {
+  qr: { plan: Plan; order: CreateOrderResponse } | null
+  onClose: () => void
+  /** UPI did not work for them: the same plan through Razorpay (card, net banking, UPI). */
+  onRazorpay: (plan: Plan) => void
+}) {
   return (
     <Dialog open={!!qr} onOpenChange={(v) => !v && onClose()}>
       {/* Keyed so each order starts with no screenshot. */}
-      {qr && <Body key={qr.order.order_id} plan={qr.plan} order={qr.order} onClose={onClose} />}
+      {qr && <Body key={qr.order.order_id} plan={qr.plan} order={qr.order} onClose={onClose} onRazorpay={onRazorpay} />}
     </Dialog>
   )
 }
 
-function Body({ plan, order, onClose }: { plan: Plan; order: CreateOrderResponse; onClose: () => void }) {
+function Body({ plan, order, onClose, onRazorpay }: { plan: Plan; order: CreateOrderResponse; onClose: () => void; onRazorpay: (plan: Plan) => void }) {
   const qc = useQueryClient()
   const { session, refresh } = useAuth()
   const studio = session?.studios.find((s) => s.company_id === session.company_id)?.company_name ?? 'Studio'
@@ -136,6 +145,11 @@ function Body({ plan, order, onClose }: { plan: Plan; order: CreateOrderResponse
           </Button>
           <p className="text-center text-xs text-muted-foreground">{upiStepWords(!!shot, uploading)}</p>
         </div>
+
+        {/* The way out when UPI will not go through (a bank limit, a QR the app refuses). */}
+        <Button type="button" variant="outline" disabled={paid.isPending} onClick={() => onRazorpay(plan)}>
+          <CreditCard /> UPI not working? Pay by card or net banking
+        </Button>
       </div>
     </DialogContent>
   )
