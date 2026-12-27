@@ -1648,20 +1648,8 @@ function baseMock(path: string, method: string, body?: unknown): unknown {
       window_ends: null,
       period: 'year',
     }
-  // 0350: in the preview every plan is this studio's QR turn, so the QR screen can be seen.
   if (method === 'POST' && path === '/subscription/order')
-    return { order_id: uid(0xd0), amount: 35385.84, method: 'upi_qr', upi_id: 'studioautopilot@ybl', upi_name: 'Studio AutoPilot' }
-  if (method === 'POST' && path === '/subscription/upi-paid') return { expires_at: '2027-12-28T00:00:00Z', held: false }
-  if (path === '/platform/plans/upi') {
-    const b = body as { on?: boolean; upi_id?: string; upi_name?: string } | undefined
-    return method === 'PUT' ? { on: Boolean(b?.on), upi_id: b?.upi_id || null, upi_name: b?.upi_name || null } : { on: false, upi_id: null, upi_name: null }
-  }
-  if (method === 'GET' && path === '/platform/payments/upi')
-    return [
-      { order_id: uid(0x7d1), company_id: uid(0x7d2), company_name: 'Kapoor Films', plan_name: 'Diamond Pro', amount: 35385.84, claimed_at: '2026-12-28T06:10:00Z', has_proof: true, check_result: null, checked_at: null, held: false, expires_at: '2027-12-28T00:00:00Z' },
-      { order_id: uid(0x7d3), company_id: uid(0x7d4), company_name: 'Lens & Light', plan_name: 'Diamond Starter', amount: 2358.82, claimed_at: '2026-12-26T12:40:00Z', has_proof: true, check_result: 'received', checked_at: '2026-12-26T15:00:00Z', held: false, expires_at: '2027-01-26T00:00:00Z' },
-    ]
-  if (method === 'POST' && /^\/platform\/payments\/[^/]+\/upi-check$/.test(path)) return { result: 'received' }
+    return { order_id: uid(0xd0), amount: 5900 }
   if (method === 'POST' && path === '/subscription/activate')
     return { duplicate: false, expires_at: '2027-01-01T00:00:00Z' }
   if (method === 'GET' && path.startsWith('/public/terms/'))

@@ -55,10 +55,6 @@ What is waiting, and on whom. Update this file when an item is done.
 16. **The studio brain (0345)**: put your Claude key on the server as `ANTHROPIC_API_KEY` in
     `/root/ipc/platform/.env` (never in chat), then `sh deploy/deploy.sh`. Platform → Help → **Studio brain** says
     when the key is set, and holds the limits: 20 questions a studio a day, $10 a day for all studios.
-16. **Diamond plans on your UPI QR (0350)**: Platform -> Plans -> "Diamond plans on your UPI QR": type
-    your PhonePe UPI ID and the name on it, Save, switch it on. Then look at Platform -> Payments
-    daily: each QR payment has started its plan already; press **Money received** once you see it
-    in PhonePe, or **Not received** to take the plan back.
 15. **After the December audit (0343)**: (a) in the Razorpay dashboard → Webhooks, open the webhook's
     log after the next payment and check it shows **200** (every event before 22 Dec was refused);
     (b) Platform → Payments lists any order **held** because it was paid on an old price: press
