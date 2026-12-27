@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { CheckCircle2, Copy, CreditCard, ImagePlus, Loader2, Smartphone, X } from 'lucide-react'
+import { CheckCircle2, CreditCard, ImagePlus, Loader2, Smartphone, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { upiPaidResponse, type CreateOrderResponse, type Plan } from '@ipc/contracts'
 import { callApi, uploadFile } from '@/shared/api/client'
@@ -101,18 +101,10 @@ function Body({ plan, order, onClose, onRazorpay }: { plan: Plan; order: CreateO
           >
             <Smartphone className="size-4" aria-hidden /> Open my UPI app
           </a>
-          <div className="flex flex-wrap items-center justify-center gap-2 text-sm">
-            <span className="text-muted-foreground">UPI ID</span>
-            <code className="rounded bg-muted px-2 py-0.5">{upi}</code>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => void navigator.clipboard.writeText(upi).then(() => toast.success('UPI ID copied. Pay exactly ' + amount + '.'), () => undefined)}
-            >
-              <Copy /> Copy
-            </Button>
-          </div>
+          {/* The name the studio set, never the raw UPI ID (owner, 28 Dec: the payer
+              should not see whose account it is). The payer's own bank name still
+              shows in their UPI app -- that is the bank's, not ours to change. */}
+          <p className="text-sm font-medium">Paying {order.upi_name ?? 'Studio AutoPilot'}</p>
         </div>
 
         <input ref={input} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => void addShot(e.target.files?.[0])} />
