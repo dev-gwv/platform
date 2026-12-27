@@ -14,8 +14,7 @@ import { UpiQr, upiLink } from './UpiQr'
 import { exactRupees, upiPlanNote, upiStepWords } from './upi-pay'
 
 /**
- * A Diamond plan paid on the platform's own UPI QR (0350, owner 28 Dec: one
- * studio pays by Razorpay, the next here). The QR carries the exact amount,
+ * A plan paid on the platform's own UPI QR (0350, 0351). The QR carries the exact amount,
  * GST in; the member pays, adds the payment screenshot (required) and presses
  * I've paid, and the plan starts at once. The platform owner checks the money
  * afterwards on Platform -> Payments.

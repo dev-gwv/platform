@@ -17,7 +17,7 @@ export function usePayForPlan() {
   const qc = useQueryClient()
   const { session, refresh } = useAuth()
   const [busyPlan, setBusyPlan] = useState<string | null>(null)
-  // 0350: this studio's turn is the platform's UPI QR; UpiPayDialog takes it from here.
+  // 0350: the order is paid on the platform's UPI QR; UpiPayDialog takes it from here.
   const [qr, setQr] = useState<{ plan: Plan; order: CreateOrderResponse } | null>(null)
   const studio = session?.studios.find((s) => s.company_id === session.company_id)?.company_name ?? 'Studio AutoPilot'
 

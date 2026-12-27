@@ -2,8 +2,6 @@ import { Hono } from 'hono'
 import { planQuote, planUsage, diamondPhoneRequest, diamondPhoneResult, brandsState, createBrandRequest, createBrandResponse,
   activateRequest,
   activateResponse,
-  upiPaidRequest,
-  upiPaidResponse,
   createOrderRequest,
   createOrderResponse,
   plan,
@@ -21,6 +19,7 @@ import { isDevLike, razorpayConfigured } from '../../lib/env'
 import { createRazorpayOrder, fetchOrderPayments, paymentState, verifyRazorpaySignature } from '../../lib/razorpay'
 import { pushCover } from '../../lib/gallery-cover'
 import { subscriptionOfferRouter } from './offer'
+import { subscriptionUpiRouter, upiOrderAnswer } from './upi'
 
 /** One plans row as the contract reads it; numerics arrive as strings from the driver. */
 function planRow(r: Record<string, unknown>) {
@@ -76,6 +75,7 @@ export const publicPlansRouter = new Hono<AppEnv>().get('/plans', async (c) => {
 export const subscriptionRouter = new Hono<AppEnv>()
   .use('*', requireAuth)
   .route('/offer', subscriptionOfferRouter)
+  .route('/', subscriptionUpiRouter)
 
   .get('/plans', async (c) => {
     const rows = await attempt(c, 'subscription.plans', () =>
@@ -268,25 +268,7 @@ export const subscriptionRouter = new Hono<AppEnv>()
     )
     if (!row) fail(400, 'We could not start checkout.')
 
-    // 0350: this studio's turn is the platform's own UPI QR. No Razorpay order
-    // is made; the app draws the QR with the amount in it.
-    if (row.method === 'upi_qr') {
-      const upi = await attempt(c, 'subscription.upi', () =>
-        withService(c.env, async (sql) => (await sql<{ id: string | null; name: string | null }[]>`
-          select plan_upi_id as id, plan_upi_name as name from platform_secrets limit 1`)[0] ?? null),
-      )
-      if (!upi?.id) fail(400, 'We could not start checkout.')
-      await audit(c, {
-        action: 'subscription.order_created',
-        entityType: 'payment_order',
-        entityId: row.order_id,
-        after: { plan_id: planId, amount: row.amount, method: 'upi_qr' },
-      })
-      return c.json(
-        createOrderResponse.parse({ order_id: row.order_id, amount: row.amount, currency: 'INR', method: 'upi_qr', upi_id: upi.id, upi_name: upi.name }),
-        201,
-      )
-    }
+    if (row.method === 'upi_qr') return upiOrderAnswer(c, row, planId)
 
     let razorpayOrderId: string | null = null
     if (razorpayConfigured(c.env)) {
@@ -329,27 +311,6 @@ export const subscriptionRouter = new Hono<AppEnv>()
       }),
       201,
     )
-  })
-
-  /**
-   * 0350: "I've paid" on the UPI QR. The screenshot is required and is the
-   * owner's own upload; the plan starts at once (owner, 28 Dec) and the
-   * platform owner checks the money on Platform -> Payments afterwards.
-   */
-  .post('/upi-paid', requireOwner(), async (c) => {
-    const parsed = upiPaidRequest.safeParse(await c.req.json().catch(() => ({})))
-    if (!parsed.success) fail(422, 'Add the payment screenshot first.')
-    const row = await attempt(c, 'subscription.upi_paid', () =>
-      withUser(c.env, c.get('auth').userId, async (sql) => {
-        const rows = await sql<{ expires_at: string | null; held: boolean }[]>`
-          select expires_at::text, held from claim_upi_payment(${parsed.data.order_id}, ${parsed.data.file_id})`
-        return rows[0] ?? null
-      }),
-      { onCode: (code, err) => (code === '22023' ? fail(422, (err as { message?: string }).message ?? 'We could not take that payment.') : undefined) },
-    )
-    if (!row) fail(400, 'We could not take that payment. Please try again.')
-    await audit(c, { action: row.held ? 'subscription.upi_held' : 'subscription.upi_paid', entityType: 'payment_order', entityId: parsed.data.order_id })
-    return c.json(upiPaidResponse.parse({ expires_at: row.expires_at ? new Date(row.expires_at).toISOString() : null, held: row.held }))
   })
 
   // "I am an IPC Diamond member": the owner sends a screenshot of the IPC

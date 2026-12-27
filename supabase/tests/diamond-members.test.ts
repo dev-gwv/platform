@@ -283,18 +283,25 @@ describe('Diamond plans are paid turn by turn: Razorpay, then the UPI QR (0350)'
     await db.exec(`select platform_set_plan_upi(true, 'studio@ybl', 'Studio AutoPilot')`)
   })
 
-  it('gives the first studio Razorpay, the next the QR, the next Razorpay; and each keeps its way', async () => {
-    expect((await order(1)).method).toBe('razorpay')
+  it('is the way every studio pays once it is on (0351), on any plan', async () => {
+    expect((await order(1)).method).toBe('upi_qr')
     expect((await order(2)).method).toBe('upi_qr')
-    expect((await order(3)).method).toBe('razorpay')
-    expect((await order(2, 'pro_monthly')).method).toBe('upi_qr')
-    expect((await order(1)).method).toBe('razorpay')
-  })
-
-  it('keeps a regular plan on Razorpay whatever the turn', async () => {
+    expect((await order(3, 'pro_monthly')).method).toBe('upi_qr')
     await as(OWNER)
     const max = await one<{ id: string }>(`select id from plans where key = 'max_yearly_regular'`)
-    expect((await one<{ method: string }>(`select method from create_payment_order('${max.id}')`)).method).toBe('razorpay')
+    expect((await one<{ method: string }>(`select method from create_payment_order('${max.id}')`)).method).toBe('upi_qr')
+  })
+
+  it('stays Razorpay for a buyer who is a platform admin, and for a studio sent back to it', async () => {
+    await as(null)
+    await db.exec(`insert into platform_admins (user_id) values ('${U(3)}')`)
+    expect((await order(3)).method).toBe('razorpay')
+    await as(null)
+    await db.exec(`delete from platform_admins where user_id = '${U(3)}'`)
+    expect((await order(3)).method).toBe('upi_qr')
+    await as(null)
+    await db.exec(`update companies set plan_pay_method = 'razorpay' where id = '${C(1)}'`)
+    expect((await order(1)).method).toBe('razorpay')
   })
 
   it("starts the plan on I've paid, only with the owner's own screenshot", async () => {

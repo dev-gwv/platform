@@ -9,20 +9,26 @@ import { Card, CardContent } from '@/shared/ui/card'
 import { Input } from '@/shared/ui/input'
 import { Switch } from '@/shared/ui/switch'
 import { cn } from '@/shared/ui/cn'
+import { UpiQr, upiLink } from '@/features/billing/UpiQr'
+import { exactRupees } from '@/features/billing/upi-pay'
 
 /**
- * Diamond plans, turn by turn (0350, owner 28 Dec): one studio pays through
- * Razorpay, the next on this UPI ID's QR. The app draws the QR with the exact
- * amount in it; the member adds a screenshot and their plan starts, and each
- * one waits on Platform -> Payments to be checked against PhonePe.
+ * Plans paid on the owner's UPI QR (0350, 0351): while this is on, a studio
+ * pays for any plan on this UPI ID's QR (a platform admin buying, and a
+ * studio sent back by "Not received", stay on Razorpay). The app draws the QR
+ * with the exact amount in it; the buyer adds a screenshot and their plan
+ * starts, and each one waits on Platform -> Payments to be checked.
  */
 const KEY = ['platform', 'plan-upi']
+/** The test QR's amount: the least that proves the money arrives. */
+const TEST_RUPEES = 1
 
 export function PlanUpiCard() {
   const qc = useQueryClient()
   const q = useQuery({ queryKey: KEY, queryFn: () => callApi('/platform/plans/upi', { responseSchema: planUpiSettings }) })
   const [upi, setUpi] = useState('')
   const [name, setName] = useState('')
+  const [show, setShow] = useState(false)
   const s = q.data
   useEffect(() => {
     if (s) {
@@ -35,7 +41,7 @@ export function PlanUpiCard() {
     mutationFn: (on: boolean) => callApi('/platform/plans/upi', { method: 'PUT', body: { on, upi_id: upi.trim(), upi_name: name.trim() }, responseSchema: planUpiSettings }),
     onSuccess: (d: PlanUpiSettings) => {
       qc.setQueryData(KEY, d)
-      toast.success(d.on ? 'On. Every second Diamond studio now pays on your QR.' : 'Saved. Every Diamond studio pays through Razorpay.')
+      toast.success(d.on ? 'On. Studios now pay for plans on your QR.' : 'Saved. Every studio pays through Razorpay.')
     },
     onError: (e: Error) => toast.error(e.message),
   })
@@ -51,13 +57,13 @@ export function PlanUpiCard() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <QrCode className="size-5 text-tone-violet" aria-hidden />
-            <h2 className="font-semibold">Diamond plans on your UPI QR</h2>
+            <h2 className="font-semibold">Plans on your UPI QR</h2>
           </div>
           <Switch
             checked={s.on}
             disabled={save.isPending || (!s.on && !filled)}
             onChange={(on) => save.mutate(on)}
-            label={s.on ? 'One by Razorpay, the next on your QR' : 'Off: all by Razorpay'}
+            label={s.on ? 'On: studios pay on your QR' : 'Off: all by Razorpay'}
           />
         </div>
         <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
@@ -67,6 +73,23 @@ export function PlanUpiCard() {
             Save
           </Button>
         </div>
+        {/* A ₹1 QR of the saved UPI ID, to scan (or pay) and see whose name comes up. Touches no studio and no turn. */}
+        {s.upi_id && !changed && (
+          <div className="flex flex-col items-start gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => setShow((v) => !v)}>
+              <QrCode /> {show ? 'Hide my QR' : 'Show my QR'}
+            </Button>
+            {show && (
+              <div className="flex flex-wrap items-center gap-4 rounded-xl border border-border bg-white p-3">
+                <UpiQr value={upiLink({ upi: s.upi_id, name: s.upi_name ?? '', amount: TEST_RUPEES, note: 'Test' })} size={176} />
+                <p className="max-w-xs text-sm text-muted-foreground">
+                  A test QR for {exactRupees(TEST_RUPEES)}. Scan it with a UPI app on another phone: it should show your name and this amount. Pay it to see the money
+                  reach you.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
       </CardContent>
     </Card>
   )
