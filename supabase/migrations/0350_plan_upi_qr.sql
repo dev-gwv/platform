@@ -1,0 +1,2 @@
+-- 0350: Diamond plans are paid turn by turn -- one studio through Razorpay,
+-- the next on the platform's own UPI QR (owner, 28 Dec). Claim; body follows.
