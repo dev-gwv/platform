@@ -19,6 +19,7 @@ import { usePayForPlan } from '@/features/billing/pay-plan'
 import { PLAN_SOURCE_LABEL } from '@ipc/domain'
 import { PlanExpiryBanner } from '@/features/billing/PlanExpiryBanner'
 import { DiamondCheckDialog } from '@/features/billing/DiamondCheckDialog'
+import { UpiPayDialog } from '@/features/billing/UpiPayDialog'
 import { BookCallButton, useCallUrl } from '@/features/help/BookCall'
 import { Button } from '@/shared/ui/button'
 import { OfferStrip } from '@/features/billing/OfferStrip'
@@ -201,6 +202,7 @@ function Subscription() {
           offer={offer}
         />
       )}
+      <UpiPayDialog qr={payPlan.qr} onClose={payPlan.closeQr} />
       <DiamondCheckDialog
         open={!!checking}
         plan={checking?.plan ?? null}

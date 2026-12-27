@@ -7,6 +7,7 @@ import { SkeletonList } from '@/shared/ui/skeleton'
 import { ErrorState } from '@/shared/ui/states'
 import { formatINR } from '@/shared/ui/format'
 import { useCreditPayment, usePaymentRecovery } from '@/features/platform/api'
+import { UpiPaymentsCard } from '@/features/platform/UpiPaymentsCard'
 
 export function PlatformPaymentsPage() {
   return (
@@ -38,6 +39,7 @@ function Payments() {
         <ErrorState onRetry={() => void q.refetch()} />
       ) : (
         <div className="flex flex-col gap-4">
+          <UpiPaymentsCard />
           <Card>
             <CardContent className="p-3">
               <p className="px-1 pb-2 text-sm font-semibold">

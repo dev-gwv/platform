@@ -241,3 +241,124 @@ describe('a paid order is priced again before its plan starts (0343)', () => {
   })
 })
 
+describe('Diamond plans are paid turn by turn: Razorpay, then the UPI QR (0350)', () => {
+  const U = (n: number) => `d1000000-0000-4000-8000-0000000001${String(n).padStart(2, '0')}`
+  const C = (n: number) => `d1000000-0000-4000-8000-0000000002${String(n).padStart(2, '0')}`
+  const F = (n: number) => `d1000000-0000-4000-8000-0000000003${String(n).padStart(2, '0')}`
+  const order = async (n: number, key = 'starter_monthly') => {
+    await as(U(n))
+    const plan = await one<{ id: string }>(`select id from plans where key = '${key}'`)
+    return one<{ order_id: string; amount: string; method: string }>(`select order_id, amount::text, method from create_payment_order('${plan.id}')`)
+  }
+  const studio = (n: number) => one<{ plan: string; exp: string | null; way: string | null }>(`select plan, plan_expiry::text as exp, plan_pay_method as way from companies where id = '${C(n)}'`)
+
+  beforeAll(async () => {
+    await as(null)
+    for (const n of [1, 2, 3]) {
+      await db.exec(`
+        insert into auth.users (id, email) values ('${U(n)}', 'upi${n}@s.test');
+        insert into companies (id, name, owner_user_id, member_tier) values ('${C(n)}', 'Diamond ${n}', '${U(n)}', 'diamond');
+        insert into users (user_id, company_id, role, name, email) values ('${U(n)}', '${C(n)}', 'super_admin', 'Owner ${n}', 'upi${n}@s.test');
+        insert into files (id, company_id, name, mime, size_bytes, bytes, created_by) values ('${F(n)}', '${C(n)}', 'paid.png', 'image/png', 3, '\\x010203', '${U(n)}');
+      `)
+    }
+  })
+
+  it('is all Razorpay until the owner adds a UPI ID and switches it on', async () => {
+    expect((await order(1)).method).toBe('razorpay')
+    expect((await studio(1)).way).toBeNull()
+    await as(U(1))
+    await expect(db.exec(`select platform_set_plan_upi(true, 'me@ybl', 'Me')`)).rejects.toThrow(/platform owner only/)
+    // Not even another platform admin: only the owner's own account (the "my account" list, 0319).
+    await as(ADMIN)
+    await expect(db.exec(`select platform_set_plan_upi(true, 'me@ybl', 'Me')`)).rejects.toThrow(/platform owner only/)
+    await expect(db.exec(`select * from platform_plan_upi()`)).rejects.toThrow(/platform owner only/)
+    await expect(db.exec(`select * from platform_upi_payments()`)).rejects.toThrow(/platform owner only/)
+    await as(null)
+    await db.exec(`update platform_settings set sheet_track_emails = '{A@S.test}'`)
+    expect((await q(`select 1 from information_schema.columns where table_name = 'platform_settings' and column_name like 'plan_upi%'`)).length).toBe(0)
+    await as(ADMIN)
+    await expect(db.exec(`select platform_set_plan_upi(true, '', '')`)).rejects.toThrow(/UPI ID/)
+    await expect(db.exec(`select platform_set_plan_upi(true, 'not a upi id', 'Me')`)).rejects.toThrow()
+    await db.exec(`select platform_set_plan_upi(true, 'studio@ybl', 'Studio AutoPilot')`)
+  })
+
+  it('gives the first studio Razorpay, the next the QR, the next Razorpay; and each keeps its way', async () => {
+    expect((await order(1)).method).toBe('razorpay')
+    expect((await order(2)).method).toBe('upi_qr')
+    expect((await order(3)).method).toBe('razorpay')
+    expect((await order(2, 'pro_monthly')).method).toBe('upi_qr')
+    expect((await order(1)).method).toBe('razorpay')
+  })
+
+  it('keeps a regular plan on Razorpay whatever the turn', async () => {
+    await as(OWNER)
+    const max = await one<{ id: string }>(`select id from plans where key = 'max_yearly_regular'`)
+    expect((await one<{ method: string }>(`select method from create_payment_order('${max.id}')`)).method).toBe('razorpay')
+  })
+
+  it("starts the plan on I've paid, only with the owner's own screenshot", async () => {
+    const o = await order(2)
+    const before = await studio(2)
+    // Not without a picture of their own; not someone else's order.
+    await expect(db.exec(`select * from claim_upi_payment('${o.order_id}', '${F(1)}')`)).rejects.toThrow(/screenshot/)
+    await expect(db.exec(`select * from claim_upi_payment('${o.order_id}', '${PDF}')`)).rejects.toThrow(/screenshot/)
+    await as(U(1))
+    await expect(db.exec(`select * from claim_upi_payment('${o.order_id}', '${F(1)}')`)).rejects.toThrow(/unknown order/)
+    const rz = await order(1)
+    await expect(db.exec(`select * from claim_upi_payment('${rz.order_id}', '${F(1)}')`)).rejects.toThrow(/unknown order/)
+
+    await as(U(2))
+    const r = await one<{ held: boolean; expires_at: string | null }>(`select held, expires_at::text from claim_upi_payment('${o.order_id}', '${F(2)}')`)
+    expect(r.held).toBe(false)
+    expect(r.expires_at).not.toBeNull()
+    const after = await studio(2)
+    expect(after.plan).toBe('starter_monthly')
+    expect(after.exp).not.toBe(before.exp)
+    await expect(db.exec(`select * from claim_upi_payment('${o.order_id}', '${F(2)}')`)).rejects.toThrow(/already with us/)
+    // One QR payment at a time, until it is looked at.
+    await expect(order(2, 'pro_monthly')).rejects.toThrow(/checking your last payment/)
+
+    // The platform sees it with its screenshot; a studio owner sees nothing.
+    await expect(db.exec(`select * from platform_upi_payments()`)).rejects.toThrow(/platform owner only/)
+    await expect(db.exec(`select * from platform_upi_payment_file('${o.order_id}')`)).rejects.toThrow(/platform owner only/)
+    await as(ADMIN)
+    const list = await q<{ order_id: string; has_proof: boolean; check_result: string | null }>(`select order_id, has_proof, check_result from platform_upi_payments()`)
+    expect(list).toEqual([{ order_id: o.order_id, has_proof: true, check_result: null }])
+    expect((await q(`select 1 from platform_upi_payment_file('${o.order_id}')`)).length).toBe(1)
+
+    // Not received: the plan goes back to what it was, and the studio pays by Razorpay from now on.
+    expect((await one<{ r: string }>(`select platform_check_upi_payment('${o.order_id}', false) as r`)).r).toBe('not_received')
+    const back = await studio(2)
+    expect({ plan: back.plan, exp: back.exp }).toEqual({ plan: before.plan, exp: before.exp })
+    expect(back.way).toBe('razorpay')
+    expect((await q(`select 1 from payment_transactions where order_id = '${o.order_id}'`)).length).toBe(0)
+    expect((await q(`select 1 from company_subscriptions where order_id = '${o.order_id}'`)).length).toBe(0)
+    expect((await one<{ status: string }>(`select status from payment_orders where id = '${o.order_id}'`)).status).toBe('failed')
+    expect((await order(2)).method).toBe('razorpay')
+    // Saying it twice changes nothing.
+    await as(ADMIN)
+    expect((await one<{ r: string }>(`select platform_check_upi_payment('${o.order_id}', true) as r`)).r).toBe('not_received')
+  })
+
+  it('keeps the plan when the owner says the money came', async () => {
+    await as(null)
+    await db.exec(`update companies set plan_pay_method = 'upi_qr' where id = '${C(3)}'`)
+    const o = await order(3)
+    expect(o.method).toBe('upi_qr')
+    await one(`select held from claim_upi_payment('${o.order_id}', '${F(3)}')`)
+    await as(ADMIN)
+    expect((await one<{ r: string }>(`select platform_check_upi_payment('${o.order_id}', true) as r`)).r).toBe('received')
+    expect((await studio(3)).plan).toBe('starter_monthly')
+    expect((await one<{ status: string }>(`select status from payment_orders where id = '${o.order_id}'`)).status).toBe('paid')
+    // Looked at, so the studio can buy again.
+    expect((await order(3, 'pro_monthly')).method).toBe('upi_qr')
+  })
+
+  it('goes back to Razorpay for everyone when the owner switches the QR off', async () => {
+    await as(ADMIN)
+    await db.exec(`select platform_set_plan_upi(false, 'studio@ybl', 'Studio AutoPilot')`)
+    expect((await order(3)).method).toBe('razorpay')
+  })
+})
+
