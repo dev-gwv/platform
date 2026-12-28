@@ -1,0 +1,2 @@
+-- 0353: a mission's own video in Hindi, beside the English one it already has
+-- (owner, 28 Dec: "we can make the videos in English and in Hindi").
