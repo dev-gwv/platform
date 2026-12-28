@@ -1,0 +1,2 @@
+-- 0352: the studio's own words for the Success Tracker's WhatsApp reminders,
+-- and Hindi (owner, 28 Dec: "Add Hindi and let me edit the reminder wording").
