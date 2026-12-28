@@ -211,12 +211,75 @@
       "apps/web/src/routes/login.tsx": "900be302a633953c"
     }
   },
+  "st-certificate": {
+    "video": "2026-12-28",
+    "files": {
+      "apps/web/src/features/success/student/CertificatePage.tsx": "9c6ab19e7a8f3f96",
+      "apps/web/src/features/success/student/JourneyCard.tsx": "3001b519835f927a"
+    }
+  },
+  "st-live": {
+    "video": "2026-12-28",
+    "files": {
+      "apps/web/src/features/success/student/HomePage.tsx": "26ebbb2beeaa9bf0"
+    }
+  },
+  "st-mission": {
+    "video": "2026-12-28",
+    "files": {
+      "apps/web/src/features/success/student/MissionPages.tsx": "6e01b9b548136d18",
+      "apps/web/src/features/success/student/MissionVisuals.tsx": "c2570734306610cb",
+      "apps/web/src/features/success/student/SubmitPage.tsx": "5a0fefe6cac5290b"
+    }
+  },
+  "st-tour": {
+    "video": "2026-12-28",
+    "files": {
+      "apps/web/src/features/success/student/HomePage.tsx": "26ebbb2beeaa9bf0",
+      "apps/web/src/features/success/student/JourneyCard.tsx": "3001b519835f927a",
+      "apps/web/src/features/success/student/MissionPages.tsx": "6e01b9b548136d18"
+    }
+  },
   "studio": {
     "video": "2026-11-11",
     "files": {
       "apps/web/src/routes/settings.tsx": "5f86c06cda9e1127",
       "apps/web/src/routes/project-templates.tsx": "702e04d0ad645f5b",
       "apps/web/src/shared/ui/photo-upload.tsx": "97a0a61e723b053a"
+    }
+  },
+  "success-attendance": {
+    "video": "2026-12-28",
+    "files": {
+      "apps/web/src/features/success/admin/AttendanceDialog.tsx": "fffbd1e407bc590a",
+      "apps/web/src/features/success/admin/ThisWeek.tsx": "fb0cca75ac2740d6"
+    }
+  },
+  "success-check": {
+    "video": "2026-12-28",
+    "files": {
+      "apps/web/src/features/success/admin/ToCheckTab.tsx": "3296104be2c97fb1"
+    }
+  },
+  "success-missions": {
+    "video": "2026-12-28",
+    "files": {
+      "apps/web/src/features/success/admin/MissionsTab.tsx": "2047a2ef21dd86e6",
+      "apps/web/src/features/success/admin/MissionDialog.tsx": "72c501853842ab51"
+    }
+  },
+  "success-reminders": {
+    "video": "2026-12-28",
+    "files": {
+      "apps/web/src/features/success/admin/RemindAll.tsx": "ad65f57191bc8896",
+      "apps/web/src/features/success/admin/NudgeSheets.tsx": "bb24987b52634560"
+    }
+  },
+  "success-students": {
+    "video": "2026-12-28",
+    "files": {
+      "apps/web/src/features/success/admin/StudentsTab.tsx": "19f05a9e19bd4531",
+      "apps/web/src/features/success/admin/StudentDialogs.tsx": "3ca3545676156cf2"
     }
   },
   "team": {

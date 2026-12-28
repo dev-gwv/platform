@@ -6,15 +6,15 @@ const NOW = istMs('2026-12-22', '18:00')
 
 describe('the journey card', () => {
   it('counts down to graduating', () => {
-    expect(journeyOf(state())).toMatchObject({ kind: 'going', ring: { pct: 58, done: 7, needed: 12 }, headline: '5 assignments to graduate', coach: null })
-    expect(journeyOf(state({ graduation: graduation({ done: 11, left: 1, pct: 91 }) })).headline).toBe('1 to go. Almost there.')
+    expect(journeyOf(state())).toMatchObject({ kind: 'going', ring: { pct: 58, done: 7, needed: 12 }, headline: '5 missions to graduate', coach: null })
+    expect(journeyOf(state({ graduation: graduation({ done: 11, left: 1, pct: 91 }) })).headline).toBe('1 mission to go. Almost there.')
   })
 
   it('says why the certificate waits once everything is sent, in the spec’s words', () => {
     const all = { done: 12, left: 0, pct: 100 }
     const of = (blocked: 'course' | 'checking' | 'coach' | 'attendance' | null, more = {}) => journeyOf(state({ graduation: graduation({ ...all, blocked, ...more }) }))
     expect(of('course')).toMatchObject({ kind: 'waiting', headline: null, line: 'All sent so far. Your certificate comes after the last live class.', coach: null })
-    expect(of('checking').line).toBe('Checking your last assignment. Your certificate comes right after.')
+    expect(of('checking').line).toBe('Checking your last mission. Your certificate comes right after.')
     expect(of('coach')).toMatchObject({ line: 'You have sent everything. Your coach is confirming your certificate.', coach: 'confirm' })
     expect(of('attendance', { attendance: { came: 5, of: 12, need: 9 } })).toMatchObject({
       line: 'All sent. You joined 5 of 12 live classes. The certificate needs 9.',
@@ -49,15 +49,15 @@ describe('the journey card', () => {
       // The ring stays where it truly is: "1 of 3" is not drawn inside a full circle.
       ring: { pct: 33, done: 1, needed: 3 },
       headline: null,
-      line: 'All sent. 2 assignments are being checked.',
+      line: 'All sent. 2 missions are being checked.',
       coach: null,
     })
     const none = state({ graduation: graduation({ total: 3, needed: 3, done: 0, left: 3, pct: 0, missing: [], blocked: 'checking' }) })
-    expect(journeyOf(none)).toMatchObject({ kind: 'waiting', ring: { pct: 0, done: 0, needed: 3 }, line: 'All sent. 3 assignments are being checked.' })
-    expect(journeyOf(state({ graduation: graduation({ total: 3, needed: 3, done: 2, left: 1, pct: 66, blocked: 'checking' }) })).line).toBe('All sent. 1 assignment is being checked.')
+    expect(journeyOf(none)).toMatchObject({ kind: 'waiting', ring: { pct: 0, done: 0, needed: 3 }, line: 'All sent. 3 missions are being checked.' })
+    expect(journeyOf(state({ graduation: graduation({ total: 3, needed: 3, done: 2, left: 1, pct: 66, blocked: 'checking' }) })).line).toBe('All sent. 1 mission is being checked.')
     // Something still to send is still "to graduate".
     const toSend = state({ graduation: graduation({ total: 3, needed: 3, done: 1, left: 2, pct: 33, blocked: null }) })
-    expect(journeyOf(toSend)).toMatchObject({ kind: 'going', headline: '2 assignments to graduate' })
+    expect(journeyOf(toSend)).toMatchObject({ kind: 'going', headline: '2 missions to graduate' })
   })
 
   it('where an assignment counts once it has passed: tells what is theirs to send from what is being checked', () => {
@@ -65,7 +65,7 @@ describe('the journey card', () => {
     const sent = work(1, { submission: sub('needs_review') })
     const mixed = state({ graduation: graduation({ total: 3, needed: 3, done: 0, left: 3, pct: 0, missing: [toDo(2), toDo(3)] }) })
     expect(leftOf(mixed.graduation)).toEqual({ toSend: 2, checked: 1 })
-    // Not "3 assignments to graduate": one of the three is done as far as the student can do it.
+    // Not "3 missions to graduate": one of the three is done as far as the student can do it.
     expect(journeyOf(mixed)).toMatchObject({ kind: 'going', ring: { pct: 0, done: 0, needed: 3 }, headline: '2 to send · 1 being checked', line: null })
     expect(meCertificateLine(mixed)).toBe('2 to send · 1 being checked')
     // Under "Sent", right after that send: never "0 of 3 · 3 to go".
@@ -83,12 +83,12 @@ describe('the journey card', () => {
     const spare = state({ graduation: graduation({ total: 4, needed: 3, done: 0, left: 3, pct: 0, missing: [toDo(4)] }) })
     expect(leftOf(spare.graduation)).toEqual({ toSend: 0, checked: 3 })
     // But the fourth is open and unsent, and Home's next step says "Send Mission 4's assignment": never "All sent" above it.
-    expect(journeyOf(spare)).toMatchObject({ kind: 'waiting', headline: null, line: '3 assignments are being checked.' })
-    expect(meCertificateLine(spare)).toBe('3 assignments are being checked.')
-    expect(sentLine(spare, 'x')).toBe('3 assignments are being checked.')
+    expect(journeyOf(spare)).toMatchObject({ kind: 'waiting', headline: null, line: '3 missions are being checked.' })
+    expect(meCertificateLine(spare)).toBe('3 missions are being checked.')
+    expect(sentLine(spare, 'x')).toBe('3 missions are being checked.')
     // One that has not opened yet is nothing they could have sent: all that can be sent is.
     const later = state({ graduation: graduation({ total: 4, needed: 3, done: 0, left: 3, pct: 0, missing: [{ ...toDo(4), open: false }] }) })
-    expect(journeyOf(later).line).toBe('All sent. 3 assignments are being checked.')
+    expect(journeyOf(later).line).toBe('All sent. 3 missions are being checked.')
   })
 
   it('where an assignment may be missed: never "All sent" while one is still open and unsent', () => {
@@ -110,7 +110,7 @@ describe('the journey card', () => {
     // The certificate is minutes away.
     expect(journeyOf(enough())).toMatchObject({ kind: 'waiting', headline: 'Enough sent', line: 'Your certificate is being made. Look again in a little while.' })
     // A check still running on the last one sent says nothing about "all".
-    expect(journeyOf(enough({ blocked: 'checking' })).line).toBe('Checking your last assignment. Your certificate comes right after.')
+    expect(journeyOf(enough({ blocked: 'checking' })).line).toBe('Checking your last mission. Your certificate comes right after.')
     // The same words on Me and under "Sent".
     expect(meCertificateLine(enough({ blocked: 'course' }))).toBe('You have sent enough. Your certificate comes after the last live class.')
     expect(sentLine(enough({ blocked: 'course' }), 'x')).toBe('2 of 2. You have sent enough. Your certificate comes after the last live class.')
@@ -140,7 +140,7 @@ describe('the journey card', () => {
     expect(sentLine(g({ done: 12, left: 0, pct: 100, blocked: 'checking' }), a.id)).toBe('12 of 12. We are checking it. Your certificate comes right after.')
     expect(sentLine(g({ done: 12, left: 0, pct: 100, blocked: 'course' }), a.id)).toBe('12 of 12. All sent so far. Your certificate comes after the last live class.')
     // Counts once passed, everything sent: nothing is "to go".
-    expect(sentLine(g({ total: 3, needed: 3, done: 1, left: 2, pct: 33, blocked: 'checking' }), a.id)).toBe('All sent. 2 assignments are being checked.')
+    expect(sentLine(g({ total: 3, needed: 3, done: 1, left: 2, pct: 33, blocked: 'checking' }), a.id)).toBe('All sent. 2 missions are being checked.')
     // The server still lists this one as theirs to do.
     const listed = g({ missing: [{ assignment_id: a.id, title: a.title, mission_number: 9, state: 'redo', open: true }] })
     expect(sentLine(listed, a.id)).toBe('It counts once it passes.')

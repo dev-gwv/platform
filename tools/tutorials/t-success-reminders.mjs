@@ -1,0 +1,21 @@
+import { Tutorial, sleep } from './lib.mjs'
+import { withSpot, frozen } from './helpers.mjs'
+// Needs the tracker's demo batch: env TUT_EMAIL, TUT_PASSWORD (its studio's owner).
+const t = new Tutorial('success-reminders', { title: 'Remind your students', subtitle: 'From your own WhatsApp number', steps: 5 })
+const p = await t.open({ email: process.env.TUT_EMAIL, password: process.env.TUT_PASSWORD })
+const h = withSpot(t)
+const dlg = p.getByRole('dialog').last()
+await t.goto('/ai/success'); await p.getByRole('tab', { name: 'This week' }).waitFor({ timeout: 20000 }); await sleep(1200)
+await t.start(); await t.titleCard()
+const who = p.getByRole('button', { name: 'Who has not' }).first()
+await t.step('Press Who has not', who, { hold: 200 }); await h.click(who); await h.unspot()
+const all = dlg.getByRole('button', { name: /^Send to all/ }); await all.waitFor({ timeout: 10000 })
+await t.step('Tap Send to all', all, { hold: 200 }); await h.click(all); await h.unspot()
+const send = dlg.getByRole('button', { name: 'Send', exact: true }); await send.waitFor({ timeout: 10000 })
+await t.step('Read it. Edit the words or use Hindi', dlg.getByLabel('The message the first student gets'), { hold: 900 })
+await t.step('Press Send: one by one', send, { hold: 200 }); await h.click(send); await h.unspot(); await sleep(3500)
+await t.waitVoice(); await t.goto('/ai/success?tab=settings&section=batch')
+const sw = p.getByText('Before the live class'); await sw.waitFor()
+await t.step('Or switch them on in Settings', sw.locator('xpath=ancestor::div[contains(@class,"divide-y")]'), { hold: 1200 })
+await t.endCard('Nobody falls behind')
+await t.stop(); frozen(t); t.build()

@@ -15,7 +15,7 @@ import {
 const work = (...states: ('none' | 'checking' | 'sent' | 'redo' | 'passed')[]) => states.map((state, i) => ({ id: `a${i + 1}`, state }))
 
 describe('graduating', () => {
-  it('is the owner\'s rule by default: every assignment sent', () => {
+  it('is the owner\'s rule by default: every mission sent', () => {
     const g = graduationOf(DEFAULT_GRADUATION_RULE, { work: work('passed', 'sent', 'sent'), attended: 0, lives: 3 })
     expect(g).toMatchObject({ total: 3, done: 3, left: 0, ready: true, pct: 100, missing: [] })
   })
@@ -51,8 +51,8 @@ describe('graduating', () => {
   })
 
   it('says the rule in a sentence', () => {
-    expect(graduationWords(DEFAULT_GRADUATION_RULE)).toBe('To graduate, send every assignment.')
-    expect(graduationWords({ ...DEFAULT_GRADUATION_RULE, work: 'passed', may_miss: 2, min_attendance_pct: 60 })).toBe('To graduate, pass all but 2 of the assignments and come to 60% of the lives.')
+    expect(graduationWords(DEFAULT_GRADUATION_RULE)).toBe('To graduate, send every mission.')
+    expect(graduationWords({ ...DEFAULT_GRADUATION_RULE, work: 'passed', may_miss: 2, min_attendance_pct: 60 })).toBe('To graduate, pass all but 2 of the missions and come to 60% of the lives.')
   })
 })
 

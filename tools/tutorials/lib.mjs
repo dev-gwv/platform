@@ -114,6 +114,10 @@ function layerInit() {
     #tut-card p{margin:0;font-size:24px;color:#c9d3e8;max-width:70vw}
     #tut-card .pill{margin-top:8px;border:1.5px solid rgba(242,166,24,.6);color:${GOLD};border-radius:999px;padding:8px 18px;font-size:18px;font-weight:700}
   `
+  if (window.__tutPhone) css.textContent += `
+    #tut-cap{bottom:96px;font-size:16px;padding:10px 16px 10px 10px;gap:10px;border-radius:20px;white-space:normal;width:max-content;max-width:350px;line-height:1.25}
+    #tut-cap b{font-size:12px;padding:4px 8px;white-space:nowrap}
+    #tut-card .wm{font-size:22px} #tut-card h1{font-size:34px;max-width:330px} #tut-card p{font-size:17px;max-width:310px} #tut-card .pill{font-size:14px}`
   const mount = () => {
     if (document.getElementById('tut-root')) return
     (document.head || document.documentElement).appendChild(css)
@@ -196,8 +200,10 @@ export async function settledBox(loc, { tries = 8, gap = 150 } = {}) {
 }
 
 export class Tutorial {
-  constructor(slug, { title, subtitle, steps }) {
+  /** `phone`: the student app, recorded upright on a phone's screen (780x1520). */
+  constructor(slug, { title, subtitle, steps, phone = false }) {
     this.slug = slug
+    this.phone = phone
     this.title = tr(title)
     this.subtitle = tr(subtitle)
     this.total = steps
@@ -233,8 +239,9 @@ export class Tutorial {
     // Make every clip before the screen starts, so no line waits on the network.
     if (this.vo) for (const l of [this.vo.title, ...this.vo.steps, this.vo.end]) if (l) await say(l[LANG], LANG)
     const uid = email && password ? await quietCards(email, password) : null
-    this.browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' })
-    this.ctx = await this.browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1.5 })
+    this.browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', args: process.env.TUT_LOCAL ? ['--no-proxy-server'] : [] })
+    this.ctx = await this.browser.newContext(this.phone ? { viewport: { width: 390, height: 760 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, bypassCSP: !!process.env.TUT_LOCAL } : { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1.5, bypassCSP: !!process.env.TUT_LOCAL })
+    if (this.phone) await this.ctx.addInitScript(() => { window.__tutPhone = true })
     await this.ctx.addInitScript(layerInit)
     // The setup pop-up (SetupPopup) stays put away for this person while recording.
     if (uid) await this.ctx.addInitScript((k) => { try { localStorage.setItem(k, String(Date.now() + 864e5)) } catch { /* ignore */ } }, `setup-popup:${uid}`)
@@ -266,7 +273,7 @@ export class Tutorial {
       this.frames.push({ file, t: f.metadata.timestamp })
       try { await this.cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }) } catch { /* the screencast already stopped */ }
     })
-    await this.cdp.send('Page.startScreencast', { format: 'jpeg', quality: 92, maxWidth: 1920, maxHeight: 1080, everyNthFrame: 1 })
+    await this.cdp.send('Page.startScreencast', { format: 'jpeg', quality: 92, ...(this.phone ? { maxWidth: 780, maxHeight: 1520 } : { maxWidth: 1920, maxHeight: 1080 }), everyNthFrame: 1 })
     this.t0 = Date.now() / 1000
   }
 
@@ -295,8 +302,11 @@ export class Tutorial {
     await sleep(900)
   }
 
+  /** The name on the cards: the student app's own when it is the student app. */
+  get wm() { return this.phone ? 'Success<span> Tracker</span>' : 'Studio<span>AutoPilot</span>' }
+
   async titleCard(ms = 2600) {
-    await this.layer('card', `<div class="wm">Studio<span>AutoPilot</span></div><h1>${this.title}</h1>${this.subtitle ? `<p>${this.subtitle}</p>` : ''}<div class="pill">${LANG === 'hi' ? `${this.total} आसान स्टेप · एक मिनट से कम` : `${this.total} quick steps · under a minute`}</div>`)
+    await this.layer('card', `<div class="wm">${this.wm}</div><h1>${this.title}</h1>${this.subtitle ? `<p>${this.subtitle}</p>` : ''}<div class="pill">${LANG === 'hi' ? `${this.total} आसान स्टेप · एक मिनट से कम` : `${this.total} quick steps · under a minute`}</div>`)
     const secs = await this.speak(this.vo?.title)
     await sleep(Math.max(ms, secs * 1000 + 400))
     await this.layer('card', null)
@@ -308,7 +318,7 @@ export class Tutorial {
     await this.layer('caption', null)
     await this.layer('spot', null)
     await this.layer('hidePointer')
-    await this.layer('card', `<div class="wm">Studio<span>AutoPilot</span></div><h1>${tr(line)}</h1><div class="pill">studioautopilot.in</div>`)
+    await this.layer('card', `<div class="wm">${this.wm}</div><h1>${tr(line)}</h1><div class="pill">studioautopilot.in</div>`)
     const secs = await this.speak(this.vo?.end)
     await sleep(Math.max(ms, secs * 1000 + 900))
   }
@@ -320,8 +330,10 @@ export class Tutorial {
     this.n += 1
     const loc = typeof target === 'string' ? this.page.locator(target).first() : target
     if (loc) {
-      await loc.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {})
-      await sleep(100)
+      // On a phone the caption stands over the bottom: what is taught goes to the middle.
+      if (this.phone) await loc.evaluate((e) => getComputedStyle(e).position !== 'fixed' && !e.closest('nav') && e.scrollIntoView({ block: 'center', behavior: 'smooth' })).catch(() => {})
+      else await loc.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {})
+      await sleep(this.phone ? 450 : 100)
       const r = await settledBox(loc)
       if (!r) console.log(`WARN step ${this.n} "${text}": nothing to spotlight`)
       await this.layer('spot', r, pad)
@@ -398,7 +410,7 @@ export class Tutorial {
     const dur = fr[fr.length - 1].t - fr[0].t + 1.2
     const silent = join(this.dir, 'silent.mp4')
     execFileSync(FF, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', listFile,
-      '-vf', 'scale=1920:1080:flags=lanczos,fps=30,format=yuv420p', '-c:v', 'libx264', '-preset', 'slow', '-crf', '23', '-tune', 'stillimage', '-movflags', '+faststart', silent])
+      '-vf', (this.phone ? 'scale=780:1520' : 'scale=1920:1080') + ':flags=lanczos,fps=30,format=yuv420p', '-c:v', 'libx264', '-preset', 'slow', '-crf', '23', '-tune', 'stillimage', '-movflags', '+faststart', silent])
     const bed = join(HERE, 'bed.ogg')
     const outDir = join(HERE, 'final', ...(LANG === 'hi' ? ['hi'] : []))
     mkdirSync(outDir, { recursive: true })
@@ -414,7 +426,7 @@ export class Tutorial {
       '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k', '-shortest', '-movflags', '+faststart', mp4])
     const webm = null
     execFileSync(FF, ['-hide_banner', '-loglevel', 'error', '-y', '-ss', (dur * poster).toFixed(2), '-i', silent, '-frames:v', '1',
-      '-vf', 'scale=1280:720', '-q:v', '3', join(outDir, `${this.slug}.jpg`)])
+      '-vf', this.phone ? 'scale=780:1520' : 'scale=1280:720', '-q:v', '3', join(outDir, `${this.slug}.jpg`)])
     if (!existsSync(mp4)) throw new Error('no mp4')
     console.log(`built ${this.slug}: ${dur.toFixed(1)} s, ${fr.length} frames`)
     return { mp4, webm, dur }

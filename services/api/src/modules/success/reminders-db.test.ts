@@ -355,9 +355,9 @@ describe('who a pressed reminder goes to', () => {
     expect(names(made)).toEqual(['Rohan Verma', 'Sneha Kapoor', 'Student 0002'])
     const body = (n: string) => made.find((r) => r.name === n)!.body
     const link = `https://app.test/success?j=JOINR777&next=/success/app/work/${a3}/send`
-    expect(body('Sneha Kapoor')).toBe(`Hi Sneha, your Mission 3 assignment is still to send. It is due Wed 30 Dec. Send it here:\n${link}`)
-    expect(body('Student 0002')).toBe(`Hi, your Mission 3 assignment is still to send. It is due Tue 29 Dec. Send it here:\n${link}`)
-    expect(body('Rohan Verma')).toBe(`Hi Rohan, please send your Mission 3 assignment again. The note on what to change is in your app:\n${link}`)
+    expect(body('Sneha Kapoor')).toBe(`Hi Sneha, Mission 3 is still to complete. It is due Wed 30 Dec. Submit your work here:\n${link}`)
+    expect(body('Student 0002')).toBe(`Hi, Mission 3 is still to complete. It is due Tue 29 Dec. Submit your work here:\n${link}`)
+    expect(body('Rohan Verma')).toBe(`Hi Rohan, please send Mission 3 again. The note on what to change is in your app:\n${link}`)
     expect(made.every((r) => r.dedupe_key === `assignment:m:${M3}:2026-12-26` && r.assignment_id === a3 && r.mission_id === M3)).toBe(true)
     // Pressed: six hours and no longer.
     expect(new Date(made[0]!.expires_at).getTime()).toBe(NOW + 6 * 3_600_000)
@@ -816,7 +816,7 @@ describe('reminders that go by themselves', () => {
     expect(sneha).toMatchObject({ kind: 'assignment', dedupe_key: `assignment:m:${M3}:eve`, assignment_id: a3, mission_id: M3, created_by: null })
     expect(new Date(sneha.expires_at).getTime()).toBe(at('2026-12-29', '23:59'))
     expect(sneha.body).toBe(
-      `Hi Sneha, your Mission 3 assignment is still to send. It is due Tue 29 Dec. Send it here:\nhttps://app.test/success?j=JOINR777&next=/success/app/work/${a3}/send\n${STOP_LINE}`,
+      `Hi Sneha, Mission 3 is still to complete. It is due Tue 29 Dec. Submit your work here:\nhttps://app.test/success?j=JOINR777&next=/success/app/work/${a3}/send\n${STOP_LINE}`,
     )
     // The batch is looked at once an hour: a second tick in the hour does not load it again.
     const [b] = await q<{ reminders_checked_at: string | null }>(`select reminders_checked_at from st_batches where id = $1`, [B7])
@@ -979,7 +979,7 @@ describe('the last look, the moment a reminder goes', () => {
     await remind({ kind: 'assignment', assignment_id: a3 })
     const row = await rowOf(SNEHA)
     const link = `https://app.test/success?j=JOINR777&next=/success/app/work/${a3}/send`
-    expect(await look(row)).toEqual({ send: true, to: '919000000001', body: `Hi Sneha, your Mission 3 assignment is still to send. It is due Tue 29 Dec. Send it here:\n${link}` })
+    expect(await look(row)).toEqual({ send: true, to: '919000000001', body: `Hi Sneha, Mission 3 is still to complete. It is due Tue 29 Dec. Submit your work here:\n${link}` })
     // The deadline has passed by the time it goes: the words say so.
     const late = await look(row, at('2026-12-30', '09:00'))
     expect(late.send && late.body).toContain('It was due Tue 29 Dec, and you can still send it.')
@@ -992,7 +992,7 @@ describe('the last look, the moment a reminder goes', () => {
     await q(`update st_submissions set status = 'passed' where member_id = $1`, [SNEHA])
     expect(await look(row)).toEqual({ send: false, why: 'Sent it meanwhile' })
     await q(`update st_submissions set status = 'needs_redo' where member_id = $1`, [SNEHA])
-    expect(await look(row)).toEqual({ send: true, to: '919000000001', body: `Hi Sneha, please send your Mission 3 assignment again. The note on what to change is in your app:\n${link}` })
+    expect(await look(row)).toEqual({ send: true, to: '919000000001', body: `Hi Sneha, please send Mission 3 again. The note on what to change is in your app:\n${link}` })
     // Closed again by its own opening time.
     await q(`update st_assignments set opens_at = $2 where id = $1`, [a3, ts(NOW + 86400000)])
     expect(await look(row)).toEqual({ send: false, why: 'The assignment is not open yet' })

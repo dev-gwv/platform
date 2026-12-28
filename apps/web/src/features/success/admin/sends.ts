@@ -52,7 +52,7 @@ export interface NudgeAbout {
 
 /** What an assignment is called in a message. */
 export const aboutWhat = (missionNumber: number | null, title: string): string =>
-  missionNumber !== null ? `Mission ${missionNumber} assignment` : `“${title.trim()}”`
+  missionNumber !== null ? `Mission ${missionNumber}` : `“${title.trim()}”`
 
 const dueBit = (dueAt: string | null, now: number): string =>
   !dueAt ? '' : new Date(dueAt).getTime() > now ? ` It is due ${istDayLong(dueAt)}.` : ` It was due ${istDayLong(dueAt)}, and you can still send it.`
@@ -62,9 +62,9 @@ export function nudgeWords(r: Pick<NotSentRow, 'name' | 'state'>, about: NudgeAb
   // The studio changed what this message says (0352): its by-hand button says the same.
   if (isChanged(words, r.state === 'redo' ? 'redo' : 'assignment')) return assignmentWords(r.name, r.state, about, now, false, asWords(words))
   if (r.state === 'redo') {
-    return `${hi(r.name)} please send your ${about.what} again. The note on what to change is in your app: ${about.link}`
+    return `${hi(r.name)} please send ${about.what} again. The note on what to change is in your app: ${about.link}`
   }
-  return `${hi(r.name)} your ${about.what} is still to send.${dueBit(about.dueAt, now)} Send it here: ${about.link}`
+  return `${hi(r.name)} ${about.what} is still to complete.${dueBit(about.dueAt, now)} Submit your work here: ${about.link}`
 }
 
 /**
@@ -76,7 +76,7 @@ export function groupWords(rows: ReadonlyArray<Pick<NotSentRow, 'name'>>, about:
   const named = rows.filter((r) => !isPlaceholderName(r.name.trim())).map((r) => publicName(r.name))
   const unnamed = rows.length - named.length
   const rest = unnamed === 0 ? [] : [named.length ? `${unnamed} more` : plural(unnamed, 'student')]
-  return `${about.what}: still to send from ${listWords([...named, ...rest])}.${dueBit(about.dueAt, now)} Send it here: ${about.link}`
+  return `${about.what}: still to complete by ${listWords([...named, ...rest])}.${dueBit(about.dueAt, now)} Submit your work here: ${about.link}`
 }
 
 /** The missions a student is said to have missed ("Missed missions 8 and 9"); none when the sentence names none. */

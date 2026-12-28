@@ -1,0 +1,13 @@
+import { student } from './st-student.mjs'
+const { t, p, h, done } = await student('st-certificate', { title: 'Get your certificate', subtitle: 'When all 12 missions are complete', steps: 5 }, { join: process.env.ST_JOIN_DONE, phone: process.env.ST_PHONE_DONE })
+await t.start(); await t.titleCard()
+await t.step('You graduated!', p.locator('section.rounded-3xl').first(), { hold: 900 })
+const view = p.getByRole('link', { name: 'View certificate' }).first()
+await t.step('Tap View certificate', view, { hold: 300 }); await h.click(view); await h.unspot()
+const yes = p.getByRole('button', { name: 'Yes, it is right' })
+await yes.waitFor({ timeout: 15000 })
+await t.step('Check your name, then tap Yes', yes, { hold: 300 }); await h.click(yes); await h.unspot()
+await p.locator('img[alt^="Certificate"]').first().waitFor({ timeout: 20000 }); await new Promise((r) => setTimeout(r, 900))
+await t.step('Yours, with your name', p.locator('img[alt^="Certificate"]').first(), { hold: 1000 })
+await t.step('Save it or share it', p.getByRole('button', { name: /Save to phone/ }).first(), { hold: 900 })
+await done('Congratulations!')

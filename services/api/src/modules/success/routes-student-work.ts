@@ -115,23 +115,23 @@ export const studentWorkRoutes = new Hono<AppEnv>()
       }),
     )
     // Another batch's assignment is the same answer as none at all.
-    if (!ctx) fail(404, 'We could not find that assignment.')
+    if (!ctx) fail(404, 'We could not find that mission.')
     const a = ctx.d.assignments.find((x) => x.id === id)!
     const me = ctx.d.members.find((m) => m.id === memberId)
-    if (!me) fail(404, 'We could not find that assignment.')
+    if (!me) fail(404, 'We could not find that mission.')
     const prev = ctx.d.submissions.find((s) => s.assignment_id === id && s.member_id === memberId)
     // The same press of Send, arriving again: the send it already made, as it stands now.
     if (sendId && prev?.last_send_id === sendId) return c.json(sent.parse({ ok: true, status: prev.status }))
-    if (!isOpen(ctx.d, a, now)) fail(409, 'This assignment opens after its live class.')
+    if (!isOpen(ctx.d, a, now)) fail(409, 'This mission opens after its live class.')
     if (prev?.status === 'passed') fail(409, 'This one has passed already. Well done!')
 
     if (a.photos_max === 0 && photos.length)
-      fail(422, 'This assignment asks for a link, not files.')
+      fail(422, 'This mission asks for a link, not files.')
     if (photos.length > a.photos_max && a.photos_max > 0)
       fail(422, `Send at most ${a.photos_max} files.`)
     if (photos.length < a.photos_min)
       fail(422, `Add ${a.photos_min} photo${a.photos_min === 1 ? '' : 's'} at least.`)
-    if (a.link_rule === 'none' && links.length) fail(422, 'This assignment does not take a link.')
+    if (a.link_rule === 'none' && links.length) fail(422, 'This mission does not take a link.')
     if (a.link_rule === 'required' && !links.length)
       fail(422, 'Add your link.')
     if (a.text_rule === 'required' && !note) fail(422, 'Write your answer in the note.')

@@ -86,12 +86,12 @@ describe('the words', () => {
   it('an assignment: still to send, past its day, or to send again, with the student’s own deadline', () => {
     const a = { what: assignmentCalled(9, 'Shoot a ring'), dueAt: '2026-12-31T18:29:00.000Z', link: `${LINK}&next=${sendPath('a1')}` }
     const before = at('2026-12-29T10:00:00')
-    expect(assignmentWords('Arjun M', 'none', a, before)).toBe(`Hi Arjun, your Mission 9 assignment is still to send. It is due Thu 31 Dec. Send it here:\n${a.link}`)
+    expect(assignmentWords('Arjun M', 'none', a, before)).toBe(`Hi Arjun, Mission 9 is still to complete. It is due Thu 31 Dec. Submit your work here:\n${a.link}`)
     expect(assignmentWords('Arjun M', 'none', a, at('2027-01-02T10:00:00'))).toBe(
-      `Hi Arjun, your Mission 9 assignment is still to send. It was due Thu 31 Dec, and you can still send it. Send it here:\n${a.link}`,
+      `Hi Arjun, Mission 9 is still to complete. It was due Thu 31 Dec, and you can still send it. Submit your work here:\n${a.link}`,
     )
-    expect(assignmentWords('Zoya', 'redo', a, before)).toBe(`Hi Zoya, please send your Mission 9 assignment again. The note on what to change is in your app:\n${a.link}`)
-    expect(assignmentWords('Student 2210', 'none', { ...a, dueAt: null }, before)).toBe(`Hi, your Mission 9 assignment is still to send. Send it here:\n${a.link}`)
+    expect(assignmentWords('Zoya', 'redo', a, before)).toBe(`Hi Zoya, please send Mission 9 again. The note on what to change is in your app:\n${a.link}`)
+    expect(assignmentWords('Student 2210', 'none', { ...a, dueAt: null }, before)).toBe(`Hi, Mission 9 is still to complete. Submit your work here:\n${a.link}`)
     expect(assignmentCalled(null, ' Year-end album ')).toBe('“Year-end album”')
     expect(assignmentWords('Zoya', 'none', a, before, true).endsWith(`\n${STOP_LINE}`)).toBe(true)
   })
@@ -107,8 +107,8 @@ describe('the words', () => {
   it('never says a word the owner ruled out to a student', () => {
     const all = [
       classWords('Priya', { number: 9, title: 'T', liveAt: LIVE, joinUrl: null, link: LINK }, true),
-      assignmentWords('Priya', 'none', { what: 'Mission 9 assignment', dueAt: LIVE, link: LINK }, at('2027-01-05T10:00:00'), true),
-      assignmentWords('Priya', 'redo', { what: 'Mission 9 assignment', dueAt: LIVE, link: LINK }, 0, true),
+      assignmentWords('Priya', 'none', { what: 'Mission 9', dueAt: LIVE, link: LINK }, at('2027-01-05T10:00:00'), true),
+      assignmentWords('Priya', 'redo', { what: 'Mission 9', dueAt: LIVE, link: LINK }, 0, true),
       atRiskReminderWords('Priya', 'P', 1, LINK, true),
     ].join('\n')
     expect(all).not.toMatch(/mentor|paid|payment|fee|closed|not counted|wa\.me/i)
@@ -233,7 +233,7 @@ describe('Hindi, and the studio’s own words (0352)', () => {
     expect(classWords('Student 0006', { ...c, joinUrl: null }, false, hi)).toBe(`नमस्ते, Mission 9 · Albums that sell की लाइव क्लास आज रात 8 बजे है।\nआपका ऐप:\n${LINK}`)
     const a = { what: assignmentCalled(9, 'x'), dueAt: '2026-12-31T18:29:00.000Z', link: LINK }
     expect(assignmentWords('Arjun', 'none', a, at('2026-12-29T10:00:00'), false, hi)).toBe(
-      `नमस्ते Arjun, आपका Mission 9 असाइनमेंट भेजना अभी बाकी है। इसकी आख़िरी तारीख गुरुवार, 31 दिसंबर है। यहाँ भेजें:\n${LINK}`,
+      `नमस्ते Arjun, Mission 9 पूरा करना अभी बाकी है। इसकी आख़िरी तारीख गुरुवार, 31 दिसंबर है। अपना काम यहाँ भेजें:\n${LINK}`,
     )
     expect(assignmentWords('Arjun', 'none', a, at('2027-01-03T10:00:00'), false, hi)).toContain('थी, पर आप इसे अब भी भेज सकते हैं।')
     expect(assignmentWords('Arjun', 'redo', a, 0, false, hi)).toContain('दोबारा भेजें')

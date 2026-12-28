@@ -141,7 +141,7 @@ describe('Settings → Batch → WhatsApp reminders', () => {
   it('shows three switches, off until one is turned on, and one line under them', () => {
     const html = group(state())
     expect(words(html)).toBe(
-      'WhatsApp reminders Before the live class The day before an assignment is due After two missed classes They go from your studio’s number, between 8 am and 9 pm.',
+      'WhatsApp reminders Before the live class The day before a mission is due After two missed classes They go from your studio’s number, between 8 am and 9 pm.',
     )
     expect(html.match(/role="switch"/g)).toHaveLength(3)
     expect(html.match(/aria-checked="false"/g)).toHaveLength(3)

@@ -158,7 +158,7 @@ describe('a student row', () => {
   it('says the bar in words', () => {
     expect(barWords(member({}), 'sent')).toBe('9 of 12 sent')
     expect(barWords(member({}), 'passed')).toBe('9 of 12 passed')
-    expect(barWords(member({ work_needed: 0, work_done: 0 }), 'sent')).toBe('No assignments yet')
+    expect(barWords(member({ work_needed: 0, work_done: 0 }), 'sent')).toBe('No missions yet')
     expect(barPct(member({}))).toBe(75)
     expect(barPct(member({ work_needed: 0 }))).toBe(0)
   })
@@ -310,14 +310,14 @@ describe("a student's work", () => {
   it('writes the nudge with only what can be sent today', () => {
     const lines = studentWork({ assignments, sends, ran, work: 'sent', now })
     expect(nudgeText({ name: 'Riya Shah', program: 'Wedding Photography Mastery', batch: 'Batch 7', lines, link: 'https://app.test/success?j=AB12CD34' })).toBe(
-      'Hi Riya, you have 3 assignments still to send for Wedding Photography Mastery (Batch 7): Mission 5, Mission 7 and Mission 9. Send them here: https://app.test/success?j=AB12CD34',
+      'Hi Riya, you have 3 missions still to complete for Wedding Photography Mastery (Batch 7): Mission 5, Mission 7 and Mission 9. Send them here: https://app.test/success?j=AB12CD34',
     )
     expect(nudgeText({ name: 'Riya', program: 'P', batch: 'B', lines: [{ id: 'x', label: 'Mission 5', mission: 5, state: 'open' }], link: 'L' })).toBe(
-      'Hi Riya, you have 1 assignment still to send for P (B): Mission 5. Send it here: L',
+      'Hi Riya, you have 1 mission still to complete for P (B): Mission 5. Send it here: L',
     )
     // A student the list gave no name is not greeted as "Student".
     expect(nudgeText({ name: 'Student 0006', program: 'P', batch: 'B', lines: [{ id: 'x', label: 'Mission 5', mission: 5, state: 'open' }], link: 'L' })).toBe(
-      'Hi, you have 1 assignment still to send for P (B): Mission 5. Send it here: L',
+      'Hi, you have 1 mission still to complete for P (B): Mission 5. Send it here: L',
     )
   })
 
@@ -326,8 +326,8 @@ describe("a student's work", () => {
     expect(waitingWords(member({ stage: 'ready', waits_for: 'design' }), 'sent')).toContain('Look at the certificate once')
     expect(waitingWords(member({ stage: 'ready', waits_for: 'coach' }), 'sent')).toContain('waits for you')
     expect(waitingWords(member({ stage: 'on_way', work_done: 12 }), 'sent')).toBe('Everything is sent so far. The certificate comes once the course has ended.')
-    expect(waitingWords(member({ stage: 'close', work_done: 11 }), 'sent')).toBe('1 assignment to go before the certificate.')
-    expect(waitingWords(member({ work_needed: 0, work_done: 0 }), 'sent')).toBe('This batch has no assignments yet.')
+    expect(waitingWords(member({ stage: 'close', work_done: 11 }), 'sent')).toBe('1 mission to go before the certificate.')
+    expect(waitingWords(member({ work_needed: 0, work_done: 0 }), 'sent')).toBe('This batch has no missions yet.')
   })
 })
 

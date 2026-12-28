@@ -47,9 +47,9 @@ export const missionsRoutes = new Hono<AppEnv>()
           const [b] = await sql`select 1 from st_batches where id = ${batchId} and company_id = ${auth.companyId}`
           if (!b) return 'missing' as const
           const [made] = await sql<MissionRow[]>`
-            insert into st_missions (company_id, batch_id, number, title, live_at, duration_min, zoom_meeting_id, join_url, recording_url, how_to_url)
+            insert into st_missions (company_id, batch_id, number, title, live_at, duration_min, zoom_meeting_id, join_url, recording_url, how_to_url, how_to_hi_url)
             values (${auth.companyId}, ${batchId}, ${d.number}, ${d.title}, ${d.live_at ?? null}, ${d.duration_min}, ${d.zoom_meeting_id},
-                    ${d.join_url}, ${d.recording_url}, ${d.how_to_url})
+                    ${d.join_url}, ${d.recording_url}, ${d.how_to_url}, ${d.how_to_hi_url})
             returning ${MISSION_COLUMNS(sql)}`
           // One more than the batch planned: the plan grows with it (it never shrinks here --
           // a course whose missions are added week by week is not over after the first).
@@ -69,7 +69,9 @@ export const missionsRoutes = new Hono<AppEnv>()
 
   .patch('/missions/:id', edit, async (c) => {
     const id = uuidParam(c)
-    const body = stMissionRequest.safeParse(await c.req.json().catch(() => ({})))
+    const raw: unknown = await c.req.json().catch(() => ({}))
+    const hiSent = !!raw && typeof raw === 'object' && 'how_to_hi_url' in raw
+    const body = stMissionRequest.safeParse(raw)
     if (!body.success) fail(422, body.error.issues[0]?.message ?? 'Check the mission’s details.')
     const auth = c.get('auth')
     const d = body.data
@@ -81,6 +83,8 @@ export const missionsRoutes = new Hono<AppEnv>()
           (await sql<MissionRow[]>`
             update st_missions set number = ${d.number}, title = ${d.title}, live_at = ${d.live_at ?? null}, duration_min = ${d.duration_min},
                    zoom_meeting_id = ${d.zoom_meeting_id}, join_url = ${d.join_url}, recording_url = ${d.recording_url}, how_to_url = ${d.how_to_url},
+                   -- A page from before 0353 does not send it: it must not clear the Hindi video.
+                   how_to_hi_url = case when ${hiSent} then ${d.how_to_hi_url} else how_to_hi_url end,
                    -- A new meeting id means Zoom's report is another one: sync again.
                    zoom_synced_at = case when zoom_meeting_id is distinct from ${d.zoom_meeting_id} then null else zoom_synced_at end
              where id = ${id} and company_id = ${auth.companyId}

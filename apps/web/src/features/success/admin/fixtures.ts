@@ -54,6 +54,7 @@ export function testMission(number: number, live: string | null, over: Partial<M
     join_url: null,
     recording_url: null,
     how_to_url: null,
+    how_to_hi_url: null,
     attendance_source: null,
     zoom_synced_at: null,
     zoom_sync_error: null,

@@ -57,7 +57,7 @@ describe('has the course run?', () => {
 })
 
 describe('who graduates', () => {
-  it('by the owner’s sentence: every assignment sent, nothing else asked -- paid list or not', () => {
+  it('by the owner’s sentence: every mission sent, nothing else asked -- paid list or not', () => {
     const d = course()
     sendAll(d, 'priya')
     sendAll(d, 'rohan')
@@ -174,7 +174,7 @@ describe('who graduates', () => {
     const g = mine(d, 'priya')
     // Nothing for the student to do: it reads as being checked, with nothing in "still to send".
     expect(g).toMatchObject({ done: 2, left: 1, missing: [], blocked: 'checking' })
-    expect(g.rule).toBe('To graduate, pass every assignment.')
+    expect(g.rule).toBe('To graduate, pass every mission.')
     // One more not sent at all: that one is theirs to do.
     d.submissions.pop()
     expect(mine(d, 'priya')).toMatchObject({ left: 2, blocked: null })
@@ -195,7 +195,7 @@ describe('who graduates', () => {
     // Priya came to all three.
     d.submissions.push(submissionRow('p1', 'a1', 'priya', 'needs_review'), submissionRow('p3', 'a3', 'priya', 'needs_review'))
     expect(dueCertificates(scoreBatch(d, NOW)).map((s) => s.member.id)).toEqual(['priya'])
-    expect(mine(d, 'priya').rule).toBe('To graduate, send all but 1 of the assignments and come to 60% of the lives.')
+    expect(mine(d, 'priya').rule).toBe('To graduate, send all but 1 of the missions and come to 60% of the lives.')
     // With attendance not asked, the phone is not told a number.
     rule(d, {})
     expect(mine(d, 'rohan').attendance).toBeNull()

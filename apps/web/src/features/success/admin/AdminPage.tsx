@@ -16,6 +16,7 @@ import { ToCheckTab } from './ToCheckTab'
 import { NewBatchDialog, FirstBatch } from './BatchDialogs'
 import { useGo } from './parts'
 import { leaveSettingsAsk } from './settings/logic'
+import { WatchHow } from '@/features/help/WatchHow'
 import { missionChip } from './week'
 
 const TABS = [
@@ -73,7 +74,7 @@ export function SuccessAdmin() {
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      <Header batch={batch} batches={batches} onPick={(id) => leaveThen(() => setBatch(id))} onNewBatch={() => leaveThen(() => setNewBatch(true))} />
+      <Header tab={tab} batch={batch} batches={batches} onPick={(id) => leaveThen(() => setBatch(id))} onNewBatch={() => leaveThen(() => setNewBatch(true))} />
       <Tabs batchId={batch.id} tab={tab} setTab={setTab} />
       {tab === 'week' && <ThisWeek batch={batch} />}
       {tab === 'missions' && <MissionsTab batch={batch} />}
@@ -113,12 +114,17 @@ function Tabs({ batchId, tab, setTab }: { batchId: string; tab: TabKey; setTab: 
 }
 
 /** The batch's name is the switcher (its menu ends with "+ New batch"); beside it, where the course is. */
+/** Each tab's own video (English and हिन्दी), beside the batch's name. */
+const TAB_VIDEO: Record<string, string> = { week: 'success-attendance', missions: 'success-missions', check: 'success-check', students: 'success-students', settings: 'success-reminders' }
+
 function Header({
+  tab,
   batch,
   batches,
   onPick,
   onNewBatch,
 }: {
+  tab: string
   batch: StBatch
   batches: StBatch[]
   onPick: (id: string) => void
@@ -189,6 +195,7 @@ function Header({
         </PopoverContent>
       </Popover>
       {chip && <span className="rounded-full border border-border bg-muted px-2.5 py-0.5 text-sm font-medium">{chip}</span>}
+      {TAB_VIDEO[tab] && <WatchHow key={tab} tutorialKey={TAB_VIDEO[tab]!} />}
     </header>
   )
 }

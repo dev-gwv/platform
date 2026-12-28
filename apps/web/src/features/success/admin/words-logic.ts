@@ -25,7 +25,7 @@ export const LANGUAGES: { value: ReminderLanguage; label: string }[] = [
 
 export const MESSAGES: { key: ReminderText; label: string }[] = [
   { key: 'class', label: 'Live class' },
-  { key: 'assignment', label: 'Assignment' },
+  { key: 'assignment', label: 'Mission to do' },
   { key: 'redo', label: 'Send again' },
   { key: 'at_risk', label: 'Missed two' },
 ]
@@ -37,7 +37,7 @@ export const DETAIL_LABELS: Record<string, string> = {
   time: 'Class time',
   zoom_link: 'Zoom link',
   app_link: 'App link',
-  assignment: 'Assignment',
+  assignment: 'Mission',
   due: 'When it is due',
   send_link: 'Link to send it',
   course: 'Course name',

@@ -221,7 +221,7 @@ describe('ranking and what others see', () => {
     expect(howPointsWork(successSettings({ points: { streak_bonus: 10 } }), true)).toEqual([
       'Come to the live 300',
       'Stay till the end +100',
-      'Assignment on time 500 (late 250)',
+      'Mission on time 500 (late 250)',
       'Quality bonus up to +100',
       'Each week in a streak +10',
     ])

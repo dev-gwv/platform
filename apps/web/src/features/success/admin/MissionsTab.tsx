@@ -108,7 +108,7 @@ export function MissionsTab({ batch }: { batch: StBatch }) {
                       size="sm"
                       onClick={() => setOpened({ kind: 'assignment', missionId: m.id, assignmentId: m.work?.id ?? null, monthly: false })}
                     >
-                      <ClipboardList aria-hidden /> Assignment
+                      <ClipboardList aria-hidden /> What to submit
                     </Button>
                     <RowMenu
                       label={`More for Mission ${m.number}`}
@@ -128,9 +128,9 @@ export function MissionsTab({ batch }: { batch: StBatch }) {
 
       <Panel className="p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold">Monthly assignments</h2>
+          <h2 className="text-lg font-semibold">Monthly missions</h2>
           <Button variant="outline" size="sm" onClick={() => setOpened({ kind: 'assignment', missionId: null, assignmentId: null, monthly: true })}>
-            <Plus aria-hidden /> Monthly assignment
+            <Plus aria-hidden /> Monthly mission
           </Button>
         </div>
         {o.monthly.length === 0 ? (

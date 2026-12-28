@@ -258,7 +258,7 @@ describe('the watchdog of a send', () => {
 })
 
 describe('a send written into the state at once', () => {
-  it('marks the assignment sent and keeps what the earlier send knew', () => {
+  it('marks the sent and keeps what the earlier send knew', () => {
     const a = work(5, { submission: sub('needs_redo', { attempts: 2, first_submitted_at: ist('2026-11-25'), on_time: false }) })
     const b = work(9)
     const s = withSend(state({ assignments: [a, b] }), { assignmentId: a.id, links: ['https://youtu.be/x'], note: '  done  ', sendId: '11111111-1111-4111-8111-111111111111' }, 'ai_checking', ist('2026-12-22'))

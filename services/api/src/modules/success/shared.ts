@@ -166,7 +166,7 @@ export const BATCH_COLUMNS = (sql: TransactionSql) => sql`
 
 export const MISSION_COLUMNS = (sql: TransactionSql) => sql`
   id, batch_id, number, title, live_at, duration_min, zoom_meeting_id, join_url, recording_url,
-  how_to_url, attendance_source, zoom_synced_at, zoom_sync_error,
+  how_to_url, how_to_hi_url, attendance_source, zoom_synced_at, zoom_sync_error,
   -- Recorded = the class's attendance is in (Zoom, a file, or "everyone else did not come"). One mark by hand is not.
   (attendance_source is not null) as recorded`
 
@@ -490,6 +490,7 @@ export function studentStateOf(d: BatchData, memberId: string, now: number): StS
         join_url: joinable ? (m.join_url ?? d.batch.join_url) : null,
         recording_url: m.recording_url,
         how_to_url: m.how_to_url,
+        how_to_hi_url: m.how_to_hi_url,
         points: r.points,
         possible: r.possible,
         attendance:

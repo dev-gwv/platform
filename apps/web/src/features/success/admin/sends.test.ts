@@ -45,17 +45,17 @@ describe('who has not sent', () => {
     const now = at('2026-12-22T10:00')
     const about = { what: aboutWhat(9, 'Albums that sell'), dueAt: new Date('2026-12-24T23:59:00+05:30').toISOString(), link: studentLink('https://app.example', 'ABCD2345') }
     expect(nudgeWords({ name: 'Arjun Mehta', state: 'none' }, about, now)).toBe(
-      'Hi Arjun, your Mission 9 assignment is still to send. It is due Thu 24 Dec. Send it here: https://app.example/success?j=ABCD2345',
+      'Hi Arjun, Mission 9 is still to complete. It is due Thu 24 Dec. Submit your work here: https://app.example/success?j=ABCD2345',
     )
     expect(nudgeWords({ name: 'Zoya Khan', state: 'redo' }, about, now)).toBe(
-      'Hi Zoya, please send your Mission 9 assignment again. The note on what to change is in your app: https://app.example/success?j=ABCD2345',
+      'Hi Zoya, please send Mission 9 again. The note on what to change is in your app: https://app.example/success?j=ABCD2345',
     )
     expect(groupWords([{ name: 'Arjun Mehta' }, { name: 'Zoya Khan' }, { name: 'Meera' }], about, now)).toBe(
-      'Mission 9 assignment: still to send from Arjun M., Zoya K. and Meera. It is due Thu 24 Dec. Send it here: https://app.example/success?j=ABCD2345',
+      'Mission 9: still to complete by Arjun M., Zoya K. and Meera. It is due Thu 24 Dec. Submit your work here: https://app.example/success?j=ABCD2345',
     )
     // After the deadline the door is still open; a monthly one goes by its own title; an older server has no join code.
     expect(nudgeWords({ name: 'Arjun Mehta', state: 'none' }, { ...about, what: aboutWhat(null, ' My best album '), link: studentLink('https://app.example', '') }, at('2026-12-26T10:00'))).toBe(
-      'Hi Arjun, your “My best album” is still to send. It was due Thu 24 Dec, and you can still send it. Send it here: https://app.example/success',
+      'Hi Arjun, “My best album” is still to complete. It was due Thu 24 Dec, and you can still send it. Submit your work here: https://app.example/success',
     )
     expect(atRiskWords({ id: testId(1), name: 'Pooja Mehta', phone: null, reason: 'Missed missions 8 and 9' }, 'Wedding Photography Mastery', 'https://app.example/success')).toContain(
       'Hi Pooja, we missed you at the last two live classes of Wedding Photography Mastery.',
@@ -66,10 +66,10 @@ describe('who has not sent', () => {
     const now = at('2026-12-22T10:00')
     const about = { what: aboutWhat(9, 'Albums that sell'), dueAt: null, link: 'L' }
     // "Student 0006" is the list's stand-in, not what anyone is called.
-    expect(nudgeWords({ name: 'Student 0006', state: 'none' }, about, now)).toBe('Hi, your Mission 9 assignment is still to send. Send it here: L')
-    expect(nudgeWords({ name: 'Student', state: 'redo' }, about, now)).toBe('Hi, please send your Mission 9 assignment again. The note on what to change is in your app: L')
-    expect(groupWords([{ name: 'Arjun Mehta' }, { name: 'Student 0006' }, { name: 'Student 0007' }], about, now)).toBe('Mission 9 assignment: still to send from Arjun M. and 2 more. Send it here: L')
-    expect(groupWords([{ name: 'Student 0006' }], about, now)).toBe('Mission 9 assignment: still to send from 1 student. Send it here: L')
+    expect(nudgeWords({ name: 'Student 0006', state: 'none' }, about, now)).toBe('Hi, Mission 9 is still to complete. Submit your work here: L')
+    expect(nudgeWords({ name: 'Student', state: 'redo' }, about, now)).toBe('Hi, please send Mission 9 again. The note on what to change is in your app: L')
+    expect(groupWords([{ name: 'Arjun Mehta' }, { name: 'Student 0006' }, { name: 'Student 0007' }], about, now)).toBe('Mission 9: still to complete by Arjun M. and 2 more. Submit your work here: L')
+    expect(groupWords([{ name: 'Student 0006' }], about, now)).toBe('Mission 9: still to complete by 1 student. Submit your work here: L')
     expect(atRiskWords({ id: testId(1), name: 'Student 0006', phone: null, reason: 'Missed missions 1 and 2' }, 'P', 'L')).toBe(
       'Hi, we missed you at the last two live classes of P. Your app has what comes next: L . See you at the next live class!',
     )

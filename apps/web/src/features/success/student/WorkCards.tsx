@@ -7,6 +7,8 @@ import { cn } from '@/shared/ui/cn'
 import { CHECK_WATCH_MS } from '../student-api'
 import { usePhotoUrl } from '../photo'
 import { checkSaid, whatToChange } from './check-note'
+import { ProofChips } from './MissionVisuals'
+import { workTitle } from './journey'
 import { CARD, CoachButton, EYEBROW, PRIMARY, QUIET } from './ui'
 import { isOver } from './when'
 import { W } from './words'
@@ -114,7 +116,28 @@ export function SentFiles({ sub }: { sub: StStudentSubmission }) {
   )
 }
 
-/** The Assignment card on a mission (or a monthly assignment's page), with its check inside. */
+/** What the coach wrote. Two lines of it at most stand open: the video and the pictures come first. */
+export function Details({ text }: { text: string }) {
+  // The automatic ask says in words what the pictures above it show.
+  if (/^Send your work for this mission:/.test(text)) return null
+  return <Words text={text} />
+}
+function Words({ text }: { text: string }) {
+  const long = text.length > 110 || text.trim().split('\n').length > 2
+  const [open, setOpen] = useState(!long)
+  return (
+    <div className="mt-3">
+      <p className={cn('whitespace-pre-line break-words text-[15px] leading-relaxed text-muted-foreground', !open && 'line-clamp-2')}>{text}</p>
+      {long && (
+        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={cn(QUIET, 'mt-2')}>
+          <FileText className="size-4" aria-hidden /> {open ? W.work.readLess : W.work.readMore}
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** The work card on a mission (or a monthly assignment's page), with its check inside. */
 export function AssignmentCard({ a, s, now }: { a: StStudentAssignment; s: StStudentState; now: number }) {
   const sub = a.submission
   const again = sub?.status === 'needs_redo'
@@ -125,9 +148,9 @@ export function AssignmentCard({ a, s, now }: { a: StStudentAssignment; s: StStu
   return (
     <section className={CARD}>
       <h2 className={cn(EYEBROW, 'mb-1.5')}>{a.kind === 'monthly' ? (a.due_at ? W.missions.monthlyOf(a.due_at) : W.missions.monthly) : W.work.heading}</h2>
-      <p className="text-[17px] font-semibold leading-snug">{a.title}</p>
-      {a.instructions && <p className="mt-1.5 whitespace-pre-line break-words text-[15px] leading-relaxed text-muted-foreground">{a.instructions}</p>}
-      {!sub && <p className="mt-2 text-[14px] text-muted-foreground">{W.work.whatToSend(proofWords(a))}</p>}
+      {workTitle(a) !== `Mission ${a.mission_number}` && <p className="text-[18px] font-bold leading-snug">{a.title}</p>}
+      {!sub && <ProofChips a={a} />}
+      {a.instructions && <Details text={a.instructions} />}
 
       {!sub && (
         <p className="mt-3 flex items-center gap-2 text-[14.5px] font-medium">

@@ -7,10 +7,10 @@ import { ApiError } from '@/shared/api/client'
 import { cn } from '@/shared/ui/cn'
 import { fetchStudentFile, SendStalled, useSendAssignment } from '../student-api'
 import { whatToChange } from './check-note'
-import { heldCertificate, sentLine, serverIsOld } from './journey'
+import { heldCertificate, sentLine, serverIsOld, workTitle } from './journey'
 import { clearDraft, MAX_FILE_BYTES, newSendId, readDraft, roomFor, sendHint, writeDraft } from './send-check'
 import { kindOfFile, smallPhoto } from './shrink'
-import { CheckBlock, proofWords, SentFiles, SentLink } from './WorkCards'
+import { CheckBlock, Details, SentFiles, SentLink } from './WorkCards'
 import { CARD, EYEBROW, OUTLINE, PRIMARY, QUIET, useNow } from './ui'
 import { isOver } from './when'
 import { W } from './words'
@@ -83,7 +83,7 @@ export function StudentSubmit({ s, id }: { s: StStudentState; id: string }) {
       <div className="space-y-4">
         <Back to={a} />
         <section className={cn(CARD, 'space-y-1.5')}>
-          <p className="text-[17px] font-semibold">{a.title}</p>
+          <p className="text-[17px] font-semibold">{workTitle(a)}</p>
           <p className="text-[15px] text-muted-foreground">{a.submission?.status === 'passed' ? W.send.passedAlready : (opens ?? W.send.notOpenYet)}</p>
         </section>
         <BackButton to={a} />
@@ -273,9 +273,8 @@ function SubmitForm({
       <div>
         {/* A send-again keeps the day of the first send: its deadline is not the news here. */}
         {a.due_at && !earlier && <p className="text-[14px] font-medium text-muted-foreground">{late ? W.work.wasDue(a.due_at) : W.work.due(a.due_at, now)}</p>}
-        <h1 className="mt-1 break-words text-[24px] font-bold leading-tight tracking-tight">{a.title}</h1>
-        {a.instructions && <p className="mt-1.5 whitespace-pre-line break-words text-[15px] leading-relaxed text-muted-foreground">{a.instructions}</p>}
-        <p className="mt-1.5 text-[14px] text-muted-foreground">{W.work.whatToSend(proofWords(a))}</p>
+        <h1 className="mt-1 break-words text-[24px] font-bold leading-tight tracking-tight">{workTitle(a)}</h1>
+        {a.instructions && <Details text={a.instructions} />}
       </div>
 
       {change && (
@@ -506,7 +505,7 @@ function SentScreen({ s, a, sent, now, onChange }: { s: StStudentState; a: StStu
       <section className="rounded-2xl border border-tone-green/40 bg-tone-green-soft/60 p-5 text-center">
         <CheckCircle2 className="mx-auto size-10 text-tone-green" aria-hidden />
         <p className="mt-2 text-[24px] font-bold leading-tight tracking-tight">{W.sent.title}</p>
-        <p className="mt-0.5 truncate text-[15px] text-muted-foreground">{a.title}</p>
+        <p className="mt-0.5 truncate text-[15px] text-muted-foreground">{workTitle(a)}</p>
         {line && <p className="mt-2 text-[16px] font-semibold leading-snug">{line}</p>}
       </section>
 

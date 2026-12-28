@@ -19,9 +19,9 @@ export const missionName = (number: number, title: string): string =>
 /** "Mission 9". */
 export const missionShort = (number: number): string => `Mission ${number}`
 
-/** What an assignment is called in a sentence: "Mission 9's assignment", or a monthly one's own title. */
+/** What the work of a mission is called: the mission itself ("Mission 9"; owner, 28 Dec: students complete missions, never "assignments"), or a monthly one's own title. */
 export const workName = (a: { mission_number: number | null; title: string }): string =>
-  a.mission_number ? `Mission ${a.mission_number}'s assignment` : a.title
+  a.mission_number ? `Mission ${a.mission_number}` : a.title
 
 /** The first line of a note, cut where a phone would wrap it for the third time. */
 export function firstLine(note: string | null | undefined, max = 110): string | null {
@@ -83,8 +83,8 @@ export const W = {
     /** Without a name (a student still called "Student 2210"), the greeting stands alone. */
     hi: (first: string | null) => (first ? `Hi ${first}` : 'Hello'),
     ring: (done: number, needed: number) => `${done} of ${needed}`,
-    ringLabel: (done: number, needed: number) => `${done} of ${needed} assignments done`,
-    toGo: (left: number) => (left === 1 ? '1 to go. Almost there.' : `${left} assignments to graduate`),
+    ringLabel: (done: number, needed: number) => `${done} of ${needed} missions complete`,
+    toGo: (left: number) => (left === 1 ? '1 mission to go. Almost there.' : `${left} missions to graduate`),
     /** Where an assignment counts once it has passed: what is still theirs to send, and what is sent and with the coach. */
     toSendChecked: (toSend: number, checked: number) => `${toSend} to send · ${checked} being checked`,
     allSent: 'All sent',
@@ -101,6 +101,7 @@ export const W = {
     stillToSend: 'Still to send',
     andMore: (count: number) => `and ${count} more`,
     missions: 'Your missions',
+    videos: 'Watch how',
     rowAgain: 'Your coach asked for it again',
     rowWasDue: (iso: string) => `Was due ${weekDay(iso)}`,
     rowBefore: 'From before you joined',
@@ -119,11 +120,11 @@ export const W = {
     course: 'All sent so far. Your certificate comes after the last live class.',
     /** The last live class is over, and who came to it is still being counted. */
     counting: "All sent. Your certificate comes once the last class's attendance is counted.",
-    checking: 'Checking your last assignment. Your certificate comes right after.',
+    checking: 'Checking your last mission. Your certificate comes right after.',
     /** Where an assignment counts once it has passed: all are sent, and this many still wait for their check. */
-    sentAll: (left: number) => `All sent. ${many(left, 'assignment')} ${left === 1 ? 'is' : 'are'} being checked.`,
+    sentAll: (left: number) => `All sent. ${many(left, 'mission')} ${left === 1 ? 'is' : 'are'} being checked.`,
     /** The same while an assignment they may miss is still open and unsent: "All sent" would be untrue. */
-    beingChecked: (left: number) => `${many(left, 'assignment')} ${left === 1 ? 'is' : 'are'} being checked.`,
+    beingChecked: (left: number) => `${many(left, 'mission')} ${left === 1 ? 'is' : 'are'} being checked.`,
     coach: 'You have sent everything. Your coach is confirming your certificate.',
     attendance: (came: number, of: number, need: number) =>
       `All sent. You joined ${came} of ${many(of, 'live class', 'live classes')}. The certificate needs ${need}.`,
@@ -131,7 +132,7 @@ export const W = {
     takenBack: 'Your coach has taken back your certificate.',
     /**
      * Where the batch lets an assignment be missed and one is still open and unsent: enough is sent for the
-     * certificate, and "all sent" would stand right above "Send Mission 3's assignment".
+     * certificate, and "all sent" would stand right above "Complete Mission 3".
      */
     enough: {
       course: 'You have sent enough. Your certificate comes after the last live class.',
@@ -157,9 +158,9 @@ export const W = {
     /** After graduating, a send-again is a favour, not a condition. */
     better: (a: { mission_number: number | null; title: string }) =>
       `Your coach asked for a better ${a.mission_number ? `Mission ${a.mission_number}` : `“${a.title}”`}. Your certificate stays.`,
-    send: (a: { mission_number: number | null; title: string }) => `Send ${workName(a)}`,
+    send: (a: { mission_number: number | null; title: string }) => `Complete ${workName(a)}`,
     catchUp: (a: { mission_number: number | null; title: string }) => `Catch up: ${a.mission_number ? `Mission ${a.mission_number}` : a.title}`,
-    sendButton: 'Send',
+    sendButton: 'Submit my work',
     due: (iso: string, now: number) => {
       const words = dueWords(iso, now)
       return `${words[0]!.toUpperCase()}${words.slice(1)} · ${weekDay(iso)}`
@@ -174,8 +175,8 @@ export const W = {
     title: 'Missions',
     thisMonth: 'This month',
     otherMonths: 'Other months',
-    monthly: 'Monthly assignment',
-    monthlyOf: (iso: string) => `Monthly assignment · ${monthName(iso)}`,
+    monthly: 'Monthly mission',
+    monthlyOf: (iso: string) => `Monthly mission · ${monthName(iso)}`,
     weekly: 'Every week',
     rowDate: (number: number, iso: string | null) => (iso ? `Mission ${number} · ${weekDay(iso)}` : `Mission ${number}`),
     pageDate: (number: number, iso: string | null) => (iso ? `Mission ${number} · ${weekDay(iso)}, ${clock(iso)}` : `Mission ${number}`),
@@ -183,7 +184,7 @@ export const W = {
     back: 'Missions',
   },
 
-  /** One line for a mission's live class. `short` is the form used beside the assignment's words. */
+  /** One line for a mission's live class. `short` is the form used beside the words for the work. */
   live: {
     came: { long: 'You came and stayed till the end', short: 'Came' },
     left: { long: 'You left before the end', short: 'Left early' },
@@ -212,16 +213,17 @@ export const W = {
     tellCoach: 'Tell your coach',
     recording: 'Watch the recording',
     howTo: 'How-to for this mission',
+    watch: 'Watch: what to do',
   },
 
   work: {
-    heading: 'Assignment',
-    sent: 'assignment sent',
-    passed: 'assignment passed',
-    toSend: 'assignment to send',
-    again: 'send the assignment again',
+    heading: 'Your mission',
+    sent: 'sent',
+    passed: 'complete',
+    toSend: 'to complete',
+    again: 'send it again',
     send: 'Send',
-    sendThis: 'Send assignment',
+    sendThis: 'Submit my work',
     sendAgain: 'Send again',
     change: 'Change what I sent',
     whatToSend: (proof: string) => `Send: ${proof}`,
@@ -236,11 +238,16 @@ export const W = {
     sentOn: (iso: string) => `Sent ${weekDay(iso)}, ${clock(iso)}`,
     sentTimes: (count: number) => `sent ${count} times`,
     showPhotos: 'Show',
+    readMore: 'Read the details',
+    readLess: 'Hide the details',
+    /** What to submit, as icons with a word each. */
+    chips: { photos: (min: number, max: number) => (min > 1 ? `${min}+ photos` : max === 1 ? '1 photo' : 'Photos'), link: 'Link', answer: 'Short answer' },
+    steps: { live: 'Live class', work: 'Submit', done: 'Complete' },
     sentFiles: (count: number, photosOnly: boolean) => `${many(count, photosOnly ? 'photo' : 'file')} sent`,
     openPdf: 'Open PDF',
     couldNotLoad: 'Could not load',
     removed: (count: number, iso: string) => `${many(count, 'photo')} · removed on ${shortDay(iso)} · result kept`,
-    notHere: 'This assignment is not in your batch.',
+    notHere: 'This mission is not in your batch.',
     howTo: 'How to',
     stuck: 'Stuck? Message your coach',
     /** Rule 6, in the student's words. */
@@ -310,7 +317,7 @@ export const W = {
     noInternet: 'No internet. Your photos are safe here. Try again when you have network.',
     slow: 'The internet is slow. Nothing is lost.',
     failed: 'We could not send it. Nothing is lost.',
-    notOpenYet: 'This assignment is not open yet.',
+    notOpenYet: 'This mission is not open yet.',
     passedAlready: 'This one has passed. There is nothing more to send.',
     earlier: 'What you sent before',
     keepThese: 'Keep these',
@@ -336,14 +343,14 @@ export const W = {
     title: 'How you earn points',
     live: 'Come to the live class',
     tillEnd: 'Stay till the end',
-    onTime: 'Send the assignment on time',
+    onTime: 'Complete the mission on time',
     late: 'Send it after the deadline',
     bonus: 'Quality bonus, up to',
     streak: 'Each week in a row',
     earned: {
       live: 'Live class',
       tillEnd: 'Till the end',
-      work: 'Assignment',
+      work: 'Mission',
       waiting: 'waiting',
       toEarn: 'to earn',
       notCounted: 'not counted',
@@ -372,7 +379,7 @@ export const W = {
     share: 'Share',
     pdf: 'PDF for printing',
     number: (number: string, iso: string) => `Certificate ${number} · ${longDay(iso)}`,
-    need: (left: number) => `Send ${many(left, 'more assignment')} to get your certificate`,
+    need: (left: number) => `Complete ${many(left, 'more mission')} to get your certificate`,
     notYet: 'Your certificate is not ready yet.',
     meRow: 'Certificate',
     meView: 'View',
@@ -432,8 +439,8 @@ export const W = {
     hello: (name: string | null, batch: string, last4: string) =>
       `Hi, I am ${name ? `${name} from` : 'a student of'} ${batch}${last4 ? ` (my number ends ${last4})` : ''}.`,
     help: 'I need help with ',
-    confirm: 'I have sent every assignment. Could you confirm my certificate?',
-    attendance: 'I have sent every assignment. Could you check my live class attendance for the certificate?',
+    confirm: 'I have completed every mission. Could you confirm my certificate?',
+    attendance: 'I have completed every mission. Could you check my live class attendance for the certificate?',
     takenBack: 'My certificate was taken back. Could you tell me why?',
     iWasThere: (number: number, iso: string | null) => `I was in Mission ${number}${iso ? ` on ${shortDay(iso)}` : ''}. My name in Zoom was `,
     name: 'The name on my certificate is wrong. It should be: ',

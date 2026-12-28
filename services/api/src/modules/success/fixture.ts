@@ -19,6 +19,7 @@ export function batch(): BatchData {
     join_url: 'https://zoom.us/j/81234567890',
     recording_url: i < 8 ? `https://youtu.be/rec${i + 1}` : null,
     how_to_url: null,
+    how_to_hi_url: null,
     attendance_source: null,
     zoom_synced_at: null,
     zoom_sync_error: null,

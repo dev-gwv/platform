@@ -1,0 +1,20 @@
+import { Tutorial, sleep } from './lib.mjs'
+import { withSpot, frozen } from './helpers.mjs'
+// Needs the tracker's demo batch: env TUT_EMAIL, TUT_PASSWORD (its studio's owner).
+const t = new Tutorial('success-missions', { title: 'Set up a mission', subtitle: 'A picture, a video, and what to submit', steps: 5 })
+const p = await t.open({ email: process.env.TUT_EMAIL, password: process.env.TUT_PASSWORD })
+const h = withSpot(t)
+const dlg = p.getByRole('dialog').last()
+await t.goto('/ai/success?tab=missions'); await p.getByRole('tab', { name: 'This week' }).waitFor({ timeout: 20000 }); await sleep(1200)
+await t.start(); await t.titleCard()
+const more = p.getByRole('button', { name: 'More for Mission 10' })
+await t.step('Open Missions and press Edit', more, { hold: 200 }); await h.click(more); await h.click(p.getByRole('menuitem', { name: 'Edit' })); await h.unspot(); await sleep(500)
+await t.step('A short title: the picture follows it', dlg.locator('input').first(), { hold: 800 })
+const box = (l) => dlg.getByText(l, { exact: true }).locator('xpath=ancestor::*[.//input][1]//input').first()
+const en = box('Video: what to do (English)'), hi = box('Video: what to do (हिन्दी)')
+await t.step('Your video, in English and Hindi', en, { hold: 200 }); await h.type(en, 'https://youtu.be/pricing-eng', { delay: 25 }); await h.type(hi, 'https://youtu.be/pricing-hin', { delay: 25 })
+const save = dlg.getByRole('button', { name: 'Save', exact: true })
+await t.step('Press Save', save, { hold: 200 }); await h.click(save); await h.unspot(); await sleep(900)
+await t.step('What to submit: photos or a link', p.getByRole('listitem').filter({ has: more }).getByRole('button', { name: 'What to submit' }), { hold: 900 })
+await t.endCard('Less to read, more to see')
+await t.stop(); frozen(t); t.build()
