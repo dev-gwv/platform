@@ -72,7 +72,7 @@ export function WhoHasNotSheet({ batch, target, onClose }: { batch: StBatch; tar
               line={[rows ? notSentWords(rows) : 'Looking…', due].filter(Boolean).join(' · ')}
             />
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
-              {remind && rows && rows.length > 0 && <RemindAll batchId={batch.id} target={remind} memberIds={whoCanGet(rows, stoppedIds(members.data ?? []))} className="mb-1" />}
+              {remind && rows && rows.length > 0 && <RemindAll batch={batch} target={remind} memberIds={whoCanGet(rows, stoppedIds(members.data ?? []))} className="mb-1" />}
               {failed ? (
                 <ErrorState error={failed.error} onRetry={() => void failed.refetch()} />
               ) : !rows ? (
@@ -98,7 +98,7 @@ export function WhoHasNotSheet({ batch, target, onClose }: { batch: StBatch; tar
                           </span>
                         )}
                       </span>
-                      <WhatsApp phone={r.phone} text={nudgeWords(r, about)} name={r.name} />
+                      <WhatsApp phone={r.phone} text={nudgeWords(r, about, Date.now(), batch.reminder_words)} name={r.name} />
                     </li>
                   ))}
                 </ul>
@@ -136,7 +136,7 @@ export function AtRiskSheet({ batch, overview, open, onClose }: { batch: StBatch
       <SheetContent title="Missed the last two live classes">
         <SheetHead title="Missed the last two live classes" line={plural(rows.length, 'student')} />
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">
-          {open && rows.length > 0 && <RemindAll batchId={batch.id} target={AT_RISK} memberIds={whoCanGet(rows, stopped)} className="mb-1" />}
+          {open && rows.length > 0 && <RemindAll batch={batch} target={AT_RISK} memberIds={whoCanGet(rows, stopped)} className="mb-1" />}
           {rows.length === 0 ? (
             <p className="py-10 text-center text-sm text-muted-foreground">Nobody has missed two live classes in a row.</p>
           ) : (
@@ -153,7 +153,7 @@ export function AtRiskSheet({ batch, overview, open, onClose }: { batch: StBatch
                       </span>
                     )}
                   </span>
-                  <WhatsApp phone={r.phone} text={atRiskWords(r, batch.program_name, link, overview.missions)} name={r.name} />
+                  <WhatsApp phone={r.phone} text={atRiskWords(r, batch.program_name, link, overview.missions, batch.reminder_words)} name={r.name} />
                 </li>
               ))}
             </ul>
@@ -187,7 +187,7 @@ export function RemindEveryoneSheet({ batch, mission, onClose }: { batch: StBatc
               ) : whoCanGet(students, stoppedIds(students)).length === 0 ? (
                 <p className="py-10 text-center text-sm text-muted-foreground">No student of this batch has a mobile number to write to.</p>
               ) : (
-                <RemindAll batchId={batch.id} target={{ kind: 'class', missionId: mission.id }} memberIds={whoCanGet(students, stoppedIds(students))} />
+                <RemindAll batch={batch} target={{ kind: 'class', missionId: mission.id }} memberIds={whoCanGet(students, stoppedIds(students))} />
               )}
             </div>
           </>

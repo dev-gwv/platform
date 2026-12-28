@@ -23,6 +23,13 @@ import {
   reminderTime,
   sendPath,
   STOP_LINE,
+  OUR_WORDS,
+  REMINDER_DEFAULTS,
+  reminderDayHindi,
+  reminderTextProblem,
+  reminderTimeHindi,
+  type ReminderText,
+  type ReminderWords,
 } from './success-reminders'
 
 /**
@@ -203,5 +210,60 @@ describe('how long a list takes', () => {
     expect(t).toEqual([now, now + 17_500, now + 35_000])
     expect(leaveTimes(1, { min: 15, max: 20 }, now, 4)[0]).toBe(now + 70_000)
     expect(leaveTimes(1, { min: 10, max: 10 }, now, 0, now + 60_000)[0]).toBe(now + 60_000)
+  })
+})
+
+describe('Hindi, and the studio’s own words (0352)', () => {
+  const hi: ReminderWords = { ...OUR_WORDS, language: 'hi' }
+  const c = { number: 9, title: 'Albums that sell', liveAt: LIVE, joinUrl: 'https://zoom.us/j/864', link: LINK }
+
+  it('says India time and days as Hindi says them', () => {
+    expect(reminderTimeHindi(LIVE)).toBe('रात 8 बजे')
+    expect(reminderTimeHindi(at('2026-12-28T18:30:00'))).toBe('शाम 6:30 बजे')
+    expect(reminderTimeHindi(at('2026-12-28T11:00:00'))).toBe('सुबह 11 बजे')
+    expect(reminderTimeHindi(at('2026-12-28T12:05:00'))).toBe('दोपहर 12:05 बजे')
+    expect(reminderTimeHindi(at('2026-12-28T00:15:00'))).toBe('रात 12:15 बजे')
+    expect(reminderDayHindi('2026-12-31T18:29:00.000Z')).toBe('गुरुवार, 31 दिसंबर')
+  })
+
+  it('the four messages in Hindi', () => {
+    expect(classWords('Priya Sharma', c, true, hi)).toBe(
+      `नमस्ते Priya, Mission 9 · Albums that sell की लाइव क्लास आज रात 8 बजे है।\nलाइव क्लास यहाँ से जॉइन करें:\nhttps://zoom.us/j/864\nआपका ऐप:\n${LINK}\nये मैसेज बंद करने के लिए STOP लिखकर भेजें।`,
+    )
+    expect(classWords('Student 0006', { ...c, joinUrl: null }, false, hi)).toBe(`नमस्ते, Mission 9 · Albums that sell की लाइव क्लास आज रात 8 बजे है।\nआपका ऐप:\n${LINK}`)
+    const a = { what: assignmentCalled(9, 'x'), dueAt: '2026-12-31T18:29:00.000Z', link: LINK }
+    expect(assignmentWords('Arjun', 'none', a, at('2026-12-29T10:00:00'), false, hi)).toBe(
+      `नमस्ते Arjun, आपका Mission 9 असाइनमेंट भेजना अभी बाकी है। इसकी आख़िरी तारीख गुरुवार, 31 दिसंबर है। यहाँ भेजें:\n${LINK}`,
+    )
+    expect(assignmentWords('Arjun', 'none', a, at('2027-01-03T10:00:00'), false, hi)).toContain('थी, पर आप इसे अब भी भेज सकते हैं।')
+    expect(assignmentWords('Arjun', 'redo', a, 0, false, hi)).toContain('दोबारा भेजें')
+    expect(atRiskReminderWords('Pooja', 'Wedding Mastery', 1, LINK, false, hi)).toContain('एक क्लास की रिकॉर्डिंग')
+  })
+
+  it('the studio’s own words, in the language chosen; the other language keeps its own', () => {
+    const own: ReminderWords = { language: 'en', en: { class: '{{first_name}}, class at {{time}}! Zoom: {{zoom_link}}.\nSee you 🙏' }, hi: { class: 'आइए {{time}}' } }
+    expect(classWords('Priya', c, false, own)).toBe('Priya, class at 8 pm! Zoom: https://zoom.us/j/864 .\nSee you 🙏')
+    // Nobody's name is known: no stray comma. No Zoom link: its line goes.
+    expect(classWords('Student 0006', { ...c, joinUrl: null }, false, own)).toBe('See you 🙏')
+    expect(classWords('Student 0006', c, false, own)).toMatch(/^Class at 8 pm!/)
+    expect(classWords('Priya', c, false, { ...own, language: 'hi' })).toBe('आइए रात 8 बजे')
+    // A text cleared goes back to ours, and a title can never bring in a detail of its own.
+    expect(classWords('Priya', { ...c, title: '{{app_link}}' }, false, { ...own, en: { class: '  ' } })).toContain('Mission 9 · {{app_link}} is today')
+    // The way to stop is always there on one that goes by itself.
+    expect(classWords('Priya', c, true, own).endsWith(`\n${STOP_LINE}`)).toBe(true)
+  })
+
+  it('refuses words that could not be filled', () => {
+    for (const l of ['en', 'hi'] as const) for (const k of Object.keys(REMINDER_DEFAULTS[l]) as ReminderText[]) expect(reminderTextProblem(k, REMINDER_DEFAULTS[l][k])).toBeNull()
+    expect(reminderTextProblem('class', 'Hi {{name}}')).toBe('{{name}} is not a detail this message can carry.')
+    expect(reminderTextProblem('at_risk', 'Hi {{zoom_link}}')).toMatch(/not a detail/)
+    expect(reminderTextProblem('class', 'Hi {{time')).toMatch(/cut in half/)
+    expect(reminderTextProblem('class', '{{time}} {{app_link}}')).toMatch(/few words/)
+    expect(reminderTextProblem('class', 'x'.repeat(1001))).toMatch(/under 1000/)
+  })
+
+  it('hears STOP in Hindi', () => {
+    for (const yes of ['स्टॉप', 'बंद करो', 'बंद करें।', 'बंद कर दो']) expect(isStopMessage(yes), yes).toBe(true)
+    for (const no of ['क्लास बंद है क्या?', 'बंद है क्या', 'ठीक है']) expect(isStopMessage(no), no).toBe(false)
   })
 })

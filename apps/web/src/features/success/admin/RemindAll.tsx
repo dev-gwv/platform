@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { CircleCheck, Send, Square } from 'lucide-react'
+import { CircleCheck, Pencil, Send, Square } from 'lucide-react'
 import { toast } from 'sonner'
-import type { StRemindResponse } from '@ipc/contracts'
+import type { StBatch, StRemindResponse } from '@ipc/contracts'
 import { Button } from '@/shared/ui/button'
 import { cn } from '@/shared/ui/cn'
 import { useRemind, useReminders, useStopReminders } from './api-reminders'
@@ -26,6 +26,7 @@ import {
   type RemindTarget,
 } from './remind-logic'
 import { sayError } from './settings/kit'
+import { WordsDialog } from './WordsDialog'
 
 /**
  * Each student's reminder about what a sheet is about, for the sheet to
@@ -55,17 +56,19 @@ export function RemindMark({ mark }: { mark: Mark | undefined }) {
  * counter, why it is not sending and Stop the rest stay.
  */
 export function RemindAll({
-  batchId,
+  batch,
   target,
   memberIds,
   className,
 }: {
-  batchId: string
+  batch: Pick<StBatch, 'id' | 'program_name' | 'reminder_words'>
   target: RemindTarget
   /** The students on the sheet a reminder can reach, as far as the page knows (`whoCanGet`). */
   memberIds: ReadonlyArray<string>
   className?: string
 }) {
+  const batchId = batch.id
+  const [editing, setEditing] = useState(false)
   const state = useReminders(batchId, true).data
   const look = useRemind(batchId)
   const send = useRemind(batchId)
@@ -149,6 +152,11 @@ export function RemindAll({
               {dry.sample}
             </p>
           )}
+          {dry.sample && batch.reminder_words && (
+            <Button size="sm" variant="outline" className="w-fit" disabled={send.isPending} onClick={() => setEditing(true)}>
+              <Pencil aria-hidden /> Edit the words
+            </Button>
+          )}
           <p className="font-medium">{messagesLine(dry, state.pause, now)}</p>
           {left && <p className="text-muted-foreground">{left}</p>}
           <div className="flex flex-wrap gap-2">
@@ -171,6 +179,16 @@ export function RemindAll({
           <CircleCheck className="size-4 shrink-0" aria-hidden /> {done}
         </p>
       ) : null}
+      {batch.reminder_words && (
+        <WordsDialog
+          batch={batch}
+          words={batch.reminder_words}
+          start={target.kind}
+          open={editing}
+          onClose={() => setEditing(false)}
+          onSaved={() => void ask()}
+        />
+      )}
     </section>
   )
 }

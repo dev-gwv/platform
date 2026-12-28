@@ -18,13 +18,20 @@ export interface SheetMap {
   paid: number
 }
 
+/** Headings that hold a word we look for and are about something else: an order's number, a payment's ID, a course's name. */
+const NOT_PHONE = /name|order|invoice|receipt|serial|\bs\.?\s*no|\bsr|roll|ticket|gst|pin/i
+const NOT_PAID = /\bid\b|_id\b|date|time|mode|method|link|gateway|ref|\bon\b|\bvia\b/i
+const NOT_NAME = /product|course|batch|plan|item|user|company|business|program|file|event|campaign|coupon/i
+
 /** A first guess from the header row, for the admin to correct. */
 export function guessSheetMap(header: ReadonlyArray<string>): SheetMap {
-  const find = (re: RegExp, skip: number[] = []) => header.findIndex((h, i) => !skip.includes(i) && re.test(h.trim()))
-  const phone = find(/phone|mobile|whats\s*app|contact|number/i)
+  const find = (re: RegExp, skip: number[] = [], not?: RegExp) => header.findIndex((h, i) => !skip.includes(i) && re.test(h.trim()) && !not?.test(h.trim()))
+  // The surest heading first; a looser one only when there is none.
+  const first = (...tries: number[]) => tries.find((i) => i >= 0) ?? -1
+  const phone = first(find(/phone|mobile|whats\s*app/i, [], /name/i), find(/contact|number/i, [], NOT_PHONE))
   const email = find(/e-?mail/i)
-  const paid = find(/paid|payment|status|amount/i, [phone, email])
-  const name = find(/name/i, [phone, email, paid])
+  const paid = first(find(/paid|payment\s*status/i, [phone, email], NOT_PAID), find(/status/i, [phone, email], NOT_PAID), find(/payment|amount/i, [phone, email], NOT_PAID))
+  const name = first(find(/name/i, [phone, email, paid], NOT_NAME), find(/name/i, [phone, email, paid]))
   return { name, phone, email, paid }
 }
 
@@ -140,22 +147,58 @@ export function rosterFromSheet(rows: ReadonlyArray<ReadonlyArray<string>>, map:
   return { students: [...out.values()], skipped }
 }
 
-/** A pasted list of students: "name, phone, email" per line, with or without a header; and the lines it could not read. */
+/** What stands between two cells: a tab (copied from a sheet), a semicolon (Excel in some countries), else a comma. */
+function separator(text: string): ',' | ';' | '\t' {
+  const line = text.split(/\r?\n/).find((l) => l.trim()) ?? ''
+  const n = (c: string) => line.split(c).length - 1
+  if (n('\t') > 0) return '\t'
+  return n(';') > 0 && n(',') === 0 ? ';' : ','
+}
+
+const HEADING = /name|phone|mobile|whats\s*app|contact|number|e-?mail/i
+
+/**
+ * A pasted list or a CSV file of students, with or without a header; and the
+ * lines it could not read. A file exported by a shop or a payment page has
+ * more columns than ours and sometimes a title on top, so the columns are
+ * judged by what is IN them as well as by their headings: the phone column is
+ * the one that holds phone numbers.
+ */
 export function pasteRoster(text: string): Roster {
-  const rows = parseCsv(text.replace(/\t/g, ',')).filter((r) => r.some((c) => c.trim()))
+  const by = separator(text)
+  // Typed by hand, one line may use a tab where the others use a comma.
+  const rows = parseCsv(by === ',' ? text.replace(/\t/g, ',') : text, by).filter((r) => r.some((c) => c.trim()))
   if (!rows.length) return { students: [], skipped: 0 }
-  const header = rows[0]!
-  const hasHeader = !header.some((c) => sheetPhone(c))
-  const map = hasHeader ? guessSheetMap(header) : { name: 0, phone: 1, email: 2, paid: -1 }
-  if (!hasHeader) {
-    // Without a header, find the phone wherever it is.
-    const first = rows[0]!
-    const pi = first.findIndex((c) => sheetPhone(c))
-    map.phone = pi
-    map.name = first.findIndex((c, i) => i !== pi && c.trim() && !c.includes('@'))
-    map.email = first.findIndex((c) => c.includes('@'))
+  // The header is the line just above the first number, if it reads like one; what stands above it is a title.
+  const start = rows.findIndex((r) => r.some((c) => sheetPhone(c)))
+  const heads = (r: string[]) => r.filter((c) => HEADING.test(c)).length >= (r.filter((c) => c.trim()).length > 1 ? 2 : 1)
+  let above = start > 0 && start <= 10 ? start - 1 : -1
+  while (above >= 0 && !heads(rows[above]!)) above--
+  const header = above >= 0 ? rows[above]! : null
+  const body = header ? rows.slice(above + 1) : rows
+  const numbers = (i: number) => body.reduce((n, r) => n + (sheetPhone(r[i]) ? 1 : 0), 0)
+  const width = Math.max(...body.map((r) => r.length), 0)
+  let best = -1
+  for (let i = 0; i < width; i++) if (numbers(i) > (best < 0 ? 0 : numbers(best))) best = i
+  if (header) {
+    const map = guessSheetMap(header)
+    if (map.phone < 0 || numbers(map.phone) * 2 < numbers(best)) map.phone = best
+    // "First Name" and "Last Name" in two columns are one name.
+    const given = header.findIndex((h) => /first\s*name/i.test(h))
+    const family = header.findIndex((h) => /last\s*name|surname/i.test(h))
+    if (given < 0 || family < 0) return rosterFromSheet([header, ...body], map)
+    const joined = body.map((r) => r.map((c, i) => (i === given ? `${c} ${r[family] ?? ''}` : c)))
+    return rosterFromSheet([header, ...joined], { ...map, name: given })
   }
-  return rosterFromSheet(hasHeader ? rows : [[], ...rows], { ...map, paid: hasHeader ? map.paid : -1 })
+  // Without a header, find each in the first line that has a number.
+  const first = rows[Math.max(start, 0)]!
+  const phone = first.findIndex((c) => sheetPhone(c))
+  return rosterFromSheet([[], ...rows], {
+    phone,
+    name: first.findIndex((c, i) => i !== phone && c.trim() && !c.includes('@')),
+    email: first.findIndex((c) => c.includes('@')),
+    paid: -1,
+  })
 }
 
 /** A pasted list of students: "name, phone, email" per line, with or without a header. */

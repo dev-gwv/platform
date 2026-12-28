@@ -11,7 +11,7 @@ import {
   stSyncResult,
   z,
 } from '@ipc/contracts'
-import type { StCertificateDesign, StCertificateDoc, StReminderSwitches, StSettings } from '@ipc/contracts'
+import type { StCertificateDesign, StCertificateDoc, StReminderSwitches, StReminderWords, StSettings } from '@ipc/contracts'
 import { callApi } from '@/shared/api/client'
 import { adminKeys, asRead } from './api'
 
@@ -181,6 +181,8 @@ export interface BatchPatch {
   certificate?: StCertificateDesign
   /** Which reminders go by themselves (0349). Sent only once `useReminders` has answered, for a Wasender number. */
   reminders?: StReminderSwitches
+  /** What the reminders say (0352). Sent only when the batch came with its words. */
+  reminder_words?: StReminderWords
 }
 
 /**

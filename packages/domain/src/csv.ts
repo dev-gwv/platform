@@ -5,7 +5,7 @@
  */
 
 /** Split CSV text into rows of cells. Empty trailing lines are dropped. */
-export function parseCsv(text: string): string[][] {
+export function parseCsv(text: string, comma: ',' | ';' | '\t' = ','): string[][] {
   const src = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
   const rows: string[][] = []
   let row: string[] = []
@@ -34,7 +34,7 @@ export function parseCsv(text: string): string[][] {
       i++
       continue
     }
-    if (ch === ',') {
+    if (ch === comma) {
       row.push(cell)
       cell = ''
       i++

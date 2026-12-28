@@ -9,14 +9,17 @@ import {
   rankMembers,
   sessionWindow,
   successSettings,
+  OUR_WORDS,
   type Graduation,
   type MissionInput,
   type Progress,
+  type ReminderWords,
   type SuccessSettings,
 } from '@ipc/domain'
 import {
   stCertificateDesign,
   stReminderSwitches,
+  stReminderWords,
   type StReminderSwitches,
   DEFAULT_ST_CERTIFICATE,
   type StBatch,
@@ -82,6 +85,8 @@ export interface BatchRow {
   certificate: unknown
   /** 0349: which WhatsApp reminders go by themselves (as stored). */
   reminders: unknown
+  /** 0352: what they say (as stored). */
+  reminder_words: unknown
 }
 
 export type MissionRow = StMission & { batch_id: string }
@@ -156,7 +161,7 @@ export const BATCH_COLUMNS = (sql: TransactionSql) => sql`
   to_char(b.starts_on, 'YYYY-MM-DD') as starts_on, b.mission_count, b.status, b.settings,
   b.paid_sheet_url, b.paid_sheet_map, b.paid_synced_at, b.paid_sync_error, b.open_signin, b.zoom_ignore,
   b.zoom_meeting_id, b.join_url, b.join_code, b.ingest_key, b.ingest_last_at, b.ingest_count,
-  b.ingest_last_error, b.ingest_last_error_at, b.bare_join, b.certificate, b.reminders,
+  b.ingest_last_error, b.ingest_last_error_at, b.bare_join, b.certificate, b.reminders, b.reminder_words,
   (select count(*)::int from st_members m where m.batch_id = b.id and m.archived_at is null) as members`
 
 export const MISSION_COLUMNS = (sql: TransactionSql) => sql`
@@ -219,6 +224,12 @@ export function reminderSwitches(raw: unknown): StReminderSwitches {
   return parsed.success ? parsed.data : { class: false, assignment: false, at_risk: false }
 }
 
+/** What a batch's reminders say (0352): what is stored, ours where nothing is. */
+export function reminderWords(raw: unknown): ReminderWords {
+  const parsed = stReminderWords.safeParse(raw && typeof raw === 'object' ? raw : {})
+  return parsed.success ? (parsed.data as ReminderWords) : OUR_WORDS
+}
+
 export function batchOut(b: BatchRow): StBatch {
   return {
     id: b.id,
@@ -248,6 +259,7 @@ export function batchOut(b: BatchRow): StBatch {
     certificate: certificateDesign(b.certificate),
     certificate_saved: designSaved({ batch: b }),
     reminders: reminderSwitches(b.reminders),
+    reminder_words: reminderWords(b.reminder_words),
   }
 }
 

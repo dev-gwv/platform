@@ -80,6 +80,13 @@ export function StudentDialog({ open, member, batchId, onClose }: { open: boolea
   )
 }
 
+/** A file as text. Excel's "Unicode text" is UTF-16, which read as UTF-8 is a list of nothing. */
+async function readList(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer())
+  if (bytes[0] === 0x50 && bytes[1] === 0x4b) throw new Error('xlsx')
+  return new TextDecoder(bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : 'utf-8').decode(bytes)
+}
+
 /** Paste a list or pick a CSV; what will be read shows as it is typed, before anything is saved. */
 export function ImportDialog({ open, batchId, onClose }: { open: boolean; batchId: string; onClose: () => void }) {
   const run = useImportStudents()
@@ -109,7 +116,7 @@ export function ImportDialog({ open, batchId, onClose }: { open: boolean; batchI
             onChange={(e) => {
               const file = e.target.files?.[0]
               e.target.value = ''
-              if (file) void file.text().then(setText, () => toast.error('We could not read that file.'))
+              if (file) void readList(file).then(setText, (e: unknown) => toast.error(e instanceof Error && e.message === 'xlsx' ? 'That is an Excel file. In Excel, choose Save as → CSV, then pick that one.' : 'We could not read that file.'))
             }}
           />
         </label>
