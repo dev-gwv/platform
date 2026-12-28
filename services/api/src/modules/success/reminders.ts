@@ -20,7 +20,7 @@ import {
 import type { StRemindRequest, StReminderState, StReminderSwitches } from '@ipc/contracts'
 import type { Env } from '../../context'
 import { indiaMidnight } from './limits'
-import { scoreBatch, type BatchData, type MemberRow } from './shared'
+import { reminderWords, scoreBatch, type BatchData, type MemberRow } from './shared'
 import { dueOf, isOpen, pendingForAssignment } from './work'
 
 /**
@@ -210,6 +210,7 @@ export async function pressAudience(
   if (named && [...named].some((id) => !d.members.some((m) => m.id === id))) return { error: 'One of those students is not in this batch.' }
   const home = reminderLink(origin, d.batch.join_code)
   const until = now + SIX_HOURS
+  const words = reminderWords(d.batch.reminder_words)
 
   let base: MemberRow[]
   let make: (m: MemberRow) => Omit<Candidate, 'member_id' | 'name' | 'phone'>
@@ -227,7 +228,7 @@ export async function pressAudience(
     const about = { number: mission.number, title: mission.title, liveAt, joinUrl: mission.join_url ?? d.batch.join_url, link: home }
     make = (m) => ({
       key: classKey(mission.id, liveAt),
-      body: classWords(m.name, about),
+      body: classWords(m.name, about, false, words),
       // A class reminder is no use once the class has begun.
       expires_at: Math.min(until, ms(liveAt)),
       mission_id: mission.id,
@@ -246,7 +247,7 @@ export async function pressAudience(
     make = (m) => ({
       key: assignmentKey(a, indiaDayOf(now)),
       // Each student's own deadline: a late joiner's is later than everyone else's.
-      body: assignmentWords(m.name, pending.get(m.id) === 'needs_redo' ? 'redo' : 'none', { ...about, dueAt: dueOf(d, a, m.created_at) }, now),
+      body: assignmentWords(m.name, pending.get(m.id) === 'needs_redo' ? 'redo' : 'none', { ...about, dueAt: dueOf(d, a, m.created_at) }, now, false, words),
       expires_at: until,
       mission_id: a.mission_id,
       assignment_id: a.id,
@@ -262,7 +263,7 @@ export async function pressAudience(
     notOne = 'Not at risk now'
     make = (m) => ({
       key: atRiskKey({ batchId: d.batch.id, day: indiaDayOf(now) }),
-      body: atRiskReminderWords(m.name, d.batch.program_name, risk.get(m.id) ?? 0, home),
+      body: atRiskReminderWords(m.name, d.batch.program_name, risk.get(m.id) ?? 0, home, false, words),
       expires_at: until,
       mission_id: null,
       assignment_id: null,

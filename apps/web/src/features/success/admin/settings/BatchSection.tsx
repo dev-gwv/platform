@@ -1,8 +1,8 @@
-import { useMemo } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
-import { Check, Copy, QrCode, RefreshCw } from 'lucide-react'
+import { Check, Copy, Pencil, QrCode, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
-import type { StBatch, StOverview, StReminderState, StReminderSwitches } from '@ipc/contracts'
+import type { StBatch, StOverview, StReminderState, StReminderSwitches, StReminderWords } from '@ipc/contracts'
 import { phoneNorm } from '@ipc/domain'
 import { Button } from '@/shared/ui/button'
 import { useConfirm } from '@/shared/ui/confirm'
@@ -18,6 +18,8 @@ import { useNewKey, useStudents, type BatchPatch } from '../../api-graduation'
 import { useReminders } from '../api-reminders'
 import { CONNECT_LABEL, CONNECT_LINE, maySwitch, REMINDER_SWITCHES, remindersGroup, switchLines, WHATSAPP_SETTINGS, WHATSAPP_SETTINGS_WORDS } from '../remind-logic'
 import { joinLink } from '../students-logic'
+import { WordsDialog } from '../WordsDialog'
+import { wordsLine } from '../words-logic'
 import { Group, SectionFrame, useCarefulSave, useDraft } from './frame'
 import { copyText, Field, JoinQr, need, sayError } from './kit'
 import { draftKey, joinOffAsk, same, STATUSES, statusAsk, statusWords, zoomIdFromLink, zoomIdWords, zoomToSave, zoomWords } from './logic'
@@ -249,7 +251,7 @@ export function BatchSection({ batch, programs, overview, fresh }: { batch: StBa
         </div>
       </Group>
 
-      <RemindersGroup state={reminders} value={f.reminders} saved={batch.reminders} onChange={(next) => put('reminders', next)} />
+      <RemindersGroup state={reminders} value={f.reminders} saved={batch.reminders} onChange={(next) => put('reminders', next)} words={batch.reminder_words ? <WordsRow batch={batch} words={batch.reminder_words} /> : null} />
     </SectionFrame>
   )
 }
@@ -260,9 +262,22 @@ export function BatchSection({ batch, programs, overview, fresh }: { batch: StBa
  * server, for Meta's official number or a plan that has ended; with no
  * number yet, one line and the way to connect one.
  */
-export function RemindersGroup({ state, value, saved, onChange }: { state: StReminderState | null; value: StReminderSwitches; saved: StReminderSwitches; onChange: (next: StReminderSwitches) => void }) {
+export function RemindersGroup({
+  state,
+  value,
+  saved,
+  onChange,
+  words = null,
+}: {
+  state: StReminderState | null
+  value: StReminderSwitches
+  saved: StReminderSwitches
+  onChange: (next: StReminderSwitches) => void
+  /** What the messages say (0352): there for every studio, because the by-hand WhatsApp buttons say it too. */
+  words?: ReactNode
+}) {
   const shows = remindersGroup(state)
-  if (!state || shows === 'none') return null
+  if (!state || shows === 'none') return words ? <Group title="WhatsApp reminders">{words}</Group> : null
   if (shows === 'connect') {
     return (
       <Group title="WhatsApp reminders">
@@ -272,6 +287,7 @@ export function RemindersGroup({ state, value, saved, onChange }: { state: StRem
             <Link to={WHATSAPP_SETTINGS}>{CONNECT_LABEL}</Link>
           </Button>
         </div>
+        {words}
       </Group>
     )
   }
@@ -297,6 +313,23 @@ export function RemindersGroup({ state, value, saved, onChange }: { state: StRem
           )}
         </p>
       ))}
+      {words}
     </Group>
+  )
+}
+
+/** What the reminders say, and the way to change it. */
+function WordsRow({ batch, words }: { batch: StBatch; words: StReminderWords }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border bg-card px-3 py-2.5">
+      <p className="min-w-0 flex-1 basis-40 text-sm">
+        <span className="font-medium">Words</span> <span className="text-muted-foreground">{wordsLine(words)}</span>
+      </p>
+      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+        <Pencil aria-hidden /> Edit the words
+      </Button>
+      <WordsDialog batch={batch} words={words} open={open} onClose={() => setOpen(false)} />
+    </div>
   )
 }

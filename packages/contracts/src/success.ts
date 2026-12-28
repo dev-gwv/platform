@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { reminderTextProblem, type ReminderText } from '@ipc/domain'
 import { uuid, isoDate, isoDateTime } from './shared/primitives'
 
 /**
@@ -123,6 +124,26 @@ export const stSheetMap = z.object({
 // ── Admin: programs and batches ────────────────────────────────────────
 export const stBatchStatus = z.enum(['draft', 'active', 'finished', 'archived'])
 
+/**
+ * What a batch's reminders say (0352): the language, and the studio's own
+ * words in each; a text left out is ours. Read leniently; what is saved is
+ * checked by `stReminderWordsPatch`.
+ */
+const reminderTexts = z.object({ class: z.string().optional(), assignment: z.string().optional(), redo: z.string().optional(), at_risk: z.string().optional() })
+export const stReminderWords = z.object({
+  language: z.enum(['en', 'hi']).default('en'),
+  en: reminderTexts.default({}),
+  hi: reminderTexts.default({}),
+})
+export type StReminderWords = z.infer<typeof stReminderWords>
+export const stReminderWordsPatch = stReminderWords.superRefine((w, ctx) => {
+  for (const l of ['en', 'hi'] as const)
+    for (const [k, text] of Object.entries(w[l])) {
+      const wrong = text?.trim() ? reminderTextProblem(k as ReminderText, text) : null
+      if (wrong) ctx.addIssue({ code: 'custom', message: wrong, path: [l, k] })
+    }
+})
+
 /** The three reminders a batch can send by itself (0349). A key left out reads as off. */
 export const stReminderSwitches = z.object({
   class: z.boolean().default(false),
@@ -172,6 +193,8 @@ export const stBatch = z.object({
   certificate_saved: z.boolean().default(false),
   /** WhatsApp reminders that go by themselves (0349): all off until the studio switches one on. */
   reminders: stReminderSwitches.default({ class: false, assignment: false, at_risk: false }),
+  /** What the reminders say (0352). null = an older server: the words cannot be changed yet. */
+  reminder_words: stReminderWords.nullable().default(null),
 })
 export type StBatch = z.infer<typeof stBatch>
 
@@ -226,6 +249,8 @@ export const stBatchPatch = z.object({
    * (GET …/reminders answered): an older server would drop it and answer as if it had saved.
    */
   reminders: stReminderSwitches.optional(),
+  /** What the reminders say (0352). Sent only when the batch came with its words. */
+  reminder_words: stReminderWordsPatch.optional(),
   /** Save nothing: answer what saving would do (certificates given, files removed), for the confirm (0344). */
   dry: z.boolean().optional(),
 })

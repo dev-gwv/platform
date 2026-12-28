@@ -93,6 +93,7 @@ export function batch(): BatchData {
       bare_join: true,
       certificate: {},
       reminders: {},
+      reminder_words: {},
     },
     settings: DEFAULT_SUCCESS_SETTINGS,
     missions,

@@ -399,7 +399,7 @@ more way to send, never the only one.
   A studio on Meta's official number, or whose plan has ended, sees nothing new. A studio with no
   number sees one line in Settings → Batch, "Reminders go from your studio's own WhatsApp number.", with a
   solid **Connect your WhatsApp number**, and nothing else.
-- **Three reminders, with fixed words** (`packages/domain/src/success-reminders.ts`; the assignment and
+- **Three reminders, in our words until the studio changes them** (`packages/domain/src/success-reminders.ts`; the assignment and
   at-risk ones say the same sentences as the wa.me buttons). **Class**: to the batch's students, "Hi Priya, Mission 9 ·
   Albums that sell is today at 8 pm.", then the Zoom link (the mission's own, else the batch's) and the app,
   each on a line of its own. **Assignment**: to whoever has not sent it or was asked to send it again, never
@@ -408,6 +408,16 @@ more way to send, never the only one.
   a recording only when one of those two classes has one. A stand-in name is never greeted ("Hi,"); every
   time and day is India time; a link ends its own line with nothing after it (a full stop after a Zoom link
   travels with it); never a word about payment; "your coach", never "mentor".
+- **The words are the studio's to change, in English or हिन्दी** (0352; owner, 28 Dec: "Add Hindi and let me edit
+  the reminder wording"). **Edit the words** opens one window from two places: Settings → Batch → WhatsApp
+  reminders, and beside the message read before Send. Four messages (Live class, Assignment, Send again, Missed
+  two), each with the details it can carry as chips and what a student gets below. Per batch, each language
+  keeping its own text (`st_batches.reminder_words`, a column of its own; a new batch copied from another takes
+  them along); **Use our words** goes back. Words with a detail that message cannot carry are refused, never
+  sent half filled. A change goes into whatever still waits. The way to stop is always added and cannot be
+  taken out, and "स्टॉप" or "बंद करो" stops them too. Once the studio has changed a message, its by-hand
+  WhatsApp button says the same; until then that button keeps the words it always had. "Copy for the group"
+  and the drawer's list of work to go stay in English.
 - **Pressed.** On **Who has not sent** and **At risk**: a solid button whose number is the rows not yet on the
   way or reminded today ("Send to all 7 from your number", then "Send to the 4 not yet reminded from
   your number"); once nobody is
@@ -487,7 +497,14 @@ more way to send, never the only one.
   `modules/success/routes-reminders.ts`, `reminders.ts`, `reminder-sender.ts` and `reminders-look.ts`; the
   screens are `RemindAll` and `api-reminders.ts` in `features/success/admin`.
 - **Not in this build, on purpose**: a certificate-ready message; a message the moment a coach asks for a
-  redo; Hindi; reminders through Meta's official number; a student's own on/off switch in the app; the
-  studio's own words for a reminder (they are fixed); numbers outside India (the tracker keeps ten digits and
+  redo; reminders through Meta's official number; a student's own on/off switch in the app; numbers outside India (the tracker keeps ten digits and
   reminders go to +91); a STOP from a number WhatsApp hides (the drawer's switch is the way). A number
   abroad that ends in a student's ten digits is not that student: its STOP and its messages change nothing here.
+
+## Student lists as a CSV (28 Dec)
+
+**The importer judges a column by what is in it, not only by its heading** (`pasteRoster`): the phone column is
+the one that holds phone numbers. A shop's or TagMango's export ("Order Number", "Payment ID", "Product Name"), a
+title above the header, semicolons, tabs, and first and last name in two columns all read. "Payment Status" says who
+is paid; a payment's ID, date or method never does. An Excel "Unicode text" file reads too. **Export list** stands beside **Import list** on Students (it was hidden
+behind Filter); it exports what the list shows.

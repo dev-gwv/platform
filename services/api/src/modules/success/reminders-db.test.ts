@@ -647,6 +647,16 @@ describe('Stop the rest, and sending again', () => {
     expect((await rows(`r.batch_id = '${BIG}' and r.status = 'queued'`)).length).toBe(3)
   })
 
+  it('says the studio’s words, by itself and pressed, and a change goes into what still waits (0352)', async () => {
+    await q(`update st_batches set reminder_words = '{"language":"hi","hi":{"class":"आइए {{first_name}} {{time}}"}}' where id = $1`, [B7])
+    expect((await remind({ kind: 'class', mission_id: M4, dry: true })).sample).toMatch(/^आइए \S+ .* बजे$/)
+    expect((await remind({ kind: 'at_risk', dry: true })).sample).toMatch(/^नमस्ते/)
+    await switches({ class: true })
+    await queueDueReminders(env, at('2026-12-26', '17:30'))
+    expect((await rowOf(SNEHA, `r.kind = 'class'`)).body).toMatch(/^आइए [\s\S]*STOP लिखकर भेजें।$/)
+    await q(`update st_batches set reminder_words = '{}' where id = $1`, [B7])
+  })
+
   it('stops only the class or the assignment it was asked about', async () => {
     const a3 = await workOf(M3)
     await remind({ kind: 'class', mission_id: M4 })

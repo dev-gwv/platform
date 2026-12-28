@@ -47,7 +47,7 @@ function block(answer: StReminderState | null, ids = [1, 2, 3, 4].map(testId)): 
   qc.setQueryData(reminderKeys.state(B), answer)
   return renderToStaticMarkup(
     <QueryClientProvider client={qc}>
-      <RemindAll batchId={B} target={{ kind: 'assignment', assignmentId: A9 }} memberIds={ids} />
+      <RemindAll batch={{ id: B, program_name: 'Wedding Mastery', reminder_words: null }} target={{ kind: 'assignment', assignmentId: A9 }} memberIds={ids} />
     </QueryClientProvider>,
   )
 }
@@ -64,7 +64,7 @@ describe('the Send from your number block', () => {
     expect(
       renderToStaticMarkup(
         <QueryClientProvider client={qc}>
-          <RemindAll batchId={B} target={{ kind: 'at_risk' }} memberIds={[testId(1)]} />
+          <RemindAll batch={{ id: B, program_name: 'Wedding Mastery', reminder_words: null }} target={{ kind: 'at_risk' }} memberIds={[testId(1)]} />
         </QueryClientProvider>,
       ),
     ).toBe('')

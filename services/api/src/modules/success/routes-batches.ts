@@ -109,7 +109,8 @@ export const batchesRoutes = new Hono<AppEnv>()
   // A new batch. "Same settings and certificate as Batch 7" (copy_from) copies
   // that batch's settings (the help contacts are in them), its certificate and
   // its weekly Zoom. The meeting ID is read from the join link when it holds one.
-  // Its WhatsApp reminders (0349) are never copied: a new batch sends nothing
+  // What its WhatsApp reminders say is copied too (0352); which ones go by
+  // themselves (0349) is never copied: a new batch sends nothing
   // by itself until its own switches are turned on.
   .post('/batches', edit, async (c) => {
     const body = stBatchRequest.safeParse(await c.req.json().catch(() => ({})))
@@ -121,17 +122,18 @@ export const batchesRoutes = new Hono<AppEnv>()
         const [p] = await sql`select 1 from st_programs where id = ${d.program_id} and company_id = ${auth.companyId}`
         if (!p) return 'no_program' as const
         const [from] = d.copy_from
-          ? await sql<{ settings: unknown; certificate: unknown; zoom_meeting_id: string | null; join_url: string | null }[]>`
-              select settings, certificate, zoom_meeting_id, join_url from st_batches where id = ${d.copy_from} and company_id = ${auth.companyId}`
+          ? await sql<{ settings: unknown; certificate: unknown; reminder_words: unknown; zoom_meeting_id: string | null; join_url: string | null }[]>`
+              select settings, certificate, reminder_words, zoom_meeting_id, join_url from st_batches where id = ${d.copy_from} and company_id = ${auth.companyId}`
           : []
         if (d.copy_from && !from) return 'no_copy' as const
         const joinUrl = d.join_url ?? from?.join_url ?? null
         // Their own link without an ID in it never inherits another batch's meeting.
         const meeting = d.zoom_meeting_id ?? meetingIdFrom(d.join_url) ?? (d.join_url ? null : (from?.zoom_meeting_id ?? null))
         const [b] = await sql<{ id: string }[]>`
-          insert into st_batches (company_id, program_id, name, starts_on, mission_count, status, settings, certificate, zoom_meeting_id, join_url)
+          insert into st_batches (company_id, program_id, name, starts_on, mission_count, status, settings, certificate, reminder_words, zoom_meeting_id, join_url)
           values (${auth.companyId}, ${d.program_id}, ${d.name}, ${d.starts_on ?? null}, ${d.mission_count}, ${d.status},
-                  ${sql.json((from?.settings ?? {}) as never)}::jsonb, ${sql.json((from?.certificate ?? {}) as never)}::jsonb, ${meeting}, ${joinUrl})
+                  ${sql.json((from?.settings ?? {}) as never)}::jsonb, ${sql.json((from?.certificate ?? {}) as never)}::jsonb,
+                  ${sql.json((from?.reminder_words ?? {}) as never)}::jsonb, ${meeting}, ${joinUrl})
           returning id`
         // The missions too, weekly from the first live, for the admin to rename.
         if (b && d.first_live_at) {
@@ -229,7 +231,8 @@ export const batchesRoutes = new Hono<AppEnv>()
             -- No sheet any more: its last trouble is not a trouble any more.
             paid_sync_error = case when ${sheetGone} then null else paid_sync_error end,
             open_signin = coalesce(${d.open_signin ?? null}, open_signin),
-            reminders = case when ${!!reminders} then ${sql.json((reminders ?? {}) as never)}::jsonb else reminders end
+            reminders = case when ${!!reminders} then ${sql.json((reminders ?? {}) as never)}::jsonb else reminders end,
+            reminder_words = case when ${sent('reminder_words') && !!d.reminder_words} then ${sql.json((d.reminder_words ?? {}) as never)}::jsonb else reminder_words end
            where id = ${id} and company_id = ${auth.companyId}
           returning paid_sheet_url, (paid_sheet_map is not null) as has_map`
         if (rows[0] && reminders) await stopSwitchedOff(sql, auth.companyId, id, reminders)

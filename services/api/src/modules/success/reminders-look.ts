@@ -14,7 +14,7 @@ import {
 } from '@ipc/domain'
 import type { Env } from '../../context'
 import { CANNOT_OPEN, NOT_RUNNING, NO_NUMBER, REMOVED, STOPPED, appOrigin, recordingsMissed } from './reminders'
-import { loadBatch, reminderSwitches, scoreBatch } from './shared'
+import { loadBatch, reminderSwitches, reminderWords, scoreBatch } from './shared'
 
 /**
  * A reminder as the queue holds it (st_reminders, 0349).
@@ -69,6 +69,7 @@ interface Person {
   join_code: string
   join_url: string | null
   reminders: unknown
+  reminder_words: unknown
   settings: unknown
   stopped: boolean
   seen: boolean
@@ -88,7 +89,7 @@ export async function lookAgain(sql: TransactionSql, env: Env, row: ReminderRow,
   // opens as st_sign_in has it (0344).
   const [p] = await sql<Person[]>`
     select m.name, m.phone_norm, m.paid, m.created_at, m.archived_at,
-           b.status, b.open_signin, b.join_code, b.join_url, b.reminders, b.settings,
+           b.status, b.open_signin, b.join_code, b.join_url, b.reminders, b.reminder_words, b.settings,
            exists (select 1 from st_members o
                     where o.company_id = m.company_id and o.phone_norm = m.phone_norm and o.no_reminders_at is not null) as stopped,
            exists (select 1 from st_attendance a where a.member_id = m.id and (a.minutes > 0 or a.stayed_to_end)) as seen,
@@ -107,6 +108,8 @@ export async function lookAgain(sql: TransactionSql, env: Env, row: ReminderRow,
   // The batch's CURRENT join code: "New link" makes the old one stop working at once.
   const origin = appOrigin(env)
   const home = reminderLink(origin, p.join_code)
+  // The batch's words as they are now: a change goes into whatever still waits.
+  const words = reminderWords(p.reminder_words)
 
   if (row.kind === 'class') {
     if (!row.mission_id) return no(CLASS_GONE)
@@ -118,7 +121,7 @@ export async function lookAgain(sql: TransactionSql, env: Env, row: ReminderRow,
     if (!m.live_at || classKey(row.mission_id, m.live_at) !== row.dedupe_key) return no(CLASS_MOVED)
     if (new Date(m.live_at).getTime() <= now) return no(CLASS_STARTED)
     const about = { number: m.number, title: m.title, liveAt: m.live_at, joinUrl: m.join_url ?? p.join_url, link: home }
-    return { send: true, to, body: classWords(p.name, about, byItself) }
+    return { send: true, to, body: classWords(p.name, about, byItself, words) }
   }
 
   if (row.kind === 'assignment') {
@@ -153,7 +156,7 @@ export async function lookAgain(sql: TransactionSql, env: Env, row: ReminderRow,
       dueAt: assignmentDueAt(a, a.live_at, successSettings(p.settings).deadline_days, p.created_at),
       link: reminderLink(origin, p.join_code, sendPath(row.assignment_id)),
     }
-    return { send: true, to, body: assignmentWords(p.name, a.sent === 'needs_redo' ? 'redo' : 'none', about, now, byItself) }
+    return { send: true, to, body: assignmentWords(p.name, a.sent === 'needs_redo' ? 'redo' : 'none', about, now, byItself, words) }
   }
 
   // At risk is worked out from the whole batch, exactly as the admin's list is.
@@ -163,6 +166,6 @@ export async function lookAgain(sql: TransactionSql, env: Env, row: ReminderRow,
   if (!s) return no(REMOVED)
   if (s.certificate) return no(HAS_CERTIFICATE)
   if (!atRisk(s.progress)) return no(NOT_AT_RISK)
-  const body = atRiskReminderWords(p.name, d.batch.program_name, recordingsMissed(d, s.progress.missions), home, byItself)
+  const body = atRiskReminderWords(p.name, d.batch.program_name, recordingsMissed(d, s.progress.missions), home, byItself, words)
   return { send: true, to, body }
 }

@@ -1,6 +1,7 @@
-import { isPlaceholderName, publicName } from '@ipc/domain'
-import type { StMember, StOverview, StQueueItem } from '@ipc/contracts'
+import { assignmentWords, atRiskReminderWords, isPlaceholderName, publicName } from '@ipc/domain'
+import type { StMember, StOverview, StQueueItem, StReminderWords } from '@ipc/contracts'
 import { hi, istDay, istDayLong, listWords, plural } from '../format'
+import { asWords, isChanged } from './words-logic'
 
 /**
  * Sent work, as the admin reads it (0344): who has not sent an assignment
@@ -57,7 +58,9 @@ const dueBit = (dueAt: string | null, now: number): string =>
   !dueAt ? '' : new Date(dueAt).getTime() > now ? ` It is due ${istDayLong(dueAt)}.` : ` It was due ${istDayLong(dueAt)}, and you can still send it.`
 
 /** One student's reminder, in the studio's voice. A student the list gave no name is greeted without one. */
-export function nudgeWords(r: Pick<NotSentRow, 'name' | 'state'>, about: NudgeAbout, now = Date.now()): string {
+export function nudgeWords(r: Pick<NotSentRow, 'name' | 'state'>, about: NudgeAbout, now = Date.now(), words: StReminderWords | null = null): string {
+  // The studio changed what this message says (0352): its by-hand button says the same.
+  if (isChanged(words, r.state === 'redo' ? 'redo' : 'assignment')) return assignmentWords(r.name, r.state, about, now, false, asWords(words))
   if (r.state === 'redo') {
     return `${hi(r.name)} please send your ${about.what} again. The note on what to change is in your app: ${about.link}`
   }
@@ -89,9 +92,11 @@ export function atRiskWords(
   program: string,
   link: string,
   missions: ReadonlyArray<Pick<StOverview['missions'][number], 'number' | 'recording_url'>> = [],
+  words: StReminderWords | null = null,
 ): string {
   const missed = missedNumbers(r.reason)
   const recorded = missions.filter((m) => missed.includes(m.number) && !!m.recording_url).length
+  if (isChanged(words, 'at_risk')) return atRiskReminderWords(r.name, program, recorded, link, false, asWords(words))
   const app =
     recorded > 1 ? `The recordings are waiting in your app: ${link} .` : recorded === 1 ? `A recording is waiting in your app: ${link} .` : `Your app has what comes next: ${link} .`
   return `${hi(r.name)} we missed you at the last two live classes of ${program}. ${app} See you at the next live class!`

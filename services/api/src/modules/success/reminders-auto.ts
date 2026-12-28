@@ -22,7 +22,7 @@ import type { Env } from '../../context'
 import { withService } from '../../lib/db'
 import { describeError, log } from '../../lib/log'
 import { appOrigin, queueReminders, recordingsMissed, sift, type Candidate } from './reminders'
-import { isPastAt, loadBatch, reminderSwitches, scoreBatch, type BatchData } from './shared'
+import { isPastAt, loadBatch, reminderSwitches, reminderWords, scoreBatch, type BatchData } from './shared'
 import { dueOf, isOpen, pendingForAssignment } from './work'
 
 /**
@@ -47,6 +47,7 @@ interface ClassDue {
   company_id: string
   batch_id: string
   join_code: string
+  reminder_words: unknown
   join_url: string | null
   mission_id: string
   number: number
@@ -65,7 +66,7 @@ interface ClassDue {
  * who already has a row for this class at this time is not read at all.
  */
 const classesDue = (sql: TransactionSql, now: number) => sql<ClassDue[]>`
-  select b.company_id, b.id as batch_id, b.join_code, coalesce(mi.join_url, b.join_url) as join_url,
+  select b.company_id, b.id as batch_id, b.join_code, b.reminder_words, coalesce(mi.join_url, b.join_url) as join_url,
          mi.id as mission_id, mi.number, mi.title, mi.live_at, m.id as member_id, m.name, m.phone_norm
     from st_missions mi
     join st_batches b on b.id = mi.batch_id
@@ -108,7 +109,7 @@ async function eveCandidates(sql: TransactionSql, d: BatchData, now: number, ori
         memberId: m.id,
         make: (name) => ({
           key: assignmentKey(a, 'eve'),
-          body: assignmentWords(name, state === 'needs_redo' ? 'redo' : 'none', { ...about, dueAt }, now, true),
+          body: assignmentWords(name, state === 'needs_redo' ? 'redo' : 'none', { ...about, dueAt }, now, true, reminderWords(d.batch.reminder_words)),
           // No use once their own deadline has passed: the words say "is due".
           expires_at: ms(dueAt),
           mission_id: a.mission_id,
@@ -165,7 +166,7 @@ async function riskCandidates(sql: TransactionSql, d: BatchData, now: number, or
       key: atRiskKey({ firstMissedMissionId: x.run.firstMissedMissionId }),
       // Left out for today's limit, the key itself stays free: tomorrow has its own 500.
       full_key: `${atRiskKey({ firstMissedMissionId: x.run.firstMissedMissionId })}:full:${day}`,
-      body: atRiskReminderWords(x.member.name, d.batch.program_name, x.recordings, home, true),
+      body: atRiskReminderWords(x.member.name, d.batch.program_name, x.recordings, home, true, reminderWords(d.batch.reminder_words)),
       expires_at: now + DAY,
       mission_id: null,
       assignment_id: null,
@@ -207,7 +208,7 @@ export async function queueDueReminders(env: Env, now: number): Promise<{ queued
       name: r.name,
       phone: r.phone_norm,
       key: classKey(c.mission_id, c.live_at),
-      body: classWords(r.name, about, true),
+      body: classWords(r.name, about, true, reminderWords(c.reminder_words)),
       expires_at: ms(c.live_at),
       mission_id: c.mission_id,
       assignment_id: null,

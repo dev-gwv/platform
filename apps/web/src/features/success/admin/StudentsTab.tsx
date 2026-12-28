@@ -179,6 +179,9 @@ export function StudentsTab({ batch }: { batch: StBatch }) {
           <Button variant="outline" className="hidden sm:inline-flex" onClick={() => setImporting(true)}>
             <FileUp aria-hidden /> Import list
           </Button>
+          <Button variant="outline" className="hidden sm:inline-flex" disabled={!rows.length} onClick={exportList}>
+            <Download aria-hidden /> Export list
+          </Button>
           <Button className="flex-1 sm:flex-none" onClick={() => setAdding(true)}>
             <Plus aria-hidden /> Add student
           </Button>
@@ -189,6 +192,7 @@ export function StudentsTab({ batch }: { batch: StBatch }) {
             items={[
               ...(fresh ? [{ label: 'Copy join link', icon: <Link2 aria-hidden />, onSelect: copyJoin }, { label: 'Show the join QR', icon: <QrCode aria-hidden />, onSelect: () => setQr(true) }] : []),
               { label: 'Import list', icon: <FileUp aria-hidden />, onSelect: () => setImporting(true) },
+              { label: 'Export list', icon: <Download aria-hidden />, onSelect: exportList },
               ...(hasSheet ? [{ label: 'Sync now', icon: <RefreshCw aria-hidden />, onSelect: syncNow }] : []),
             ]}
           >
@@ -219,9 +223,6 @@ export function StudentsTab({ batch }: { batch: StBatch }) {
               <Download aria-hidden /> {pdf ? (pdf.of ? `Drawing ${Math.min(pdf.done + 1, pdf.of)} of ${pdf.of}…` : 'Getting them…') : 'Download all certificates'}
             </Button>
           )}
-          <Button size="sm" variant="outline" disabled={!rows.length} onClick={exportList}>
-            <Download aria-hidden /> Export
-          </Button>
         </div>
       )}
 

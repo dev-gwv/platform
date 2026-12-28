@@ -800,6 +800,21 @@ describe('PATCH /batches/:id with reminders', () => {
     expect(await switches(BX)).toEqual({})
   })
 
+  it('keeps the words, refuses ones that cannot be filled, and a copy takes them along (0352)', async () => {
+    const words = { language: 'hi', en: {}, hi: { class: 'आइए {{first_name}}, {{time}}' } }
+    expect((await admin(`/batches/${B7}`, 'PATCH', { reminder_words: words })).status).toBe(200)
+    const back = async (id: string) => stBatchList.parse((await admin('/batches')).body).batches.find((b) => b.id === id)!.reminder_words
+    expect(await back(B7)).toEqual(words)
+    expect(await back(B8)).toEqual({ language: 'en', en: {}, hi: {} })
+    expect((await admin(`/batches/${B7}`, 'PATCH', { reminder_words: { language: 'en', en: { class: 'Hi {{name}}' } } })).status).toBe(422)
+    expect((await admin(`/batches/${B7}`, 'PATCH', { name: 'Batch 7' })).status).toBe(200)
+    expect(await back(B7)).toEqual(words)
+    const made = await admin<{ id: string }>('/batches', 'POST', { program_id: PROGRAM, name: 'Batch 10', copy_from: B7 })
+    expect(await back(made.body.id)).toEqual(words)
+    await q(`delete from st_batches where id = $1`, [made.body.id])
+    await q(`update st_batches set reminder_words = '{}' where id = $1`, [B7])
+  })
+
   it('a batch made as a copy of another copies its settings, never its reminders', async () => {
     await admin(`/batches/${B7}`, 'PATCH', { reminders: { class: true, assignment: true, at_risk: true } })
     const made = await admin<{ id: string }>('/batches', 'POST', { program_id: PROGRAM, name: 'Batch 9', copy_from: B7 })
