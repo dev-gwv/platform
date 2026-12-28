@@ -263,7 +263,7 @@ describe('Settings → Batch → WhatsApp reminders', () => {
   const texts = (s: StReminderState, saved = on) => switchLines(s, saved).map((l) => `${l.tone}: ${l.text}`)
 
   it('has three switches, named for when each goes', () => {
-    expect(REMINDER_SWITCHES.map((x) => `${x.key}: ${x.label}`)).toEqual(['class: Before the live class', 'assignment: The day before an assignment is due', 'at_risk: After two missed classes'])
+    expect(REMINDER_SWITCHES.map((x) => `${x.key}: ${x.label}`)).toEqual(['class: Before the live class', 'assignment: The day before a mission is due', 'at_risk: After two missed classes'])
   })
 
   it('is not drawn on an older server, for Meta’s number or an ended plan; with no number it offers to connect one', () => {

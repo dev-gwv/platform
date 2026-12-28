@@ -160,7 +160,7 @@ describe('assignments in the student app', () => {
       work_passed: 0,
     })
     expect(studentStateOf(withWork(), 'priya', NOW)!.how_points.join(' ')).toMatch(
-      /Assignment on time 500 \(late 250\)/,
+      /Mission on time 500 \(late 250\)/,
     )
   })
 })

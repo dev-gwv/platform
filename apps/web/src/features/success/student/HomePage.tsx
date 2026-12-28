@@ -5,9 +5,11 @@ import { cn } from '@/shared/ui/cn'
 import { ownName, sendQueue, tileOf, workByMission, type SendItem, type TileState } from './journey'
 import { CountingLine, JourneyCard } from './JourneyCard'
 import { nextStep, type NextStep } from './next-step'
+import { VideoRow } from './MissionVisuals'
 import { PointsRow } from './PointsSheet'
 import { Initials, TrackerTitle } from './StudentShell'
 import { CARD, OUTLINE, PRIMARY, QUIET, Tile, useNow, ZoomNameLine } from './ui'
+import { STUDENT_VIDEOS } from './videos'
 import { W, missionName, missionShort } from './words'
 
 /**
@@ -35,6 +37,7 @@ export function StudentHome({ s }: { s: StStudentState }) {
       {step && <NextStepCard s={s} step={step} now={now} />}
       {rest.length > 0 && <StillToSend items={rest} />}
       <MissionStrip s={s} />
+      <VideoRow title={W.home.videos} videos={STUDENT_VIDEOS} />
       <PointsRow lines={s.how_points} />
     </div>
   )
@@ -44,7 +47,7 @@ const sendTo = (a: StStudentAssignment) => ({ to: '/success/app/work/$id/send', 
 
 /** A weekly assignment's own title, when the coach wrote one (not the automatic "Mission 9 assignment"). */
 const ownTitle = (a: StStudentAssignment): string | null =>
-  a.mission_number !== null && a.title.trim() && !/^mission \d+ assignment$/i.test(a.title.trim()) ? a.title.trim() : null
+  a.mission_number !== null && a.title.trim() && !/^mission \d+( assignment)?$/i.test(a.title.trim()) ? a.title.trim() : null
 
 export function NextStepCard({ s, step, now }: { s: StStudentState; step: NextStep; now: number }) {
   if (step.kind === 'done') {

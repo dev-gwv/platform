@@ -80,7 +80,7 @@ const settings = (over: Partial<Record<string, unknown>> = {}, graduation: Parti
 describe('what a settings save would set off', () => {
   it('counts the certificates the new rule gives at once, without changing anything', () => {
     const d = finished()
-    // As it stands: every assignment sent -> Sneha and Priya.
+    // As it stands: every mission sent -> Sneha and Priya.
     expect(dryRun(d, {}, NOW).would_issue).toBe(2)
     // "Passed" instead of "sent": Priya's second is still waiting for a check.
     expect(dryRun(d, { settings: settings({}, { work: 'passed' }) }, NOW).would_issue).toBe(1)

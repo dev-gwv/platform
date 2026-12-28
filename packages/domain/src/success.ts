@@ -522,7 +522,7 @@ export function howPointsWork(s: SuccessSettings, withAssignments: boolean): str
   const lines = [`Come to the live ${n(p.live)}`, `Stay till the end +${n(p.till_end)}`]
   if (withAssignments) {
     lines.push(
-      `Assignment on time ${n(p.assignment)} (late ${n(Math.round((p.assignment * p.assignment_late_pct) / 100))})`,
+      `Mission on time ${n(p.assignment)} (late ${n(Math.round((p.assignment * p.assignment_late_pct) / 100))})`,
     )
     if (p.ai_bonus_max > 0) lines.push(`Quality bonus up to +${n(p.ai_bonus_max)}`)
   }

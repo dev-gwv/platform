@@ -1,0 +1,20 @@
+import { Tutorial, sleep } from './lib.mjs'
+import { withSpot, frozen } from './helpers.mjs'
+// Needs the tracker's demo batch: env TUT_EMAIL, TUT_PASSWORD (its studio's owner).
+const t = new Tutorial('success-students', { title: 'Add your students', subtitle: 'The whole batch from one file', steps: 5 })
+const p = await t.open({ email: process.env.TUT_EMAIL, password: process.env.TUT_PASSWORD })
+const h = withSpot(t)
+const dlg = p.getByRole('dialog').last()
+await t.goto('/ai/success?tab=students'); await p.getByRole('tab', { name: 'This week' }).waitFor({ timeout: 20000 }); await sleep(1200)
+await t.start(); await t.titleCard()
+const imp = p.getByRole('button', { name: 'Import list' })
+await t.step('Students, then Import list', imp, { hold: 200 }); await h.click(imp); await h.unspot()
+const pick = dlg.getByText('Choose a CSV file')
+await t.step('Choose your CSV file', pick, { hold: 200 }); await t.point(pick); await t.layer('ripple'); await dlg.locator('input[type=file]').setInputFiles(process.env.ST_CSV); await sleep(700)
+await t.step('Check the names it found', dlg.locator('ul').first(), { hold: 900 })
+const go = dlg.getByRole('button', { name: /^Import \d/ })
+await t.step('Press Import', go, { hold: 200 }); await h.click(go); await h.unspot(); await sleep(1200)
+const link = p.getByRole('button', { name: 'Copy join link' })
+await t.step('Copy the join link for your group', link, { hold: 200 }); await h.click(link)
+await t.endCard('Your batch is in')
+await t.stop(); frozen(t); t.build()

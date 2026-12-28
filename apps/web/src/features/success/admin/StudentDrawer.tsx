@@ -176,7 +176,7 @@ function Body({ member: m, batch, overview, fresh, of, onRemoved }: { member: St
         </section>
 
         <section className="space-y-3">
-          <h3 className="text-sm font-semibold text-muted-foreground">Live classes and assignments</h3>
+          <h3 className="text-sm font-semibold text-muted-foreground">Live classes and missions</h3>
           <p className="text-sm">{cameWords(m)}</p>
           {overview && <Work member={m} batch={batch} overview={overview} fresh={fresh} />}
         </section>
@@ -277,7 +277,7 @@ function Work({ member: m, batch, overview, fresh }: { member: StMember; batch: 
         </ul>
       )}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <p className="min-w-0 flex-1 basis-56 text-sm font-medium">{toGo ?? (lines.length ? `Everything is ${work === 'passed' ? 'passed' : 'sent'}.` : 'This batch has no assignments yet.')}</p>
+        <p className="min-w-0 flex-1 basis-56 text-sm font-medium">{toGo ?? (lines.length ? `Everything is ${work === 'passed' ? 'passed' : 'sent'}.` : 'This batch has no missions yet.')}</p>
         {nudge && (
           <Button asChild variant="outline" size="sm">
             <a href={nudge} target="_blank" rel="noreferrer">

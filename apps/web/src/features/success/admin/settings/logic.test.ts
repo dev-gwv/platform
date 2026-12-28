@@ -51,8 +51,8 @@ describe('the Settings rail', () => {
   })
 
   it('hides what an older server cannot save', () => {
-    expect(sectionsFor(true).map((x) => x.label)).toEqual(['Batch', 'Student list', 'Assignments and files', 'Points and graduation', 'Certificate'])
-    expect(sectionsFor(false).map((x) => x.label)).toEqual(['Batch', 'Student list', 'Assignments', 'Points'])
+    expect(sectionsFor(true).map((x) => x.label)).toEqual(['Batch', 'Student list', 'Work and files', 'Points and graduation', 'Certificate'])
+    expect(sectionsFor(false).map((x) => x.label)).toEqual(['Batch', 'Student list', 'Work', 'Points'])
     expect(sectionOf('certificate', false)).toBe('batch')
   })
 
@@ -304,11 +304,11 @@ describe('points and graduation', () => {
   const rule = DEFAULT_ST_GRADUATION
 
   it('says the rule in one live sentence', () => {
-    expect(ruleSentence(rule, { missions: 5, monthly: 1 })).toBe('To graduate, send every assignment (5 missions + 1 monthly).')
-    expect(ruleSentence(rule, { missions: 12, monthly: 0 })).toBe('To graduate, send every assignment (12 missions).')
-    expect(ruleSentence(rule, { missions: 0, monthly: 0 })).toBe('To graduate, send every assignment.')
+    expect(ruleSentence(rule, { missions: 5, monthly: 1 })).toBe('To graduate, send every mission (5 missions + 1 monthly).')
+    expect(ruleSentence(rule, { missions: 12, monthly: 0 })).toBe('To graduate, send every mission (12 missions).')
+    expect(ruleSentence(rule, { missions: 0, monthly: 0 })).toBe('To graduate, send every mission.')
     expect(ruleSentence({ ...rule, work: 'passed', may_miss: 2, min_attendance_pct: 75 }, { missions: 12, monthly: 1 })).toBe(
-      'To graduate, pass all but 2 of the assignments (12 missions + 1 monthly) and come to 75% of the live classes.',
+      'To graduate, pass all but 2 of the missions (12 missions + 1 monthly) and come to 75% of the live classes.',
     )
   })
 

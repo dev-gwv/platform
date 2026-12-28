@@ -70,9 +70,9 @@ export function reminderLink(origin: string, joinCode: string | null | undefined
 /** Where a student sends an assignment. */
 export const sendPath = (assignmentId: string): string => `/success/app/work/${assignmentId}/send`
 
-/** What an assignment is called in a message: "Mission 9 assignment", or a monthly one's own title in quotes. */
+/** What an assignment is called in a message: "Mission 9", or a monthly one's own title in quotes. */
 export const assignmentCalled = (missionNumber: number | null, title: string): string =>
-  missionNumber !== null ? `Mission ${missionNumber} assignment` : `“${title.trim()}”`
+  missionNumber !== null ? `Mission ${missionNumber}` : `“${title.trim()}”`
 
 // ── the words, in English or Hindi, ours or the studio's own (0352) ────
 
@@ -101,14 +101,14 @@ export const REMINDER_DETAILS: Record<ReminderText, readonly string[]> = {
 export const REMINDER_DEFAULTS: Record<ReminderLanguage, Record<ReminderText, string>> = {
   en: {
     class: 'Hi {{first_name}}, {{class}} is today at {{time}}.\nJoin the live class here:\n{{zoom_link}}\nYour app:\n{{app_link}}',
-    assignment: 'Hi {{first_name}}, your {{assignment}} is still to send. {{due}} Send it here:\n{{send_link}}',
-    redo: 'Hi {{first_name}}, please send your {{assignment}} again. The note on what to change is in your app:\n{{send_link}}',
+    assignment: 'Hi {{first_name}}, {{assignment}} is still to complete. {{due}} Submit your work here:\n{{send_link}}',
+    redo: 'Hi {{first_name}}, please send {{assignment}} again. The note on what to change is in your app:\n{{send_link}}',
     at_risk: 'Hi {{first_name}}, we missed you at the last two live classes of {{course}}. {{recording}}\n{{app_link}}\nSee you at the next live class!',
   },
   hi: {
     class: 'नमस्ते {{first_name}}, {{class}} की लाइव क्लास आज {{time}} है।\nलाइव क्लास यहाँ से जॉइन करें:\n{{zoom_link}}\nआपका ऐप:\n{{app_link}}',
-    assignment: 'नमस्ते {{first_name}}, आपका {{assignment}} भेजना अभी बाकी है। {{due}} यहाँ भेजें:\n{{send_link}}',
-    redo: 'नमस्ते {{first_name}}, कृपया अपना {{assignment}} दोबारा भेजें। क्या बदलना है, यह आपके ऐप में लिखा है:\n{{send_link}}',
+    assignment: 'नमस्ते {{first_name}}, {{assignment}} पूरा करना अभी बाकी है। {{due}} अपना काम यहाँ भेजें:\n{{send_link}}',
+    redo: 'नमस्ते {{first_name}}, कृपया {{assignment}} दोबारा भेजें। क्या बदलना है, यह आपके ऐप में लिखा है:\n{{send_link}}',
     at_risk: 'नमस्ते {{first_name}}, {{course}} की पिछली दो लाइव क्लास में हमें आपकी कमी महसूस हुई। {{recording}}\n{{app_link}}\nअगली लाइव क्लास में मिलते हैं!',
   },
 }
@@ -233,8 +233,7 @@ export function assignmentWords(
   byItself = false,
   w: ReminderWords = OUR_WORDS,
 ): string {
-  const assignment = w.language === 'hi' ? a.what.replace(/^(Mission \d+) assignment$/, '$1 असाइनमेंट') : a.what
-  const details = { first_name: firstOf(name), assignment, due: dueWords(a.dueAt, now, w.language), send_link: a.link }
+  const details = { first_name: firstOf(name), assignment: a.what, due: dueWords(a.dueAt, now, w.language), send_link: a.link }
   return message(w, state === 'redo' ? 'redo' : 'assignment', details, byItself)
 }
 

@@ -212,7 +212,7 @@ describe('the automatic assignment and the Next line', () => {
       nextLine(testOverview({ batch, missions: [nine, ten] }), nine, [auto], now)
     expect(line(testMission(10, null))).toMatchObject({ text: 'Next: Mission 10 · Title 10', missing: { text: 'No date yet', label: 'Set it', action: 'mission' } })
     expect(line(testMission(10, '2026-12-27T20:00'), testBatch())?.missing).toEqual({ text: 'No Zoom link', label: 'Add', action: 'zoom' })
-    expect(line(testMission(10, '2026-12-27T20:00'))?.missing).toEqual({ text: 'The assignment is still the automatic one', label: 'Write it', action: 'assignment' })
+    expect(line(testMission(10, '2026-12-27T20:00'))?.missing).toEqual({ text: 'What to submit is not written yet', label: 'Write it', action: 'assignment' })
     const written = nextLine(
       testOverview({ batch: testBatch({ join_url: 'https://zoom.us/j/81234567890' }), missions: [nine, testMission(10, '2026-12-27T20:00')] }),
       nine,
@@ -300,13 +300,13 @@ describe('Needs you', () => {
 describe('graduation, the end of the course and a new batch', () => {
   it('says how the batch stands in one line', () => {
     const o = testOverview({
-      graduation: { graduated: 2, waiting: 0, close: 4, behind: 3, rule: 'To graduate, send every assignment.', counting: 0 },
+      graduation: { graduated: 2, waiting: 0, close: 4, behind: 3, rule: 'To graduate, send every mission.', counting: 0 },
       mission_last: 12,
       course: { done: false, last_live_at: new Date('2027-01-10T20:00:00+05:30').toISOString(), planned: 12, made: 12 },
     })
     expect(graduationLine(o)).toEqual({
-      counts: '2 graduated · 4 are one or two assignments away · 3 behind',
-      rule: 'To graduate, send every assignment.',
+      counts: '2 graduated · 4 are one or two missions away · 3 behind',
+      rule: 'To graduate, send every mission.',
       starts: 'Certificates start after Mission 12 · Sun 10 Jan',
     })
     expect(graduationLine(testOverview())?.counts).toBe('Nobody has graduated yet')
@@ -376,9 +376,9 @@ describe('a row on Missions', () => {
   it('says what goes with a mission before it is removed', () => {
     const m = ran(9, '2026-12-20T20:00', { work: { id: testMission(9, null).work!.id, submitted: 7, passed: 3, to_check: 0, due_at: due } })
     expect(removeMissionWords(m, true)).toBe(
-      'This takes away its attendance, its assignment and 7 students’ sent work. Students who have then sent everything get their certificates.',
+      'This takes away its attendance, its work and 7 students’ sent work. Students who have then sent everything get their certificates.',
     )
-    expect(removeMissionWords(testMission(10, null), false)).toBe('This takes away its attendance and its assignment.')
+    expect(removeMissionWords(testMission(10, null), false)).toBe('This takes away its attendance and what it asks for.')
   })
 
   it('says before an assignment is removed that it can give certificates at once', () => {

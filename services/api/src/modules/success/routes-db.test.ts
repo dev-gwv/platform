@@ -369,7 +369,7 @@ async function printedBefore(member: string, name: string) {
 }
 const nameOf = async (member: string) => (await q<{ name: string }>(`select name from st_members where id = $1`, [member]))[0]!.name
 const studioFiles = async () => (await q<{ n: number }>(`select count(*)::int as n from files where company_id = $1`, [STUDIO]))[0]!.n
-/** A student put straight into a batch, with every assignment of it already sent (waiting for the coach). */
+/** A student put straight into a batch, with every mission of it already sent (waiting for the coach). */
 async function finished(batch: string, name: string, phone: string, paid: boolean, only?: number): Promise<string> {
   const [m] = await q<{ id: string }>(
     `insert into st_members (company_id, batch_id, name, phone_norm, source, paid, created_at)
@@ -1195,7 +1195,7 @@ describe('the AI check, when a send was not stored or has been sent too often', 
     expect(seen).toHaveLength(2)
   })
 
-  it('says an assignment sent more than five times is the coach’s for good -- not that today’s three checks are used', async () => {
+  it('says an sent more than five times is the coach’s for good -- not that today’s three checks are used', async () => {
     const seen: unknown[] = []
     aiCheckDeps.client = fakeAi({ verdict: 'passed', score: 8, criteria: [], summary: 'Lovely.' }, seen)
     // Five sends so far, the first of them days ago: none of today's checks has been used.

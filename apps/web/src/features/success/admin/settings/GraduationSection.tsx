@@ -82,16 +82,16 @@ export function GraduationSection({ batch, overview, fresh }: { batch: StBatch; 
           <Field label="Stayed till the end">
             <Input {...box('till_end')} />
           </Field>
-          <Field label="Assignment on time">
+          <Field label="Mission on time">
             <Input {...box('assignment')} />
           </Field>
         </div>
         <p className="text-sm">
-          A mission is worth up to {total.toLocaleString('en-IN')} points. Assignment: {pointsWords(p).replace(/^On time/, 'on time')}.
+          A mission is worth up to {total.toLocaleString('en-IN')} points. Submitted work: {pointsWords(p).replace(/^On time/, 'on time')}.
         </p>
         <More open={morePoints} onToggle={() => setMorePoints((o) => !o)}>
           <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="A late assignment earns (%)">
+            <Field label="A late mission earns (%)">
               <Input {...box('late_pct')} />
             </Field>
             <Field label="Quality bonus, up to">
@@ -121,9 +121,9 @@ export function GraduationSection({ batch, overview, fresh }: { batch: StBatch; 
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <span className="text-sm font-medium">An assignment counts once it is</span>
+            <span className="text-sm font-medium">A mission counts once its work is</span>
             <Segmented
-              label="An assignment counts once it is"
+              label="A mission counts once its work is"
               value={f.work}
               onChange={(work) => set((prev) => ({ ...prev, work }))}
               options={[
@@ -139,9 +139,9 @@ export function GraduationSection({ batch, overview, fresh }: { batch: StBatch; 
           <More open={moreRule} onToggle={() => setMoreRule((o) => !o)}>
             <div className="flex flex-col gap-3">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <span className="text-sm font-medium">Assignments a student may miss</span>
+                <span className="text-sm font-medium">Missions a student may miss</span>
                 <Segmented
-                  label="Assignments a student may miss"
+                  label="Missions a student may miss"
                   value={String(Math.min(5, f.may_miss))}
                   onChange={(v) => set((prev) => ({ ...prev, may_miss: Number(v) }))}
                   options={[0, 1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: n === 0 ? 'None' : String(n) }))}

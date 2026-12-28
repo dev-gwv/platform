@@ -224,7 +224,7 @@ describe('nothing is held against anyone before the data is in', () => {
     const s = studentStateOf(d, 'priya', NOW)!
     expect(s.help).toEqual({ whatsapp: '9811100000', email: 'help@studio.test' })
     expect(s.keep_files_days).toBe(14)
-    expect(s.graduation).toMatchObject({ total: 3, done: 0, needed: 3, left: 3, pct: 0, rule: 'To graduate, send every assignment.', blocked: null, certificate: null, name_fix_left: false })
+    expect(s.graduation).toMatchObject({ total: 3, done: 0, needed: 3, left: 3, pct: 0, rule: 'To graduate, send every mission.', blocked: null, certificate: null, name_fix_left: false })
     // The old 80% line is still sent for a phone that has not updated, and nothing else reads it.
     expect(s.progress.certificate_pct).toBe(80)
   })
@@ -298,7 +298,7 @@ describe('the admin overview', () => {
     d.submissions.push(submissionRow('r1', 'a1', 'rohan', 'needs_redo', { files: [], files_meta: [] }))
     const o = overviewOf(d, NOW, false, 'reader@sa.test')
     // Attendance is not asked here, so nobody's certificate waits for a class to be counted.
-    expect(o.graduation).toEqual({ graduated: 1, waiting: 1, close: 0, behind: 1, rule: 'To graduate, send every assignment.', counting: 0 })
+    expect(o.graduation).toEqual({ graduated: 1, waiting: 1, close: 0, behind: 1, rule: 'To graduate, send every mission.', counting: 0 })
     expect(o.course).toEqual({ done: true, last_live_at: live(3), planned: 3, made: 3 })
     expect(o.needs.filter((n) => n.kind === 'finished')).toEqual([{ kind: 'finished', count: 1, reason: 'coach', missions: [], days: null }])
     expect(o.batch.certificate_saved).toBe(true)

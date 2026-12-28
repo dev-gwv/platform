@@ -48,3 +48,8 @@ Write `t-<key>.mjs` (copy a close one), add its lines to `vo.mjs` and its
 captions to `hi.mjs`, record both languages, then add the key to `TUTORIALS`
 (with `hi: { title, blurb }`), `SHIPPED`, and — if it belongs in the guide — a
 chapter in `features/help/guide.ts`.
+
+## The Success Tracker's
+`t-st-*.mjs` film the student app upright, as on a phone (`phone: true`, sign-in in `st-student.mjs`); `t-success-*.mjs`
+film the admin's. Both need a demo batch in a local database: `ST_JOIN`, `ST_PHONE`, `ST_JOIN_DONE`, `ST_PHONE_DONE`,
+`ST_PHOTOS`, `ST_CSV`, `ST_ZOOM`, `TUT_EMAIL`, `TUT_PASSWORD`. `TUT_LOCAL=1` lets a built page reach an API on localhost.

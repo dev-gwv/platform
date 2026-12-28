@@ -25,7 +25,7 @@ export function FilesSection({ batch, overview, fresh }: { batch: StBatch; overv
 
   return (
     <SectionFrame
-      title={fresh ? 'Assignments and files' : 'Assignments'}
+      title={fresh ? 'Work and files' : 'Work'}
       dirty={dirty}
       kept={kept}
       busy={careful.busy}

@@ -1,10 +1,12 @@
 import { Link } from '@tanstack/react-router'
-import { Award, BookOpen, CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, PlayCircle, Upload, Video, type LucideIcon } from 'lucide-react'
+import { Award, CalendarDays, Check, ChevronLeft, ChevronRight, Clock3, PlayCircle, Upload, Video, type LucideIcon } from 'lucide-react'
 import type { StStudentAssignment, StStudentMission, StStudentState } from '@ipc/contracts'
 import { cn } from '@/shared/ui/cn'
 import { coachLink } from './coach'
-import { isToSend, monthlyGroups, ownName, workByMission } from './journey'
+import { isToSend, monthlyGroups, ownName, tileOf, workByMission } from './journey'
 import { earnedParts, missionRow, pointRules, workWords, type EarnedPart, type RowIcon } from './missions'
+import { MissionCover, MissionHero, MissionPath } from './MissionVisuals'
+import { studentVideo } from './videos'
 import { AssignmentCard } from './WorkCards'
 import { CARD, CoachButton, EYEBROW, OUTLINE, PRIMARY, Tile, useNow, ZoomNameLine, type TileTone } from './ui'
 import { dayGap, isOver, joinableNow, minutesWords, monthName, whenWords } from './when'
@@ -40,20 +42,23 @@ export function StudentMissions({ s }: { s: StStudentState }) {
       )}
       <section className="space-y-2.5">
         {(monthly.now.length > 0 || monthly.other.length > 0) && <h2 className={EYEBROW}>{W.missions.weekly}</h2>}
-        <ol className="space-y-2.5">
+        <ol className="grid grid-cols-2 gap-3">
           {s.missions.map((m) => {
             const row = missionRow(m, work.get(m.number), now)
-            const look = ROW_ICON[row.icon]
+            // The mission's own tick: its work is in, whatever became of the live class.
+            const look = ROW_ICON[tileOf(m, work.get(m.number)) === 'done' ? 'done' : row.icon]
             return (
               <li key={m.number}>
-                <Link to="/success/app/missions/$n" params={{ n: String(m.number) }} className={ROW}>
-                  <Tile icon={look.icon} tone={look.tone} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] text-muted-foreground">{W.missions.rowDate(m.number, m.live_at)}</span>
-                    <span className="block truncate text-[16px] font-semibold">{m.title}</span>
-                    <span className="line-clamp-2 text-[14px] leading-snug text-muted-foreground">{row.line}</span>
+                <Link to="/success/app/missions/$n" params={{ n: String(m.number) }} className="block h-full overflow-hidden rounded-2xl border border-border bg-card shadow-sm active:opacity-90">
+                  <span className="relative block">
+                    <MissionCover n={m.number} title={m.title} dim={row.icon === 'later'} className="h-[104px] w-full" />
+                    <Tile icon={look.icon} tone={look.tone} className="absolute right-2 top-2 size-[34px] rounded-full shadow" />
                   </span>
-                  <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                  <span className="block px-3 pb-3 pt-2">
+                    <span className="block text-[13px] text-muted-foreground">{W.missions.rowDate(m.number, m.live_at)}</span>
+                    <span className="line-clamp-2 text-[15px] font-semibold leading-tight">{m.title}</span>
+                    <span className="sr-only">{row.line}</span>
+                  </span>
                 </Link>
               </li>
             )
@@ -125,17 +130,14 @@ export function StudentMission({ s, n }: { s: StStudentState; n: number }) {
         </p>
         <h1 className="mt-0.5 break-words text-[26px] font-bold leading-tight tracking-tight">{m.title}</h1>
       </div>
+      <MissionHero m={m} fallback={studentVideo('st-mission')} />
+      <MissionPath s={s} m={m} a={work} />
 
       <LiveCard s={s} m={m} now={now} />
       {work && <AssignmentCard a={work} s={s} now={now} />}
       {parts.length > 0 && <EarnedLine parts={parts} />}
 
-      {(m.recording_url || m.how_to_url) && (
-        <section className="space-y-2.5">
-          {m.recording_url && <LinkRow href={m.recording_url} icon={PlayCircle} label={W.live.recording} />}
-          {m.how_to_url && <LinkRow href={m.how_to_url} icon={BookOpen} label={W.live.howTo} />}
-        </section>
-      )}
+      {m.recording_url && <LinkRow href={m.recording_url} icon={PlayCircle} label={W.live.recording} />}
     </div>
   )
 }

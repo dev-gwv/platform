@@ -22,6 +22,7 @@ interface Form {
   zoom: string
   recording: string
   howto: string
+  howtoHi: string
 }
 
 function formOf(m: OvMission | null, nextNumber: number, guess: string | null): Form {
@@ -37,6 +38,7 @@ function formOf(m: OvMission | null, nextNumber: number, guess: string | null): 
     zoom: m?.zoom_meeting_id ?? '',
     recording: m?.recording_url ?? '',
     howto: m?.how_to_url ?? '',
+    howtoHi: m?.how_to_hi_url ?? '',
   }
 }
 
@@ -86,6 +88,7 @@ export function MissionDialog({
       zoom_meeting_id: f.ownZoom ? (linkId ?? (f.zoom.replace(/\D/g, '') || null)) : null,
       recording_url: f.recording.trim() || null,
       how_to_url: f.howto.trim() || null,
+      how_to_hi_url: f.howtoHi.trim() || null,
     }
     const done = {
       onSuccess: () => {
@@ -162,13 +165,20 @@ export function MissionDialog({
             <Input value={f.recording} onChange={set('recording')} placeholder="https://youtu.be/…" />
           </Field>
 
+          {/* What to do, shown instead of written: students see it first, in their own language. */}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Video: what to do (English)">
+              <Input value={f.howto} onChange={set('howto')} placeholder="https://youtu.be/…" />
+            </Field>
+            <Field label="Video: what to do (हिन्दी)">
+              <Input value={f.howtoHi} onChange={set('howtoHi')} placeholder="https://youtu.be/…" />
+            </Field>
+          </div>
+
           {more ? (
             <div className="grid gap-3 sm:grid-cols-[120px_1fr]">
               <Field label="Mission number">
                 <Input inputMode="numeric" value={f.number} onChange={set('number')} aria-invalid={!Number(f.number)} />
-              </Field>
-              <Field label="How-to link">
-                <Input value={f.howto} onChange={set('howto')} placeholder="https://…" />
               </Field>
             </div>
           ) : (

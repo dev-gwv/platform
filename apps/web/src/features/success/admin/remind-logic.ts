@@ -220,7 +220,7 @@ export const anythingWaits = (state: State): boolean =>
 
 export const REMINDER_SWITCHES: { key: StReminderKind; label: string }[] = [
   { key: 'class', label: 'Before the live class' },
-  { key: 'assignment', label: 'The day before an assignment is due' },
+  { key: 'assignment', label: 'The day before a mission is due' },
   { key: 'at_risk', label: 'After two missed classes' },
 ]
 

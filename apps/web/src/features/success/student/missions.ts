@@ -35,6 +35,19 @@ export function missionRow(m: StStudentMission, a: StStudentAssignment | undefin
   return { icon, line }
 }
 
+export type StepState = 'done' | 'now' | 'later'
+
+/** Where a mission stands on its three steps: the live class, the work, complete. `counts`: it is one of the missions the ring counts. */
+export function missionStage(m: StStudentMission, a: StStudentAssignment | undefined, counts: boolean): { live: StepState; work: StepState; done: StepState } {
+  const sub = a?.submission
+  const sent = !!sub && sub.status !== 'needs_redo'
+  const over = liveIsOver(m)
+  // A class not counted for them is behind them, not done: no tick that is not true.
+  const live: StepState = m.state === 'done' || m.state === 'left' ? 'done' : over ? 'later' : 'now'
+  const work: StepState = sent ? 'done' : a && isToSend(a) && live !== 'now' ? 'now' : 'later'
+  return { live, work, done: counts ? 'done' : sent ? 'now' : 'later' }
+}
+
 /** The batch's point values, read from the lines the server sends ("Come to the live 300"). */
 export interface PointRules {
   live: number | null
@@ -55,7 +68,7 @@ export function pointRules(lines: ReadonlyArray<string>): PointRules {
     let m: RegExpExecArray | null
     if ((m = /^Come to the live\D*([\d,]+)$/i.exec(line))) r.live = toNumber(m[1])
     else if ((m = /^Stay till the end\D*([\d,]+)$/i.exec(line))) r.tillEnd = toNumber(m[1])
-    else if ((m = /^Assignment on time\s+([\d,]+)(?:\s*\(late\s+([\d,]+)\))?$/i.exec(line))) {
+    else if ((m = /^(?:Assignment|Mission) on time\s+([\d,]+)(?:\s*\(late\s+([\d,]+)\))?$/i.exec(line))) {
       r.work = toNumber(m[1])
       r.late = toNumber(m[2])
     } else if ((m = /^Quality bonus up to\D*([\d,]+)$/i.exec(line))) r.bonus = toNumber(m[1])

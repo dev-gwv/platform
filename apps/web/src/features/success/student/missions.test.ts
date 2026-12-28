@@ -9,10 +9,10 @@ describe('a mission in one line', () => {
   const line = (...a: Parameters<typeof missionRow>) => missionRow(...a).line
 
   it('says the live class and the assignment in a few words', () => {
-    expect(line(mission(9, 'done'), work(9, { submission: sub('needs_review') }), NOW)).toBe('Came · assignment sent')
-    expect(line(mission(9, 'done'), work(9, { submission: sub('passed') }), NOW)).toBe('Came · assignment passed')
-    expect(line(mission(9, 'done'), work(9), NOW)).toBe('Came · assignment to send')
-    expect(line(mission(9, 'left'), work(9, { submission: sub('needs_redo') }), NOW)).toBe('Left early · send the assignment again')
+    expect(line(mission(9, 'done'), work(9, { submission: sub('needs_review') }), NOW)).toBe('Came · sent')
+    expect(line(mission(9, 'done'), work(9, { submission: sub('passed') }), NOW)).toBe('Came · complete')
+    expect(line(mission(9, 'done'), work(9), NOW)).toBe('Came · to complete')
+    expect(line(mission(9, 'left'), work(9, { submission: sub('needs_redo') }), NOW)).toBe('Left early · send it again')
     expect(line(mission(9, 'done'), undefined, NOW)).toBe('Came')
   })
 
@@ -22,7 +22,7 @@ describe('a mission in one line', () => {
     expect(line(mission(3, 'before'), undefined, NOW)).toBe('Before you joined')
     expect(line(mission(5, 'missed'), work(5, { open: false }), NOW)).toBe('You were not counted in this live class')
     expect(line(mission(5, 'left'), undefined, NOW)).toBe('You left before the end')
-    expect(line(mission(5, 'missed'), work(5, { submission: sub('passed') }), NOW)).toBe('Not counted · assignment passed')
+    expect(line(mission(5, 'missed'), work(5, { submission: sub('passed') }), NOW)).toBe('Not counted · complete')
     for (const st of ['done', 'left', 'missed', 'next', 'later', 'live', 'pending', 'before'] as const)
       expect(line(mission(1, st, { live_at: ist('2026-12-27', '20:00') }), work(1), NOW)).not.toMatch(/missed|late|0%/i)
   })
@@ -63,20 +63,20 @@ describe('points', () => {
     expect(pointRules(['Something new 40']).other).toEqual(['Something new 40'])
   })
 
-  const rules = pointRules(['Come to the live 300', 'Stay till the end +100', 'Assignment on time 500 (late 250)', 'Quality bonus up to +100'])
+  const rules = pointRules(['Come to the live 300', 'Stay till the end +100', 'Mission on time 500 (late 250)', 'Quality bonus up to +100'])
   const words = (...a: Parameters<typeof earnedParts>) => earnedParts(...a).map(earnedWords).join(' · ')
 
   it('says what a mission earned in one line', () => {
-    expect(words(mission(9, 'done', { points: 400 }), work(9, { submission: sub('needs_review') }), rules)).toBe('Live class 300 ✓ · Till the end 100 ✓ · Assignment 500 waiting')
-    expect(words(mission(9, 'done', { points: 980 }), work(9, { submission: sub('passed') }), rules)).toBe('Live class 300 ✓ · Till the end 100 ✓ · Assignment 580 ✓')
-    expect(words(mission(9, 'left', { points: 550 }), work(9, { submission: sub('passed') }), rules)).toBe('Live class 300 ✓ · Till the end not this time · Assignment 250 ✓')
-    expect(words(mission(9, 'done', { points: 400 }), work(9), rules)).toBe('Live class 300 ✓ · Till the end 100 ✓ · Assignment 500 to earn')
+    expect(words(mission(9, 'done', { points: 400 }), work(9, { submission: sub('needs_review') }), rules)).toBe('Live class 300 ✓ · Till the end 100 ✓ · Mission 500 waiting')
+    expect(words(mission(9, 'done', { points: 980 }), work(9, { submission: sub('passed') }), rules)).toBe('Live class 300 ✓ · Till the end 100 ✓ · Mission 580 ✓')
+    expect(words(mission(9, 'left', { points: 550 }), work(9, { submission: sub('passed') }), rules)).toBe('Live class 300 ✓ · Till the end not this time · Mission 250 ✓')
+    expect(words(mission(9, 'done', { points: 400 }), work(9), rules)).toBe('Live class 300 ✓ · Till the end 100 ✓ · Mission 500 to earn')
   })
 
   it('never prints a zero or a miss', () => {
-    expect(words(mission(5, 'missed', { points: 0 }), work(5), rules)).toBe('Live class not counted · Assignment 500 to earn')
-    expect(words(mission(3, 'before'), work(3, { submission: sub('passed') }), rules)).toBe('Assignment ✓')
-    expect(words(mission(9, 'pending'), work(9, { open: false }), rules)).toBe('Live class 300 waiting · Till the end 100 waiting · Assignment 500 to earn')
+    expect(words(mission(5, 'missed', { points: 0 }), work(5), rules)).toBe('Live class not counted · Mission 500 to earn')
+    expect(words(mission(3, 'before'), work(3, { submission: sub('passed') }), rules)).toBe('Mission ✓')
+    expect(words(mission(9, 'pending'), work(9, { open: false }), rules)).toBe('Live class 300 waiting · Till the end 100 waiting · Mission 500 to earn')
     expect(words(mission(10, 'next'), undefined, rules)).toBe('Live class 300 to earn · Till the end 100 to earn')
   })
 })

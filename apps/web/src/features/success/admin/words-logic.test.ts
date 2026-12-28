@@ -34,10 +34,10 @@ describe('editing what the reminders say (0352)', () => {
     expect(sampleOf(OURS, 'class', 'M', NOW)).toContain('today at 8 pm')
   })
   it('the by-hand WhatsApp buttons change only once the studio changes the words', () => {
-    const about = { what: 'Mission 9 assignment', dueAt: null, link: 'https://x.in/success' }
+    const about = { what: 'Mission 9', dueAt: null, link: 'https://x.in/success' }
     const r = { name: 'Priya Shah', state: 'none' as const }
     expect(nudgeWords(r, about, NOW, OURS)).toBe(nudgeWords(r, about, NOW))
-    expect(nudgeWords(r, about, NOW, { ...OURS, language: 'hi' })).toMatch(/^नमस्ते Priya, आपका Mission 9 असाइनमेंट/)
+    expect(nudgeWords(r, about, NOW, { ...OURS, language: 'hi' })).toMatch(/^नमस्ते Priya, Mission 9 पूरा करना/)
     const risk = { id: 'a', name: 'Priya', phone: null, reason: 'Missed missions 7 and 8' } as Parameters<typeof atRiskWords>[0]
     expect(atRiskWords(risk, 'Mastery', 'https://x.in', [], { ...OURS, en: { at_risk: 'Come back, {{first_name}}!' } })).toBe('Come back, Priya!')
   })

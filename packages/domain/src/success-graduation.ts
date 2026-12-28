@@ -165,7 +165,7 @@ export function graduationOf(rule: GraduationRule, input: GraduationInput): Grad
 /** The rule in one plain sentence, for the student and for Settings. */
 export function graduationWords(rule: GraduationRule): string {
   const what = rule.work === 'passed' ? 'pass' : 'send'
-  const many = rule.may_miss > 0 ? `all but ${rule.may_miss} of the assignments` : 'every assignment'
+  const many = rule.may_miss > 0 ? `all but ${rule.may_miss} of the missions` : 'every mission'
   const lives = rule.min_attendance_pct > 0 ? ` and come to ${rule.min_attendance_pct}% of the lives` : ''
   return `To graduate, ${what} ${many}${lives}.`
 }

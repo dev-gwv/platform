@@ -137,11 +137,11 @@ export function AssignmentDialog({
       { batchId: batch.id, id: assignment?.id ?? null, body },
       {
         onSuccess: () => {
-          toast.success(assignment ? 'Assignment saved.' : 'Assignment added.')
+          toast.success(assignment ? 'Saved.' : 'Added.')
           onOpenChange(false)
         },
         onError: (e) =>
-          toast.error(e instanceof ApiError ? e.message : 'We could not save the assignment.'),
+          toast.error(e instanceof ApiError ? e.message : 'We could not save it.'),
       },
     )
   }
@@ -157,25 +157,25 @@ export function AssignmentDialog({
     if (!yes) return
     remove.mutate(assignment.id, {
       onSuccess: () => {
-        toast.success('Assignment removed.')
+        toast.success('Removed.')
         onOpenChange(false)
       },
-      onError: (e) => toast.error(e instanceof ApiError ? e.message : 'We could not remove the assignment.'),
+      onError: (e) => toast.error(e instanceof ApiError ? e.message : 'We could not remove it.'),
     })
   }
 
   const heading = assignment
-    ? 'Edit assignment'
+    ? 'Edit what to submit'
     : kind === 'monthly'
-      ? 'New monthly assignment'
-      : `Assignment for Mission ${mission?.number ?? ''}`
+      ? 'New monthly mission'
+      : `What to submit · Mission ${mission?.number ?? ''}`
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {/* The form scrolls inside; the title and the buttons at the foot stay where they are. */}
       <DialogContent title={heading} className="flex max-w-2xl flex-col overflow-hidden pb-0">
         <div className="-mx-4 min-h-0 flex-1 overflow-y-auto px-4 pb-1">
         {failed ? (
-          <ErrorState message="The assignment did not load." {...(onRetry ? { onRetry } : {})} />
+          <ErrorState message="This did not load." {...(onRetry ? { onRetry } : {})} />
         ) : loading ? (
           <div className="space-y-3" role="status" aria-label="Loading">
             <Skeleton className="h-9" />
@@ -375,7 +375,7 @@ export function AssignmentDialog({
             Cancel
           </Button>
           <Button disabled={save.isPending || missing || loading || failed} onClick={submit}>
-            {assignment ? 'Save' : 'Add assignment'}
+            {assignment ? 'Save' : 'Add'}
           </Button>
         </DialogFooter>
       </DialogContent>

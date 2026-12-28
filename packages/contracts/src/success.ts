@@ -273,6 +273,8 @@ export const stMission = z.object({
   join_url: z.string().nullable(),
   recording_url: z.string().nullable(),
   how_to_url: z.string().nullable(),
+  /** The mission's own video in Hindi (0353); `how_to_url` is the English one. */
+  how_to_hi_url: z.string().nullable().default(null),
   attendance_source: z.enum(['csv', 'zoom', 'manual']).nullable(),
   zoom_synced_at: isoDateTime.nullable(),
   zoom_sync_error: z.string().nullable(),
@@ -290,6 +292,7 @@ export const stMissionRequest = z.object({
   join_url: optUrl,
   recording_url: optUrl,
   how_to_url: optUrl,
+  how_to_hi_url: optUrl,
 })
 
 // ── Graduation and certificates (0344) ─────────────────────────────────
@@ -703,6 +706,8 @@ export const stStudentMission = z.object({
   join_url: z.string().nullable(),
   recording_url: z.string().nullable(),
   how_to_url: z.string().nullable(),
+  /** The mission's own video in Hindi (0353). */
+  how_to_hi_url: z.string().nullable().default(null),
   points: z.number().int(),
   possible: z.number().int(),
   attendance: z

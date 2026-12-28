@@ -1,0 +1,10 @@
+import { student } from './st-student.mjs'
+const { t, p, done } = await student('st-live', { title: 'Join the live class', subtitle: 'One tap on class day', steps: 4 })
+await t.start(); await t.titleCard()
+const card = p.locator('section.border-2').first()
+await t.step('Class day: see when it starts', card, { hold: 800 })
+await t.step('Keep this name in Zoom', card.getByText(/In Zoom, keep your name/), { hold: 900 })
+const join = card.getByRole('link', { name: 'Join the live class' })
+await t.step('Tap Join the live class', join, { hold: 500 }); await t.point(join); await t.layer('ripple')
+await t.step('Stay till the end for full points', p.locator('dl').first(), { hold: 900 })
+await done('See you in class')

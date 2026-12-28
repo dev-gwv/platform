@@ -163,8 +163,8 @@ function attendanceStep(o: Ov, m: OvMission, now: number): Step {
 }
 
 function assignmentStep(o: Ov, m: OvMission, now: number): Step {
-  const base = { key: 'assignment', title: 'Assignment' } as const
-  if (!m.work) return { ...base, sentence: 'No assignment yet', tone: 'neutral', button: { label: 'Write it', action: 'assignment' } }
+  const base = { key: 'assignment', title: 'Work sent' } as const
+  if (!m.work) return { ...base, sentence: 'No work asked yet', tone: 'neutral', button: { label: 'Write it', action: 'assignment' } }
   const edit: StepButton = { label: 'Edit', action: 'assignment' }
   if (!liveClock(m, now).started) return { ...base, sentence: 'Opens after the live class', tone: 'neutral', quiet: edit }
   const due = dueShort(m.work.due_at, now)
@@ -256,7 +256,7 @@ export function nextLine(
     : !(next.join_url ?? o.batch.join_url)
       ? { text: 'No Zoom link', label: 'Add', action: 'zoom' }
       : own && isAutomatic(own)
-        ? { text: 'The assignment is still the automatic one', label: 'Write it', action: 'assignment' }
+        ? { text: 'What to submit is not written yet', label: 'Write it', action: 'assignment' }
         : null
   return { text, missing, mission: next }
 }
@@ -428,7 +428,7 @@ export function needRows(needs: ReadonlyArray<StNeed>, all: boolean, card: OvMis
 // ── Graduation, in one line ────────────────────────────────────────────
 
 export interface GraduationLine {
-  /** "2 graduated · 4 are one or two assignments away · 3 behind". */
+  /** "2 graduated · 4 are one or two missions away · 3 behind". */
   counts: string
   /** The rule, as the batch has it. */
   rule: string
@@ -442,7 +442,7 @@ export function graduationLine(o: Pick<Ov, 'graduation' | 'course' | 'mission_la
   if (!g.rule) return null
   const parts = [
     g.graduated > 0 ? `${g.graduated} graduated` : null,
-    g.close > 0 ? `${g.close} ${g.close === 1 ? 'is' : 'are'} one or two assignments away` : null,
+    g.close > 0 ? `${g.close} ${g.close === 1 ? 'is' : 'are'} one or two missions away` : null,
     g.behind > 0 ? `${g.behind} behind` : null,
   ].filter(Boolean)
   const allMade = o.course.made >= o.course.planned
@@ -579,9 +579,9 @@ export function removeMissionWords(m: Pick<OvMission, 'work'>, givesNow: boolean
   const sends = m.work?.submitted ?? 0
   const what =
     sends > 0
-      ? `its attendance, its assignment and ${sends === 1 ? '1 student’s' : `${sends} students’`} sent work`
+      ? `its attendance, its work and ${sends === 1 ? '1 student’s' : `${sends} students’`} sent work`
       : m.work
-        ? 'its attendance and its assignment'
+        ? 'its attendance and what it asks for'
         : 'its attendance'
   return `This takes away ${what}.${givesNow && m.work ? THEN_CERTIFICATES : ''}`
 }

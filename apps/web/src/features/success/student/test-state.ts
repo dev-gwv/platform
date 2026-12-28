@@ -17,6 +17,7 @@ export function mission(number: number, state: StStudentMission['state'], over: 
     join_url: null,
     recording_url: null,
     how_to_url: null,
+    how_to_hi_url: null,
     points: 0,
     possible: 0,
     attendance: null,

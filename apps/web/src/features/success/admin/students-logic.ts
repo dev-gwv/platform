@@ -101,7 +101,7 @@ export function stageChip(m: Pick<StMember, 'stage' | 'work_done' | 'work_needed
 
 /** "9 of 12 sent" (or "passed", when the batch asks for a pass). */
 export const barWords = (m: Pick<StMember, 'work_done' | 'work_needed'>, work: 'sent' | 'passed'): string =>
-  m.work_needed > 0 ? `${m.work_done} of ${m.work_needed} ${work}` : 'No assignments yet'
+  m.work_needed > 0 ? `${m.work_done} of ${m.work_needed} ${work}` : 'No missions yet'
 
 export const barPct = (m: Pick<StMember, 'work_done' | 'work_needed'>): number =>
   m.work_needed > 0 ? Math.min(100, Math.round((m.work_done / m.work_needed) * 100)) : 0
@@ -301,7 +301,7 @@ export function toGoWords(left: number, lines: ReadonlyArray<WorkLine>): string 
 export function nudgeText(input: { name: string; program: string; batch: string; lines: ReadonlyArray<WorkLine>; link: string }): string {
   const names = sendNow(input.lines).map((l) => l.label)
   const n = names.length
-  return `${hi(input.name)} you have ${n} assignment${s(n)} still to send for ${input.program} (${input.batch}): ${listWords(names, 6)}. Send ${n === 1 ? 'it' : 'them'} here: ${input.link}`
+  return `${hi(input.name)} you have ${n} mission${s(n)} still to complete for ${input.program} (${input.batch}): ${listWords(names, 6)}. Send ${n === 1 ? 'it' : 'them'} here: ${input.link}`
 }
 
 /** Why there is no certificate yet, in the admin's words. */
@@ -320,9 +320,9 @@ export function waitingWords(
     if (m.waits_for === 'coach') return 'Finished everything, and waits for you to give the certificate.'
     return 'Finished everything. The certificate is on its way.'
   }
-  if (m.work_needed <= 0) return 'This batch has no assignments yet.'
+  if (m.work_needed <= 0) return 'This batch has no missions yet.'
   if (left === 0) return `Everything is ${work} so far. The certificate comes once the course has ended.`
-  return `${left} assignment${s(left)} to go before the certificate.`
+  return `${left} mission${s(left)} to go before the certificate.`
 }
 
 /**

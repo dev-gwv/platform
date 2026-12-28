@@ -241,3 +241,7 @@ export function monthlyGroups(assignments: ReadonlyArray<StStudentAssignment>, n
   const current = (a: StStudentAssignment) => !!a.due_at && (sameMonth(a.due_at, now) || (a.open && !isOver(a.due_at, now)))
   return { now: monthly.filter(current), other: monthly.filter((a) => !current(a)) }
 }
+
+/** The work's own title when the coach gave it one, else the mission's name: the automatic "Mission 9 assignment" is never shown. */
+export const workTitle = (a: Pick<StStudentAssignment, 'title' | 'mission_number'>): string =>
+  a.mission_number !== null && (!a.title.trim() || /^mission \d+( assignment)?$/i.test(a.title.trim())) ? `Mission ${a.mission_number}` : a.title

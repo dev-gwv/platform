@@ -1,0 +1,10 @@
+import { student } from './st-student.mjs'
+const { t, p, h, done } = await student('st-tour', { title: 'Your app in a minute', subtitle: 'Twelve missions to graduate', steps: 5 })
+await t.start(); await t.titleCard()
+await t.step('Complete 12 missions and graduate', p.locator('section.rounded-3xl').first(), { hold: 900 })
+await t.step('Your one next step', p.locator('section.border-2').first(), { hold: 900 })
+const tab = (n) => p.getByRole('link', { name: n, exact: true }).last()
+await t.step('Tap Missions', tab('Missions'), { hold: 300 }); await h.click(tab('Missions')); await h.unspot()
+await t.step('Green tick: complete', p.locator('ol li').filter({ hasText: 'Posing couples' }).first(), { hold: 1100 })
+await t.step('Leaders: where you stand', tab('Leaders'), { hold: 200 }); await h.click(tab('Leaders')); await h.unspot(); await t.layer('hidePointer'); await t.say('Leaders: where you stand', null, { hold: 2600 })
+await done('Open your first mission today')

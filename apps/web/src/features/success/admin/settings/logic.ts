@@ -12,7 +12,7 @@ const s = (n: number) => (n === 1 ? '' : 's')
 export const SECTIONS = [
   { key: 'batch', label: 'Batch' },
   { key: 'list', label: 'Student list' },
-  { key: 'files', label: 'Assignments and files' },
+  { key: 'files', label: 'Work and files' },
   { key: 'points', label: 'Points and graduation' },
   { key: 'certificate', label: 'Certificate' },
 ] as const
@@ -28,7 +28,7 @@ export function sectionsFor(fresh: boolean): { key: SectionKey; label: string }[
   return [
     { key: 'batch', label: 'Batch' },
     { key: 'list', label: 'Student list' },
-    { key: 'files', label: 'Assignments' },
+    { key: 'files', label: 'Work' },
     { key: 'points', label: 'Points' },
   ]
 }
@@ -307,7 +307,7 @@ export function dryRunAsk(dry: { would_issue: number; would_remove: { sends: num
 /** "To graduate, send every assignment (5 missions + 1 monthly)." */
 export function ruleSentence(rule: StGraduationRule, count: { missions: number; monthly: number }): string {
   const what = rule.work === 'passed' ? 'pass' : 'send'
-  const many = rule.may_miss > 0 ? `all but ${rule.may_miss} of the assignments` : 'every assignment'
+  const many = rule.may_miss > 0 ? `all but ${rule.may_miss} of the missions` : 'every mission'
   const parts = [count.missions > 0 ? `${count.missions} mission${s(count.missions)}` : null, count.monthly > 0 ? `${count.monthly} monthly` : null].filter(Boolean)
   const counted = parts.length ? ` (${parts.join(' + ')})` : ''
   const lives = rule.min_attendance_pct > 0 ? ` and come to ${rule.min_attendance_pct}% of the live classes` : ''

@@ -431,7 +431,7 @@ more way to send, never the only one.
   "On the way" while it waits, "Reminded today" once sent, "Did not go: <why>" when it failed, and keeps its
   own WhatsApp button. A student who no longer needs the reminder is on no row and in no count.
 - **By themselves, per batch, OFF until switched on.** Settings → Batch → **WhatsApp reminders** has three
-  switches: **Before the live class** · **The day before an assignment is due** · **After two missed classes**
+  switches: **Before the live class** · **The day before a mission is due** · **After two missed classes**
   (`st_batches.reminders`). **A batch copied from another starts with all three off.** Switching one off
   cancels that batch's waiting reminders of that kind that went by themselves. Each one that goes by itself
   ends, on a line of its own, "Reply STOP to stop these messages."
@@ -508,3 +508,22 @@ the one that holds phone numbers. A shop's or TagMango's export ("Order Number",
 title above the header, semicolons, tabs, and first and last name in two columns all read. "Payment Status" says who
 is paid; a payment's ID, date or method never does. An Excel "Unicode text" file reads too. **Export list** stands beside **Import list** on Students (it was hidden
 behind Filter); it exports what the list shows.
+
+## Missions, seen and not read (28 Dec, 0353)
+
+Owner: "You have to write not 12 assignments. You have to write 12 missions ... they will just submit their stuff
+inside", and "these are in the photography industry. They want more visual things, not textual things."
+
+- **Students complete missions; nobody is told "assignment".** "9 missions to graduate", "3 of 12 missions
+  complete", "Submit my work", "Complete Mission 9". The admin's screens say **Work sent** and **What to
+  submit**; a monthly one is a **Monthly mission**. The code, the tables and the routes keep the old word.
+- **Every mission has a picture** (`student/cover.ts`): an icon read from its title over one of six colour
+  worlds, in a viewfinder's corners. Missions is a wall of them, with a green tick on each one complete.
+- **A mission opens on its picture with Play on it**, then three circles (Live class → Submit → Complete), then
+  what to submit as pictures (Photos, Link, Short answer). What the coach wrote shows two lines, and the rest
+  under **Read the details**; the automatic ask is not shown, because the pictures say it.
+- **A mission can carry its own video in English and in हिन्दी** (`how_to_url`, `how_to_hi_url`; both boxes stand
+  open in Edit mission). YouTube plays inside the page. With none, Play shows the app's own "Complete a mission".
+- **Watch how**: Home has four short videos made from the real app on a phone's screen, an Indian voice in English
+  or हिन्दी (`student/videos.ts`, `tools/tutorials/t-st-*.mjs`). Each tab of the admin's tracker has **Watch how** with
+  its own (`success-*`). A change to a screen one of them films means recording it again, both languages.

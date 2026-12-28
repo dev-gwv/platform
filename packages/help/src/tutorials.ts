@@ -13,7 +13,7 @@ export interface Tutorial {
   blurb: string
   /** Length, for "Watch how · 40 s". */
   seconds: number
-  section: 'Get started' | 'Clients & sales' | 'Shoots & team' | 'Editing' | 'Money' | 'Team'
+  section: 'Get started' | 'Clients & sales' | 'Shoots & team' | 'Editing' | 'Money' | 'Team' | 'Success Tracker'
   /** The pages it is about: whole path, or a prefix ending in /. */
   pages: readonly (string | RegExp)[]
   /** The project page's tabs it is about (`?tab=` view ids: shoots, deliverables, billing…). */
@@ -60,6 +60,12 @@ export const TUTORIALS: readonly Tutorial[] = [
   { key: 'check-in', title: 'For your team: mark your attendance', blurb: 'Check in at the studio in one tap.', seconds: 33, section: 'Team', pages: ['/attendance/my'], hi: { title: 'टीम के लिए: अपनी अटेंडेंस लगाएँ', blurb: 'स्टूडियो पर एक टैप में चेक इन।' } },
   { key: 'ask-leave', title: 'For your team: ask for leave', blurb: 'See what is left, then ask in a minute.', seconds: 44, section: 'Team', pages: [], hi: { title: 'टीम के लिए: छुट्टी माँगें', blurb: 'कितनी बची है देखें, फिर एक मिनट में माँगें।' } },
   { key: 'hand-in', title: 'For your team: hand in your edit', blurb: 'From My work to review, in one go.', seconds: 42, section: 'Team', pages: [], hi: { title: 'टीम के लिए: अपना एडिट जमा करें', blurb: 'My work से सीधे रिव्यू तक, एक बार में।' } },
+  // The Success Tracker's (28 Dec): on its own tabs by key, never on the general Help list, because most studios do not have it.
+  { key: 'success-missions', title: 'Set up a mission', blurb: 'A picture, a video, and what to submit.', seconds: 31, section: 'Success Tracker', pages: [], hi: { title: 'मिशन बनाएँ', blurb: 'एक तस्वीर, एक वीडियो, और क्या भेजना है।' } },
+  { key: 'success-students', title: 'Add your students', blurb: 'The whole batch from one file.', seconds: 24, section: 'Success Tracker', pages: [], hi: { title: 'अपने स्टूडेंट्स जोड़ें', blurb: 'एक फ़ाइल से पूरा बैच।' } },
+  { key: 'success-attendance', title: 'Take attendance from Zoom', blurb: 'One file after each class.', seconds: 22, section: 'Success Tracker', pages: [], hi: { title: 'Zoom से हाज़िरी लें', blurb: 'हर क्लास के बाद एक फ़ाइल।' } },
+  { key: 'success-check', title: 'Check their work', blurb: 'Look, then pass.', seconds: 19, section: 'Success Tracker', pages: [], hi: { title: 'उनका काम जाँचें', blurb: 'देखें, फिर पास करें।' } },
+  { key: 'success-reminders', title: 'Remind your students', blurb: 'From your own WhatsApp number.', seconds: 32, section: 'Success Tracker', pages: [], hi: { title: 'स्टूडेंट्स को याद दिलाएँ', blurb: 'आपके अपने WhatsApp नंबर से।' } },
 ]
 
 const matches = (page: string | RegExp, path: string) =>
@@ -110,7 +116,7 @@ export function lengthLabel(seconds: number): string {
 }
 
 /** Which recordings are in apps/web/public/help. */
-export const SHIPPED: readonly string[] = ['signup', 'team', 'team-bulk', 'client', 'project', 'project-client', 'project-shoots', 'project-deliverables', 'project-billing', 'leads', 'quotation', 'designer', 'assign', 'give-work', 'payments', 'payouts', 'attendance', 'board', 'team-day', 'invoices', 'expenses', 'leave', 'studio', 'terms', 'details-form', 'enquiry-form', 'facebook', 'data', 'salaries', 'check-in', 'ask-leave', 'hand-in']
+export const SHIPPED: readonly string[] = ['signup', 'team', 'team-bulk', 'client', 'project', 'project-client', 'project-shoots', 'project-deliverables', 'project-billing', 'leads', 'quotation', 'designer', 'assign', 'give-work', 'payments', 'payouts', 'attendance', 'board', 'team-day', 'invoices', 'expenses', 'leave', 'studio', 'terms', 'details-form', 'enquiry-form', 'facebook', 'data', 'salaries', 'check-in', 'ask-leave', 'hand-in', 'success-missions', 'success-students', 'success-attendance', 'success-check', 'success-reminders']
 
 /** Which of them also have a Hindi recording, in apps/web/public/help/hi. */
 export const SHIPPED_HI: readonly string[] = SHIPPED

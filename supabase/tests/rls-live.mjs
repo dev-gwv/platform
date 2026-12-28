@@ -4795,7 +4795,7 @@ if (listed) {
     sign.json.status === 'ok' && !!a8 && a8.open === true && fake.status === 422 && local.status === 422 && ok.status === 201 &&
       sent?.files?.[0]?.mime === 'application/pdf' && sent?.links?.[0] === 'https://www.instagram.com/p/AbC123/' &&
       file.status === 200 && (file.headers.get('content-type') ?? '').startsWith('application/pdf') &&
-      me2.how_points.some((l) => l.startsWith('Assignment on time')),
+      me2.how_points.some((l) => l.startsWith('Mission on time')),
     { sign: sign.json.status, a8: a8 && { open: a8.open }, fake: fake.status, local: local.status, ok: [ok.status, ok.json], sent, file: file.status, how: me2.how_points },
   )
 
