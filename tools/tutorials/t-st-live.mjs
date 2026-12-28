@@ -1,5 +1,5 @@
 import { student } from './st-student.mjs'
-const { t, p, h, done } = await student('st-live', { title: 'Join the live class', subtitle: 'One tap on class day', steps: 4 })
+const { t, p, done } = await student('st-live', { title: 'Join the live class', subtitle: 'One tap on class day', steps: 4 })
 await t.start(); await t.titleCard()
 const card = p.locator('section.border-2').first()
 await t.step('Class day: see when it starts', card, { hold: 800 })
