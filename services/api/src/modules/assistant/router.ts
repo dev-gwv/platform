@@ -348,11 +348,14 @@ export const platformAssistantRouter = new Hono<AppEnv>()
             -- rate limit counts the rest, so this is the headroom figure.
             (100.0 * sum(cached_tokens) / nullif(sum(prompt_tokens), 0))
               filter (where created_at >= now() - interval '7 days')::int as cached_share
-          from assistant_log`
+          from assistant_log
+         where not exists (select 1 from companies c where c.id = assistant_log.company_id and c.hidden)`
         const recent = await sql`
           select id, question, answer, status, helpful, model, prompt_tokens, cached_tokens, error,
                  to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as created_at
-            from assistant_log order by created_at desc limit 50`
+            from assistant_log
+           where not exists (select 1 from companies c where c.id = assistant_log.company_id and c.hidden)
+           order by created_at desc limit 50`
         const [b] = await sql<{ minute_tokens: number; day_tokens: number }[]>`
           select minute_tokens, day_tokens from assistant_budget_used()`
         return { ...(n ?? {}), used: b, recent }

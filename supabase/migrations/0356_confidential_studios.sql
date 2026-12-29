@@ -1,6 +1,0 @@
--- 0356: confidential studios. A studio the platform owner needs kept out of
--- every platform-admin screen, list, export, search, lookup and aggregate:
--- Studio Access Manager, usage, activity, find-login, diamond lookup, offers
--- and the sheet outbox. `companies.confidential` is the switch; it is flipped
--- in production data only, never set for any studio by this file. The studio's
--- own team is unaffected. Safe to run twice.

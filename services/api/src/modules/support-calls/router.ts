@@ -71,11 +71,14 @@ export const platformSupportCallsRouter = new Hono<AppEnv>()
           const settings = await readSupportSettings(sql)
           const bookings = await sql<Record<string, unknown>[]>`
             select id, status, starts_at::text as starts_at, name, studio_name, whatsapp_ok, phone is not null as has_phone
-              from support_call_bookings order by starts_at desc limit 20`
+              from support_call_bookings
+             where not exists (select 1 from companies c where c.id = support_call_bookings.company_id and c.hidden)
+             order by starts_at desc limit 20`
           const messages = await sql<Record<string, unknown>[]>`
             select o.id, o.channel, o.audience, o.to_number, o.status, o.last_error, o.send_after::text as send_after,
                    o.sent_at::text as sent_at, o.template, o.dedupe_key, b.name as booking_name
               from support_call_outbox o left join support_call_bookings b on b.id = o.booking_id
+             where b.id is null or not exists (select 1 from companies c where c.id = b.company_id and c.hidden)
              order by o.created_at desc limit 50`
           const sent = await sql<{ hour: number; day: number }[]>`
             select count(*) filter (where sent_at > now() - interval '1 hour')::int as hour,

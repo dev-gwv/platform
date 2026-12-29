@@ -57,7 +57,9 @@ export const platformEmailRouter = new Hono<AppEnv>()
       withService(env, async (sql) => {
         const recent = await sql`
           select id, kind, to_address, subject, status, provider_message_id, error, created_at
-            from email_log order by created_at desc limit 60`
+            from email_log
+           where not exists (select 1 from companies c where c.id = email_log.company_id and c.hidden)
+           order by created_at desc limit 60`
         const [counts] = await sql<{ sent: number; failed: number; skipped: number }[]>`
           select count(*) filter (where status = 'sent')::int as sent,
                  count(*) filter (where status = 'failed')::int as failed,

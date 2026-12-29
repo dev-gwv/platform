@@ -9,6 +9,7 @@ import { withUser } from '../../lib/db'
 import { attempt } from '../../lib/attempt'
 import { audit } from '../../lib/audit'
 import { loadStudioBrand } from '../../lib/studio-brand'
+import { studioShown } from '../platform/router'
 
 /**
  * The higher-tier switches a studio has (0202), and its email branding.
@@ -78,6 +79,7 @@ export const platformFeaturesRouter = new Hono<AppEnv>()
   .use('/studios/:id/features', requireAuth, requirePlatformAdmin())
   .get('/studios/:id/features', async (c) => {
     const id = uuidParam(c)
+    if (!(await studioShown(c.env, c.get('auth').userId, id))) fail(404, 'That studio was not found.')
     const rows = await attempt(c, 'platform.features', () =>
       withUser(c.env, c.get('auth').userId, (sql) => sql<{ keys: string[] }[]>`select platform_studio_entitlements(${id}) as keys`),
     )
@@ -86,6 +88,7 @@ export const platformFeaturesRouter = new Hono<AppEnv>()
   })
   .put('/studios/:id/features', async (c) => {
     const id = uuidParam(c)
+    if (!(await studioShown(c.env, c.get('auth').userId, id))) fail(404, 'That studio was not found.')
     const parsed = setEntitlementRequest.safeParse(await c.req.json().catch(() => ({})))
     if (!parsed.success) fail(422, 'Pick a feature.')
     const rows = await attempt(c, 'platform.features_set', () =>

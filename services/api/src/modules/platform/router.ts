@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono'
 import { platformDiamondClaim, platformDiamondDecision, diamondClaimStatus, platformStudioList, platformUsage, platformPlanAction, platformCreateStudioRequest, platformUsageQuery, legacyImportRequest, legacyStudioList, featureRequest, featureRequestStatus, updateFeatureRequest, platformPlanList, flowStopList, platformPlanCounts, platformPlanOnSaleRequest, platformAssignPlanRequest, platformPlanQuote, platformGalleryPhotosRequest, platformGalleryPhotosResult, paymentRecovery, paymentCreditResult, diamondSheetStatus, diamondSheetRequest, diamondMiss, diamondLookup, payOnlineStatus, z } from '@ipc/contracts'
 import { serve } from '../files/router'
-import type { AppEnv } from '../../context'
+import type { AppEnv, Env } from '../../context'
 import { requireAuth } from '../../middleware/auth'
 import { requirePlatformAdmin } from '../../middleware/permissions'
 import { fail } from '../../middleware/errors'
@@ -212,24 +212,30 @@ export const platformRouter = new Hono<AppEnv>()
           select company_id::text as company_id, count(distinct session_id)::text as sessions,
                  count(*)::text as events
             from usage_events where occurred_at > now() - make_interval(days => ${days})
+              and not exists (select 1 from companies c where c.id = usage_events.company_id and c.hidden)
             group by company_id`
         const today = await sql<{ c: string }[]>`
           select count(distinct session_id)::text as c from usage_events
-           where occurred_at > now() - interval '1 day'`
+           where occurred_at > now() - interval '1 day'
+             and not exists (select 1 from companies c where c.id = usage_events.company_id and c.hidden)`
         const week = await sql<{ c: string }[]>`
           select count(distinct session_id)::text as c from usage_events
-           where occurred_at > now() - interval '7 days'`
+           where occurred_at > now() - interval '7 days'
+             and not exists (select 1 from companies c where c.id = usage_events.company_id and c.hidden)`
         const modules = await sql<{ module: string; events: string }[]>`
           select coalesce(module, 'other') as module, count(*)::text as events
             from usage_events where occurred_at > now() - make_interval(days => ${days})
+              and not exists (select 1 from companies c where c.id = usage_events.company_id and c.hidden)
             group by 1 order by 2 desc limit 12`
         const top = await sql<{ company_id: string; company_name: string | null; events: string }[]>`
           select ue.company_id::text as company_id, co.name as company_name, count(*)::text as events
             from usage_events ue left join companies co on co.id = ue.company_id
            where ue.occurred_at > now() - make_interval(days => ${days})
+             and not coalesce(co.hidden, false)
            group by 1, 2 order by 3 desc limit 10`
         const recent = await sql<{ company_id: string; route: string | null; module: string | null; occurred_at: string }[]>`
           select company_id::text, route, module, occurred_at::text from usage_events
+           where not exists (select 1 from companies c where c.id = usage_events.company_id and c.hidden)
            order by occurred_at desc limit 25`
         return { sessions, today: today[0]?.c, week: week[0]?.c, modules, top, recent }
       })
@@ -267,6 +273,7 @@ export const platformRouter = new Hono<AppEnv>()
           select route as flow, session_id, company_id, event_name
             from usage_events
            where module = 'flow' and occurred_at > now() - make_interval(days => ${days})
+             and not exists (select 1 from companies c where c.id = usage_events.company_id and c.hidden)
         ), per as (
           select flow, session_id,
                  bool_or(event_name = 'flow_opened') as opened,
@@ -306,6 +313,7 @@ export const platformRouter = new Hono<AppEnv>()
     }).safeParse(raw)
     if (!extended.success) fail(422, 'Please check the action.')
     const id = uuidParam(c)
+    if (!(await studioShown(c.env, c.get('auth').userId, id))) fail(404, 'That studio was not found.')
     const { action, months, plan_key, until } = extended.data
     if (action === 'until') {
       if (!until) fail(422, 'Pick the date access should run until.')
@@ -405,6 +413,7 @@ export const platformRouter = new Hono<AppEnv>()
   // What giving this plan means: the upgrade maths (plan_quote, 0242) and both possible end dates.
   .get('/studios/:id/plan-quote', async (c) => {
     const id = uuidParam(c)
+    if (!(await studioShown(c.env, c.get('auth').userId, id))) fail(404, 'That studio was not found.')
     const key = (c.req.query('plan') ?? '').trim()
     if (!key) fail(422, 'Pick a plan.')
     const row = await attempt(c, 'platform.plan_quote', () =>
@@ -432,6 +441,7 @@ export const platformRouter = new Hono<AppEnv>()
     const parsed = platformAssignPlanRequest.safeParse(await c.req.json().catch(() => ({})))
     if (!parsed.success) fail(422, 'Pick a plan.')
     const id = uuidParam(c)
+    if (!(await studioShown(c.env, c.get('auth').userId, id))) fail(404, 'That studio was not found.')
     const row = await attempt(
       c,
       'platform.assign_plan',
@@ -467,6 +477,7 @@ export const platformRouter = new Hono<AppEnv>()
     const parsed = platformGalleryPhotosRequest.safeParse(await c.req.json().catch(() => ({})))
     if (!parsed.success) fail(422, 'Say how many photos to add.')
     const id = uuidParam(c)
+    if (!(await studioShown(c.env, c.get('auth').userId, id))) fail(404, 'That studio was not found.')
     const extra = await attempt(c, 'platform.gallery_photos', () =>
       withUser(c.env, c.get('auth').userId, async (sql) => {
         const [r] = await sql<{ extra: number }[]>`select platform_add_gallery_photos(${id}, ${parsed.data.photos}) as extra`
@@ -653,6 +664,7 @@ export const platformRouter = new Hono<AppEnv>()
     const body = (await c.req.json().catch(() => ({}))) as { phone?: unknown }
     const phone = typeof body.phone === 'string' ? body.phone.slice(0, 30) : null
     const id = uuidParam(c)
+    if (!(await studioShown(c.env, c.get('auth').userId, id))) fail(404, 'That studio was not found.')
     const ok = await attempt(c, 'platform.diamond_grant', () =>
       withUser(c.env, c.get('auth').userId, (sql) => sql`select platform_diamond_grant(${id}, ${phone})`),
     )
@@ -665,6 +677,7 @@ export const platformRouter = new Hono<AppEnv>()
     const body = (await c.req.json().catch(() => ({}))) as { reason?: unknown }
     const reason = typeof body.reason === 'string' ? body.reason.slice(0, 500) : null
     const id = uuidParam(c)
+    if (!(await studioShown(c.env, c.get('auth').userId, id))) fail(404, 'That studio was not found.')
     const ok = await attempt(c, 'platform.diamond_revoke', () =>
       withUser(c.env, c.get('auth').userId, (sql) => sql`select platform_diamond_revoke(${id}, ${reason})`),
     )
@@ -690,7 +703,7 @@ async function sheetStatus(c: Context<AppEnv>) {
       const verified = await sql<{ company_id: string; studio: string; phone: string | null; verified_at: string | null }[]>`
         select id as company_id, name as studio, diamond_phone as phone, diamond_verified_at::text as verified_at
           from companies
-         where member_tier = 'diamond' and diamond_phone is not null
+         where member_tier = 'diamond' and diamond_phone is not null and not hidden
          order by diamond_verified_at desc nulls last
          limit 200`
       return { ...(s ?? { url: null, synced_at: null, rows: null, error: null }), verified }
@@ -698,4 +711,13 @@ async function sheetStatus(c: Context<AppEnv>) {
   )
   if (!row) fail(400, 'We could not load the member list.')
   return diamondSheetStatus.parse(row)
+}
+
+export async function studioShown(env: Env, uid: string, id: string): Promise<boolean> {
+  try {
+    const rows = await withUser(env, uid, (sql) => sql<{ ok: boolean }[]>`select not hidden as ok from companies where id = ${id}`)
+    return !!rows?.[0]?.ok
+  } catch {
+    return false
+  }
 }

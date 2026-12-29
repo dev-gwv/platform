@@ -55,7 +55,7 @@ if (dupes.length) failures.push(`duplicate migration numbers: ${dupes.join(', ')
 // gaps listed here on purpose (0199 was claimed, then dropped unpushed when its
 // work moved to 0204; see CLAUDE.md). A new gap usually means a claim that was
 // renumbered half-way.
-const KNOWN_GAPS = new Set(['0199'])
+const KNOWN_GAPS = new Set(['0199', '0356'])
 const present = new Set(numbers)
 const first = Number(numbers[0])
 const last = Number(numbers[numbers.length - 1])

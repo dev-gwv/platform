@@ -66,8 +66,8 @@ export const platformStudioReferralsRouter = new Hono<AppEnv>()
                (select min(o.created_at) from payment_orders o where o.company_id = r.referred_company_id and o.status = 'paid') as paid_at,
                r.reward_amount, r.rewarded_at, r.void_reason
           from studio_referrals r
-          join companies rc on rc.id = r.referrer_company_id
-          join companies co on co.id = r.referred_company_id
+          join companies rc on rc.id = r.referrer_company_id and not rc.hidden
+          join companies co on co.id = r.referred_company_id and not co.hidden
          order by r.signed_up_at desc
          limit 500`)
       return { rows, terms: await readTerms(c.env) }

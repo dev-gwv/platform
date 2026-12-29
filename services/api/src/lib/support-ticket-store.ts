@@ -436,8 +436,9 @@ export async function listTickets(env: Env): Promise<SupportTicket[]> {
   return withService(env, async (sql) => {
     const rows = await sql.unsafe(`
       select ${TICKET_COLUMNS} ${TICKET_FROM}
-       where t.status in ('booked', 'open', 'waiting_us', 'waiting_them')
-          or coalesce(t.solved_at, t.updated_at) > now() - interval '30 days'
+       where (t.status in ('booked', 'open', 'waiting_us', 'waiting_them')
+          or coalesce(t.solved_at, t.updated_at) > now() - interval '30 days')
+         and not coalesce(c.hidden, false)
        order by case t.status when 'waiting_us' then 0 when 'open' then 1 when 'booked' then 2 when 'waiting_them' then 3 else 4 end,
                 case when t.status = 'booked' then b.starts_at end asc,
                 coalesce(t.last_in_at, b.starts_at, t.created_at) desc
