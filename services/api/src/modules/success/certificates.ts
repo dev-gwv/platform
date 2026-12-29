@@ -5,6 +5,7 @@ import type { Env } from '../../context'
 import { withService } from '../../lib/db'
 import { describeError, log } from '../../lib/log'
 import { BATCH_COLUMNS, MISSION_COLUMNS, certificateDesign, loadBatch, scoreBatch, type BatchData, type BatchRow, type MissionRow } from './shared'
+import { Together } from './together'
 import { courseDone, designSaved, dueCertificates } from './graduation'
 
 /**
@@ -85,6 +86,13 @@ export async function dueIn(sql: TransactionSql, batchId: string, now: number): 
  * was saved stays saved, and the hourly sweep tries again.
  */
 export async function afterChange(env: Env, batchId: string): Promise<number> {
+  // A class sending its work in the same minutes is one look at the batch, not hundreds.
+  return changes.run(batchId, () => lookForCertificates(env, batchId))
+}
+
+const changes = new Together<number>()
+
+async function lookForCertificates(env: Env, batchId: string): Promise<number> {
   try {
     const due = await withService(env, (sql) => dueIn(sql, batchId, Date.now()))
     if (!due.length) return 0

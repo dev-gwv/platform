@@ -5,6 +5,9 @@ import { withService } from '../../lib/db'
 import { attempt } from '../../lib/attempt'
 import { sha256Hex } from '../../lib/auth-token'
 import { loadBatch, type BatchData } from './shared'
+import { Together } from './together'
+
+const batchReads = new Together<BatchData | null>()
 
 /**
  * Who a student's request is from (0324): the session is a random token the
@@ -35,14 +38,19 @@ export async function studentMember(c: Context<AppEnv>): Promise<string> {
   return found.id
 }
 
-/** The student's own batch, loaded whole. */
+/**
+ * The student's own batch, loaded whole. Students asking in the same moment
+ * share one read (`Together`); `loadBatch` freezes it, so none can change it
+ * for another.
+ */
 export async function studentBatch(c: Context<AppEnv>, memberId: string): Promise<BatchData> {
-  const data = await attempt(c, 'success.student_batch', () =>
-    withService(c.env, async (sql) => {
-      const [row] = await sql<{ batch_id: string }[]>`select batch_id from st_members where id = ${memberId}`
-      return row ? { d: await loadBatch(sql, row.batch_id) } : { d: null }
-    }),
-  )
+  const data = await attempt(c, 'success.student_batch', async () => {
+    const [row] = await withService(c.env, (sql) => sql<{ batch_id: string }[]>`select batch_id from st_members where id = ${memberId}`)
+    if (!row) return { d: null }
+    return {
+      d: await batchReads.run(row.batch_id, () => withService(c.env, (sql) => loadBatch(sql, row.batch_id))),
+    }
+  })
   if (!data) fail(503, 'We could not load your batch just now. Try again in a moment.')
   if (!data.d) fail(404, 'We could not find your batch.')
   return data.d

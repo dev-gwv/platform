@@ -8,6 +8,7 @@ import type {
   StStudentSubmission,
 } from '@ipc/contracts'
 import type { BatchData } from './shared'
+import { joinedOn, sendsBy } from './by-student'
 
 /**
  * Assignments and sends (0326), read with the rest of a batch. A send is one
@@ -169,7 +170,7 @@ function filesOf(d: BatchData, s: SubmissionRow) {
 
 export function submissionOut(d: BatchData, s: SubmissionRow): StStudentSubmission {
   const a = d.assignments.find((x) => x.id === s.assignment_id)
-  const joinedAt = d.members.find((m) => m.id === s.member_id)?.created_at ?? null
+  const joinedAt = joinedOn(d, s.member_id)
   return {
     id: s.id,
     status: s.status,
@@ -208,9 +209,9 @@ export function studentAssignments(
   now: number,
 ): StStudentAssignment[] {
   const mine = new Map(
-    d.submissions.filter((x) => x.member_id === memberId).map((x) => [x.assignment_id, x]),
+    sendsBy(d, memberId).map((x) => [x.assignment_id, x]),
   )
-  const joinedAt = d.members.find((m) => m.id === memberId)?.created_at ?? null
+  const joinedAt = joinedOn(d, memberId)
   return d.assignments.map((a) => {
     const sub = mine.get(a.id)
     return {

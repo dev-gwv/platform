@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach } from 'vitest'
+import { afterEach, describe, expect, it, beforeEach } from 'vitest'
 import { resolveAccess } from '@ipc/permissions'
 import { stLeaders, stSignInResponse, stStudentState } from '@ipc/contracts'
 import app from '../../index'
@@ -14,8 +14,6 @@ import {
   isNewClient,
   joinCode,
   joinName,
-  JOIN_LIMIT,
-  JOIN_LIMIT_BY_LINK,
   oldWords,
   recentMisses,
   recordJoin,
@@ -23,6 +21,7 @@ import {
   releaseJoin,
   reserveJoin,
   resetSignInLimits,
+  SIGN_IN_CAPS,
   signInLimits,
 } from './routes-student'
 
@@ -511,7 +510,13 @@ describe('who may open it', () => {
 })
 
 describe('the student API', () => {
-  beforeEach(() => resetSignInLimits())
+  // The real caps are far above any class; small ones here show that each still holds.
+  const real = { ...SIGN_IN_CAPS }
+  beforeEach(() => {
+    resetSignInLimits()
+    Object.assign(SIGN_IN_CAPS, { perNumber: 10, unknown: 8, joins: 10, joinsByLink: 60 })
+  })
+  afterEach(() => void Object.assign(SIGN_IN_CAPS, real))
   const env = { ENVIRONMENT: 'test' }
   const post = (body: unknown, ip = '198.51.100.7') =>
     app.request(
@@ -543,6 +548,14 @@ describe('the student API', () => {
     expect((await post({ phone: '5876543210' })).status).toBe(422)
   })
 
+  it('never turns a class away: hundreds behind one address reach the sign-in within the same minute', async () => {
+    // A number that is no mobile is answered before the database: past every limit on the way in.
+    const seen = await Promise.all(Array.from({ length: 1200 }, () => post({ phone: '12345' }, '203.0.113.77')))
+    expect(new Set(seen.map((r) => r.status))).toEqual(new Set([422]))
+    expect(real.unknown).toBeGreaterThanOrEqual(5000)
+    expect(real.joins).toBeGreaterThanOrEqual(5000)
+  })
+
   it('stops a number tried too often, from any address', async () => {
     for (let i = 0; i < 10; i++)
       signInLimits.perNumber.hit('n|9876543210', Date.now(), 3600_000, 10)
@@ -572,7 +585,7 @@ describe('the student API', () => {
     // no eleventh join is taken (routes-db.test.ts has the database: a new number is refused, a listed student let in).
     const r = await post({ phone: '9876543211', name: 'Neha Rao' }, ip)
     expect(r.status).toBe(503)
-    expect(reserveJoin(addressKey(ip), Date.now(), JOIN_LIMIT)).toBe(false)
+    expect(reserveJoin(addressKey(ip), Date.now(), SIGN_IN_CAPS.joins)).toBe(false)
   })
 
   it('takes a name in any script, and nothing that is not a name', () => {
@@ -632,17 +645,17 @@ describe('the student API', () => {
 
   it('sets a join aside before anyone is made, so requests arriving together cannot all slip under the limit', () => {
     const now = Date.now()
-    const taken = Array.from({ length: 12 }, () => reserveJoin('x', now, JOIN_LIMIT))
+    const taken = Array.from({ length: 12 }, () => reserveJoin('x', now, SIGN_IN_CAPS.joins))
     expect(taken.filter(Boolean)).toHaveLength(10)
     // Given back when nobody was made after all.
     releaseJoin('x', now)
-    expect(reserveJoin('x', now, JOIN_LIMIT)).toBe(true)
-    expect(reserveJoin('x', now, JOIN_LIMIT)).toBe(false)
+    expect(reserveJoin('x', now, SIGN_IN_CAPS.joins)).toBe(true)
+    expect(reserveJoin('x', now, SIGN_IN_CAPS.joins)).toBe(false)
     // Through a batch's link the same address may make sixty.
-    expect(reserveJoin('x', now, JOIN_LIMIT_BY_LINK)).toBe(true)
-    for (let i = 0; i < 49; i++) reserveJoin('x', now, JOIN_LIMIT_BY_LINK)
-    expect(reserveJoin('x', now, JOIN_LIMIT_BY_LINK)).toBe(false)
-    expect(reserveJoin('x', now + 3_600_001, JOIN_LIMIT)).toBe(true)
+    expect(reserveJoin('x', now, SIGN_IN_CAPS.joinsByLink)).toBe(true)
+    for (let i = 0; i < 49; i++) reserveJoin('x', now, SIGN_IN_CAPS.joinsByLink)
+    expect(reserveJoin('x', now, SIGN_IN_CAPS.joinsByLink)).toBe(false)
+    expect(reserveJoin('x', now + 3_600_001, SIGN_IN_CAPS.joins)).toBe(true)
   })
 
   it('opens a certificate’s check and a join link’s first screen to anyone, and everything else to its own student', async () => {
