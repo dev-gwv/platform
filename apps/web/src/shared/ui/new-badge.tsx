@@ -32,6 +32,8 @@ export const NEW_UNTIL = {
   afterCallSheet: '2026-12-19',
   /** The studio brain and its keys for ChatGPT and Claude (23 Dec). */
   studioBrain: '2026-12-31',
+  /** The Terms Designer (29 Dec). */
+  termsDesigner: '2027-01-05',
 } as const
 export type NewFeature = keyof typeof NEW_UNTIL
 

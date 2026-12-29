@@ -40,6 +40,7 @@ import { RemindMe } from '@/features/reminders/RemindMe'
 import { PanelBoundary } from '@/shared/layout/RouteError'
 import { ShootsTab } from '@/features/projects/tabs/ShootsTab'
 import { CompletedWorkTab } from '@/features/projects/tabs/CompletedWorkTab'
+import { SentList } from '@/features/terms-designer/SentList'
 import { TermsTab } from '@/features/projects/tabs/TermsTab'
 import { CostsTab } from '@/features/projects/tabs/CostsTab'
 import { PayoutsTab } from '@/features/projects/tabs/PayoutsTab'
@@ -466,6 +467,8 @@ function ProjectDetail() {
       {tab === 'shoots' && <ShootsTab projectId={id} focusAssign={focusAssign} onFocused={() => setFocusAssign(false)} />}
       {tab === 'completed_work' && <CompletedWorkTab projectId={id} canReview={canReviewWork} />}
       {tab === 'terms' && (
+        <>
+        <div className="mt-4"><SentList project={id} quiet="From the Terms Designer" /></div>
         <TermsTab
           canEdit={canEdit}
           project={{
@@ -482,6 +485,7 @@ function ProjectDetail() {
                 .sort()[0] ?? null,
           }}
         />
+        </>
       )}
       {tab === 'expenses' && <ExpensesTab projectId={id} />}
       {tab === 'costs' && <CostsTab projectId={id} onBookTeam={() => go('team')} onPay={canPayCrew ? () => setTab('payouts') : undefined} />}

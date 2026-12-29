@@ -182,7 +182,13 @@ export function PortalView({ data, token }: { data: PublicClientPortal; token: s
                         : `Sent on ${shortFmt.format(new Date(t.sent_at))}`}
                     </p>
                   </div>
-                  {token && (
+                  {t.design_token ? (
+                    <Button size="sm" variant={t.agreed_at ? 'outline' : 'default'} asChild>
+                      <Link to="/t/$token" params={{ token: t.design_token }}>
+                        {t.agreed_at ? 'Read' : 'Read and sign'}
+                      </Link>
+                    </Button>
+                  ) : token && (
                     <Button size="sm" variant="outline" asChild>
                       <Link to="/p/$token/terms/$docId" params={{ token, docId: t.id }}>
                         Read

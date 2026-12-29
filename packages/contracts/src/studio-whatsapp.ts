@@ -41,11 +41,11 @@ export type WasenderSettingsRequest = z.infer<typeof wasenderSettingsRequest>
 
 /**
  * One message a person sends from the studio's own number (0346). The server
- * finds the phone number itself from the lead, invoice or project, so this
+ * finds the phone number itself from the lead, invoice, project or terms sent (0354), so this
  * can never be pointed at any number; 'test' goes to the studio's own.
  */
 export const whatsappSendRequest = z.object({
-  kind: z.enum(['lead', 'invoice', 'project', 'test']),
+  kind: z.enum(['lead', 'invoice', 'project', 'terms', 'test']),
   id: uuid.nullish(),
   text: z.string().trim().min(1, 'Write the message first.').max(4000),
   /** Keep it on the lead's timeline (off when the caller keeps it itself). */

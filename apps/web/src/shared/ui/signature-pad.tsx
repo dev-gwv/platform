@@ -13,10 +13,12 @@ export function SignaturePad({
   onChange,
   className,
   label = 'Sign here',
+  words = { hint: 'Use your finger or mouse', signed: 'Signed', clear: 'Clear' },
 }: {
   onChange: (png: string | null) => void
   className?: string
   label?: string
+  words?: { hint: string; signed: string; clear: string }
 }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const drawing = useRef(false)
@@ -116,9 +118,9 @@ export function SignaturePad({
         <span className="pointer-events-none absolute bottom-3 left-4 right-4 border-b border-foreground/20" aria-hidden />
       </div>
       <div className="flex items-center justify-between text-xs">
-        <span className={signed ? 'text-success' : 'text-muted-foreground'}>{signed ? 'Signed' : 'Use your finger or mouse'}</span>
+        <span className={signed ? 'text-success' : 'text-muted-foreground'}>{signed ? words.signed : words.hint}</span>
         <Button type="button" variant="outline" size="sm" onClick={clear} disabled={!signed}>
-          <Eraser className="mr-1 size-3.5" /> Clear
+          <Eraser className="mr-1 size-3.5" /> {words.clear}
         </Button>
       </div>
     </div>

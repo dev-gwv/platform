@@ -185,7 +185,7 @@ export const clientPortalRouter = new Hono<AppEnv>()
           const kept = await svc<{ token: string }[]>`select token from client_portal_link_tokens where link_id = ${links[0]!.id}`
           if (!kept[0]) return { old: true as const }
           const rows = await svc<{ doc: unknown }[]>`select get_client_portal(p_raw => ${kept[0].token}, p_count => false) as doc`
-          return { doc: rows[0]?.doc ? await withGallery(svc, kept[0].token, rows[0].doc) : null }
+          return { doc: rows[0]?.doc ? await withDesignedTerms(svc, kept[0].token, await withGallery(svc, kept[0].token, rows[0].doc)) : null }
         })
       }),
     )
@@ -238,6 +238,23 @@ async function withGallery(sql: TransactionSql, token: string, doc: unknown): Pr
   }
 }
 
+/** The terms this client was sent from the Terms Designer (0354), beside the ones the project page made. */
+async function withDesignedTerms(sql: TransactionSql, token: string, doc: unknown): Promise<unknown> {
+  try {
+    const rows = await sql.savepoint((sp) => sp`
+      select s.id, s.title, s.created_at as sent_at, s.signed_at as agreed_at, s.signed_name as agreed_by, s.token as design_token
+        from client_portal_link_for_token(${token}) l
+        join terms_design_sends s on s.project_id = l.project_id and s.company_id = l.company_id
+       where s.copy_of is null and s.stopped_at is null and (s.signed_at is not null or s.expires_at > now())
+       order by s.created_at desc`)
+    const page = doc as { terms?: unknown[] }
+    return { ...page, terms: [...rows, ...(page.terms ?? [])] }
+  } catch (e) {
+    console.error('[client-portal] could not read the designed terms', e)
+    return doc
+  }
+}
+
 /** Token shape check before touching the database: 1..200 chars, url-safe. */
 function portalToken(c: Parameters<typeof textParam>[0]): string {
   const token = textParam(c, 'token', 200)
@@ -251,7 +268,7 @@ export const publicClientPortalRouter = new Hono<AppEnv>()
     const doc = await attempt(c, 'client_portal.public_get', () =>
       withService(c.env, async (sql) => {
         const rows = await sql<{ doc: unknown }[]>`select get_client_portal(p_raw => ${token}) as doc`
-        return rows[0]?.doc ? { doc: await withGallery(sql, token, rows[0].doc) } : { doc: null }
+        return rows[0]?.doc ? { doc: await withDesignedTerms(sql, token, await withGallery(sql, token, rows[0].doc)) } : { doc: null }
       }),
     )
     if (!doc) fail(503, 'The service is temporarily unavailable. Please try again in a moment.')
