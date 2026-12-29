@@ -1,20 +1,10 @@
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import {
-  Ban, BookImage, CalendarCheck, CalendarClock, Camera, Clapperboard, Clock, CloudRain, FileText, HardDriveDownload, Heart, Instagram, ListChecks, MapPin, Plane, Wallet, type LucideIcon,
-} from 'lucide-react'
 import type { TermsDesignDoc, TermsLang } from '@ipc/contracts'
 import { cn } from '@/shared/ui/cn'
 import { formatINR } from '@/shared/ui/format'
 import { lookFor } from './looks'
-import { planLines, say, termsNumber } from './plan'
-
-/** A clause's picture, by the ready clause's id; the studio's own get the plain one. */
-const ICONS: Record<string, LucideIcon> = {
-  booking: CalendarCheck, payment: Wallet, photos: Camera, film: Clapperboard, album: BookImage, portrait: Heart, hours: Clock, travel: Plane,
-  cancel: Ban, dates: CalendarClock, social: Instagram, backup: HardDriveDownload, weather: CloudRain, location: MapPin, scope: ListChecks,
-}
-export const clauseIcon = (id: string): LucideIcon => ICONS[id] ?? FileText
+import { fillWords, planLines, say, termsNumber } from './plan'
 
 const WORDS = {
   en: { for: 'For', plan: 'Payment plan', total: 'Total', pay: 'How to pay', signed: 'Signed by', here: 'Signed in person', proof: 'Proof' },
@@ -35,15 +25,43 @@ export interface Signed {
 
 /**
  * The terms on the studio's letterhead (0354), drawn the same for the studio's
- * preview, the client's page and the PDF: logo, the payment plan as a picture,
- * then each clause with its own icon.
+ * preview, the client's page and the PDF: logo, the opening paragraph, then
+ * numbered terms with the payment schedule inside the payment one.
  */
 export function TermsSheet({ doc, lang, client, date, signed, number, className }: { doc: TermsDesignDoc; lang: TermsLang; client?: string | undefined; date?: string | undefined; signed?: Signed | null | undefined; number?: number | undefined; className?: string }) {
   const look = lookFor(doc)
   const w = WORDS[lang]
   const lines = planLines(doc.plan, doc.total)
-  const shares = lines.every((l) => l.share !== null && l.share > 0) ? lines.map((l) => l.share as number) : null
+  const intro = fillWords(say(doc.intro, lang), doc, lang, client)
+  // The opening paragraph already names the client and the event.
+  const named = !!intro && /\{\{\s*client_name\s*\}\}/.test(say(doc.intro, lang))
   const clauses = doc.clauses.filter((x) => x.on && (say(x.title, lang) || say(x.body, lang)))
+  const inside = doc.plan_at === 'clause' && lines.length > 0 ? clauses.find((x) => x.id === 'payment') : undefined
+  const schedule = (
+    <>
+      <table className="w-full border-collapse text-[15.5px]">
+        <tbody>
+          {lines.map(({ row, amount }, i) => (
+            <tr key={row.id} className="border-b align-baseline" style={{ borderColor: `${look.accent}33` }}>
+              <td className="w-px whitespace-nowrap py-2 pr-4 text-[19px] font-bold tabular-nums" style={{ color: look.accent }}>{row.mode === 'percent' ? `${row.value}%` : i + 1}</td>
+              <td className="py-2 leading-snug">
+                {say(row.label, lang)}
+                {say(row.when, lang) && <span className="opacity-65">{say(row.label, lang) ? ' · ' : ''}{say(row.when, lang)}</span>}
+              </td>
+              {amount !== null && <td className="w-px whitespace-nowrap py-2 pl-3 text-right font-bold tabular-nums">{formatINR(amount)}</td>}
+            </tr>
+          ))}
+          {!!doc.total && (
+            <tr>
+              <td colSpan={2} className="pt-2 font-bold">{w.total}</td>
+              <td className="whitespace-nowrap pl-3 pt-2 text-right text-[18px] font-bold tabular-nums" style={{ color: look.accent }}>{formatINR(doc.total)}</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+      {doc.pay_to.trim() && <p className="mt-2.5 whitespace-pre-wrap break-words text-[15px]"><span className="font-semibold" style={{ color: look.accent }}>{w.pay}: </span>{doc.pay_to.trim()}</p>}
+    </>
+  )
   const body = lang === 'hi' ? "'Mukta', 'Nirmala UI', sans-serif" : "'Mukta', system-ui, sans-serif"
   const contact = [doc.studio.phone, doc.studio.email, doc.studio.website, doc.studio.gstin && `GSTIN ${doc.studio.gstin}`].filter(Boolean).join('  ·  ')
   return (
@@ -67,80 +85,41 @@ export function TermsSheet({ doc, lang, client, date, signed, number, className 
       </div>
 
       <div className="flex flex-col gap-7 px-5 py-6 @xl:px-10 @xl:py-8">
-        {(client || doc.event || date || number) && (
-          <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 text-[15px]">
-            <p className="min-w-0">
-              {client && <><span className="opacity-60">{w.for} </span><strong className="text-[17px]">{client}</strong></>}
-              {doc.event && <span className="opacity-75">{client ? '  ·  ' : ''}{doc.event}</span>}
-            </p>
-            {(date || number) && <p className="opacity-60">{[number && termsNumber(number), date && day(date, lang)].filter(Boolean).join('  ·  ')}</p>}
-          </div>
+        {(date || number) && <p className="-mb-3 text-right text-[13.5px] opacity-60">{[number && termsNumber(number), date && day(date, lang)].filter(Boolean).join('  ·  ')}</p>}
+        {!named && (client || doc.event) && (
+          <p className="text-[15px]">
+            {client && <><span className="opacity-60">{w.for} </span><strong className="text-[17px]">{client}</strong></>}
+            {doc.event && <span className="opacity-75">{client ? '  ·  ' : ''}{doc.event}</span>}
+          </p>
         )}
+        {intro && <p className="whitespace-pre-wrap break-words text-[16.5px] leading-relaxed">{intro}</p>}
 
-        {lines.length > 0 && (
-          <section className="terms-keep rounded-2xl p-4 @xl:p-6" style={{ background: look.soft }}>
-            <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-[22px] font-bold" style={{ fontFamily: look.heading, color: look.accent }}>{w.plan}</h2>
-              {!!doc.total && (
-                <p className="text-[15px]"><span className="opacity-65">{w.total} </span><strong className="text-[20px] tabular-nums">{formatINR(doc.total)}</strong></p>
-              )}
-            </div>
-            {shares && (
-              <div className="mb-4 flex h-3 gap-0.5 overflow-hidden rounded-full" aria-hidden>
-                {shares.map((s, i) => (
-                  <span key={lines[i]!.row.id} style={{ flexGrow: s, flexBasis: 0, background: look.accent, opacity: 1 - (i / shares.length) * 0.65 }} />
-                ))}
-              </div>
-            )}
-            <ol className="grid gap-2.5 @xl:grid-cols-2">
-              {lines.map(({ row, amount }, i) => (
-                <li key={row.id} className="flex items-center gap-3 rounded-xl bg-white/85 p-3">
-                  <span
-                    className="flex size-14 shrink-0 items-center justify-center rounded-full text-[17px] font-bold tabular-nums text-white"
-                    style={{ background: look.accent }}
-                  >
-                    {row.mode === 'percent' ? `${row.value}%` : i + 1}
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-[16px] font-semibold leading-snug">{say(row.label, lang)}</span>
-                    {amount !== null && <span className="block text-[16px] font-bold tabular-nums" style={{ color: look.accent }}>{formatINR(amount)}</span>}
-                    <span className="block text-[14px] leading-snug opacity-70">{say(row.when, lang)}</span>
-                  </span>
-                </li>
-              ))}
-            </ol>
-            {doc.pay_to.trim() && (
-              <div className="mt-4 rounded-xl border border-dashed p-3 text-[15px]" style={{ borderColor: look.accent }}>
-                <p className="font-semibold" style={{ color: look.accent }}>{w.pay}</p>
-                <p className="whitespace-pre-wrap break-words">{doc.pay_to.trim()}</p>
-              </div>
-            )}
+        {lines.length > 0 && !inside && (
+          <section className="terms-keep">
+            <h2 className="mb-2 text-[20px] font-bold" style={{ fontFamily: look.heading, color: look.accent }}>{w.plan}</h2>
+            {schedule}
           </section>
         )}
 
         {clauses.length > 0 && (
-          <ul className="flex flex-col gap-5">
-            {clauses.map((x) => {
-              const Icon = clauseIcon(x.id)
-              return (
-                <li key={x.id} className="terms-keep flex gap-3.5">
-                  <span className="flex size-10 shrink-0 items-center justify-center rounded-xl" style={{ background: look.soft, color: look.accent }}>
-                    <Icon className="size-5" aria-hidden />
-                  </span>
-                  <div className="min-w-0">
-                    <h3 className="text-[17px] font-bold leading-snug">{say(x.title, lang)}</h3>
-                    <p className="whitespace-pre-wrap break-words text-[15.5px] leading-relaxed opacity-85">{say(x.body, lang)}</p>
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
+          <ol className="flex flex-col gap-5">
+            {clauses.map((x, i) => (
+              <li key={x.id} className="terms-keep flex gap-3 @xl:gap-4">
+                <span className="w-7 shrink-0 text-right text-[18px] font-bold leading-snug tabular-nums" style={{ color: look.accent }}>{i + 1}.</span>
+                <div className="min-w-0 flex-1">
+                  {say(x.title, lang) && <h3 className="text-[17px] font-bold leading-snug">{say(x.title, lang)}</h3>}
+                  {x === inside && <div className="my-2.5">{schedule}</div>}
+                  <p className="whitespace-pre-wrap break-words text-[15.5px] leading-relaxed opacity-85">{fillWords(say(x.body, lang), doc, lang, client)}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
         )}
 
         {signed && (
           <section className="terms-keep relative flex flex-wrap items-center gap-x-6 gap-y-3 overflow-hidden rounded-2xl border-2 p-5" style={{ borderColor: look.accent, background: look.soft }}>
             {signed.signature && <img src={signed.signature} alt={`Signature of ${signed.name}`} className="h-24 max-w-[60%] rounded-lg bg-white object-contain p-1" />}
-            <div className="min-w-0 flex-1 text-[15px]">
+            <div className="min-w-0 flex-1 basis-52 text-[15px]">
               <p><span className="opacity-65">{w.signed} </span><strong className="text-[18px]">{signed.name}</strong></p>
               <p className="opacity-75">{new Date(signed.at).toLocaleString(lang === 'hi' ? 'hi-IN' : 'en-IN', { day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })}</p>
               {signed.here && <p className="opacity-75">{w.here}</p>}

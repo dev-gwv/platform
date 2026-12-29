@@ -1,11 +1,12 @@
-import { AlertTriangle, CheckCircle2, Plus, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { AlertTriangle, CheckCircle2, PencilLine, Plus, Trash2 } from 'lucide-react'
 import type { TermsDesignDoc, TermsPlanRow } from '@ipc/contracts'
-import { AiChoice, aiChip } from '@/features/ai/parts'
+import { aiChip } from '@/features/ai/parts'
 import { Button } from '@/shared/ui/button'
 import { Input, Label, Textarea } from '@/shared/ui/input'
 
 import { cn } from '@/shared/ui/cn'
-import { planProblem } from './plan'
+import { planProblem, say } from './plan'
 import { READY_PLANS, newId, planKey, planRows } from './ready'
 
 type Change = (patch: Partial<TermsDesignDoc>) => void
@@ -13,29 +14,29 @@ const num = (v: string) => Math.max(0, Number(v.replace(/[^\d.]/g, '')) || 0)
 
 /** The payment plan: a ready one in a tap, then every payment is the studio's to change. */
 export function PlanEditor({ doc, change }: { doc: TermsDesignDoc; change: Change }) {
+  const [open, setOpen] = useState<string | null>(null)
   const picked = planKey(doc.plan)
   const problem = planProblem(doc.plan, doc.total)
   const set = (id: string, patch: Partial<TermsPlanRow>) => change({ plan: doc.plan.map((r) => (r.id === id ? { ...r, ...patch } : r)) })
   return (
     <div className="flex flex-col gap-4">
-      <AiChoice label="Payments">
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Ready plans">
         {READY_PLANS.map((p) => (
           <button key={p.key} type="button" aria-pressed={picked === p.key} className={aiChip(picked === p.key)} onClick={() => change({ plan: planRows(p) })}>
             {p.name}
           </button>
         ))}
-      </AiChoice>
+      </div>
 
-      <ul className="flex flex-col gap-2.5">
+      <ul className="flex flex-col gap-2">
         {doc.plan.map((r, i) => (
-          <li key={r.id} className="rounded-lg border border-border bg-background p-3">
+          <li key={r.id} className="rounded-lg border border-border bg-background p-2">
             <div className="flex items-center gap-2">
-              <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-violet-100 text-xs font-bold text-violet-700 dark:bg-violet-950 dark:text-violet-200">{i + 1}</span>
               <div className="flex shrink-0 items-center overflow-hidden rounded-md border border-input">
                 <input
                   inputMode="decimal"
                   aria-label={`Payment ${i + 1}: how much`}
-                  className={cn('h-9 w-20 bg-transparent px-2 text-right text-sm font-semibold tabular-nums outline-none', !r.value && 'bg-amber-50 dark:bg-amber-950/30')}
+                  className={cn('h-9 w-14 bg-transparent px-2 text-right text-sm font-semibold tabular-nums outline-none', !r.value && 'bg-amber-50 dark:bg-amber-950/30')}
                   value={r.value || ''}
                   onChange={(e) => set(r.id, { value: r.mode === 'percent' ? Math.min(100, num(e.target.value)) : Math.min(100_000_000, num(e.target.value)) })}
                 />
@@ -52,22 +53,27 @@ export function PlanEditor({ doc, change }: { doc: TermsDesignDoc; change: Chang
                   </button>
                 ))}
               </div>
-              <span className="flex-1" />
+              <span className={cn('line-clamp-2 min-w-0 flex-1 text-sm leading-snug', !say(r.label, doc.lang) && 'text-amber-700 dark:text-amber-300')}>{say(r.label, doc.lang) || 'What is it for?'}</span>
+              <Button size="sm" variant="outline" shape="square" aria-expanded={open === r.id} aria-label={`Edit the words of payment ${i + 1}`} title="Edit the words" onClick={() => setOpen(open === r.id ? null : r.id)}><PencilLine /></Button>
               <Button size="sm" variant="outline" shape="square" aria-label={`Remove payment ${i + 1}`} title="Remove" className="hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive" onClick={() => change({ plan: doc.plan.filter((x) => x.id !== r.id) })}>
                 <Trash2 />
               </Button>
             </div>
-            <div className="mt-2 grid gap-2 sm:grid-cols-2">
-              <Input aria-label={`Payment ${i + 1}: name in English`} placeholder="Name" maxLength={80} value={r.label.en} onChange={(e) => set(r.id, { label: { ...r.label, en: e.target.value } })} />
-              <Input aria-label={`Payment ${i + 1}: name in Hindi`} lang="hi" placeholder="नाम" maxLength={80} value={r.label.hi} onChange={(e) => set(r.id, { label: { ...r.label, hi: e.target.value } })} />
-              <Input aria-label={`Payment ${i + 1}: when, in English`} placeholder="When" maxLength={120} value={r.when.en} onChange={(e) => set(r.id, { when: { ...r.when, en: e.target.value } })} />
-              <Input aria-label={`Payment ${i + 1}: when, in Hindi`} lang="hi" placeholder="कब" maxLength={120} value={r.when.hi} onChange={(e) => set(r.id, { when: { ...r.when, hi: e.target.value } })} />
-            </div>
+            {open === r.id && <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              <Input aria-label={`Payment ${i + 1}: name in English`} placeholder="What it is for" maxLength={80} value={r.label.en} onChange={(e) => set(r.id, { label: { ...r.label, en: e.target.value } })} />
+              <Input aria-label={`Payment ${i + 1}: name in Hindi`} lang="hi" placeholder="किस लिए" maxLength={80} value={r.label.hi} onChange={(e) => set(r.id, { label: { ...r.label, hi: e.target.value } })} />
+              <Input aria-label={`Payment ${i + 1}: when, in English`} placeholder="When (optional)" maxLength={120} value={r.when.en} onChange={(e) => set(r.id, { when: { ...r.when, en: e.target.value } })} />
+              <Input aria-label={`Payment ${i + 1}: when, in Hindi`} lang="hi" placeholder="कब (ज़रूरी नहीं)" maxLength={120} value={r.when.hi} onChange={(e) => set(r.id, { when: { ...r.when, hi: e.target.value } })} />
+            </div>}
           </li>
         ))}
       </ul>
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="outline" size="sm" disabled={doc.plan.length >= 12} onClick={() => change({ plan: [...doc.plan, { id: newId(), label: { en: '', hi: '' }, mode: 'percent', value: 0, when: { en: '', hi: '' } }] })}>
+        <Button variant="outline" size="sm" disabled={doc.plan.length >= 12} onClick={() => {
+          const id = newId()
+          change({ plan: [...doc.plan, { id, label: { en: '', hi: '' }, mode: 'percent', value: 0, when: { en: '', hi: '' } }] })
+          setOpen(id)
+        }}>
           <Plus /> Add a payment
         </Button>
         {doc.plan.length > 0 &&

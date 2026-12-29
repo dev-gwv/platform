@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams } from '@tanstack/react-router'
-import { ArrowLeft, Check, Download, FileText, Loader2, Palette, Send, Smartphone, TriangleAlert } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, Download, FileText, Loader2, Palette, PencilLine, Send, Smartphone, TriangleAlert } from 'lucide-react'
 import type { TermsDesign, TermsDesignDoc, TermsSend } from '@ipc/contracts'
-import { AiStep, AiTwoPane } from '@/features/ai/parts'
+import { AiTwoPane } from '@/features/ai/parts'
 import { useSaveTerms, useTermsDesign, useTermsSends } from '@/features/terms-designer/api'
 import { ClausesEditor } from '@/features/terms-designer/ClausesEditor'
-import { LOOKS, loadTermsFonts, logoColour, readable } from '@/features/terms-designer/looks'
-import { missingIn } from '@/features/terms-designer/plan'
+import { LOOKS, loadTermsFonts, logoColour, lookFor, readable } from '@/features/terms-designer/looks'
+import { missingIn, planProblem } from '@/features/terms-designer/plan'
 import { PlanEditor } from '@/features/terms-designer/PlanEditor'
 import { SendTermsDialog } from '@/features/terms-designer/SendTermsDialog'
 import { SentList } from '@/features/terms-designer/SentList'
@@ -92,6 +92,20 @@ function useDraft(start: TermsDesign) {
   return { draft, update, flush, state }
 }
 
+/** One step, folded to a line that says what it holds; one is open at a time. */
+function Step({ title, says, open, onToggle, children }: { title: string; says: ReactNode; open: boolean; onToggle: () => void; children: ReactNode }) {
+  return (
+    <section className={cn('rounded-xl border bg-card shadow-sm', open ? 'border-violet-400' : 'border-border')}>
+      <button type="button" aria-expanded={open} onClick={onToggle} className="flex min-h-14 w-full items-center gap-3 rounded-xl px-4 py-3 text-left hover:bg-muted/50">
+        <span className="font-semibold">{title}</span>
+        <span className="flex min-w-0 flex-1 items-center justify-end truncate text-sm text-muted-foreground">{!open && says}</span>
+        <ChevronDown className={cn('size-5 shrink-0 transition-transform', open && 'rotate-180')} aria-hidden />
+      </button>
+      {open && <div className="px-4 pb-4">{children}</div>}
+    </section>
+  )
+}
+
 function Editor({ start }: { start: TermsDesign }) {
   const { draft, update, flush, state } = useDraft(start)
   const [send, setSend] = useUrlParam('send')
@@ -101,6 +115,9 @@ function Editor({ start }: { start: TermsDesign }) {
   const replaces = sends.data?.find((s) => s.id === replace)
   const [signing, setSigning] = useState<TermsSend | null>(null)
   const [phone, setPhone] = useState(false)
+  const [step, setStep] = useState<string | null>(start.doc.studio.logo ? 'plan' : 'logo')
+  const [details, setDetails] = useState(false)
+  const at = (key: string) => ({ open: step === key, onToggle: () => setStep(step === key ? null : key) })
   const { title, doc } = draft
   const setDoc = useCallback((fn: (d: TermsDesignDoc) => TermsDesignDoc) => update((d) => ({ ...d, doc: fn(d.doc) })), [update])
   const change = (patch: Partial<TermsDesignDoc>) => setDoc((d) => ({ ...d, ...patch }))
@@ -125,20 +142,21 @@ function Editor({ start }: { start: TermsDesign }) {
 
   const left = (
     <>
-      <AiStep n={1} title="Your logo">
+      <Step title="Logo" {...at('logo')} says={doc.studio.logo ? <img src={doc.studio.logo} alt="" className="h-8 max-w-24 object-contain" /> : <span className="font-medium text-amber-700 dark:text-amber-300">Add your logo</span>}>
         <PhotoUpload src={doc.studio.logo} shape="square" onUploaded={(url) => studio({ logo: url })} onRemove={() => studio({ logo: null })} />
-        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <Button size="sm" variant="outline" className="mt-3" aria-expanded={details} onClick={() => setDetails(!details)}><PencilLine /> Studio name, phone and address</Button>
+        {details && <div className="mt-3 grid grid-cols-2 gap-3">
           {([['name', 'Studio name', 120], ['phone', 'Phone', 40], ['email', 'Email', 200], ['website', 'Website', 200], ['gstin', 'GSTIN', 20], ['address', 'Address', 300]] as const).map(([k, label, max]) => (
             <div key={k} className="flex flex-col gap-1.5">
               <Label htmlFor={`td-${k}`}>{label}</Label>
               <Input id={`td-${k}`} maxLength={max} value={doc.studio[k]} onChange={(e) => studio({ [k]: e.target.value })} />
             </div>
           ))}
-        </div>
-      </AiStep>
-      <AiStep n={2} title="Payment plan"><PlanEditor doc={doc} change={change} /></AiStep>
-      <AiStep n={3} title="Your terms"><ClausesEditor doc={doc} lang={doc.lang} update={setDoc} /></AiStep>
-      <AiStep n={4} title="Look">
+        </div>}
+      </Step>
+      <Step title="Payments" {...at('plan')} says={planProblem(doc.plan, doc.total) ? <span className="font-medium text-amber-700 dark:text-amber-300">Does not add up</span> : doc.plan.map((r) => (r.mode === 'percent' ? `${r.value}%` : 'fixed')).join(' · ')}><PlanEditor doc={doc} change={change} /></Step>
+      <Step title="Terms" {...at('terms')} says={`${doc.clauses.filter((x) => x.on).length} points`}><ClausesEditor doc={doc} lang={doc.lang} update={setDoc} /></Step>
+      <Step title="Look" {...at('look')} says={<span className="size-6 rounded-full" style={{ background: lookFor(doc).accent }} />}>
         <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
           {LOOKS.map((l) => (
             <button key={l.key} type="button" aria-pressed={!doc.colour && doc.look === l.key} onClick={() => change({ look: l.key, colour: null })} className={cn('overflow-hidden rounded-lg border-2 text-center', !doc.colour && doc.look === l.key ? 'border-violet-600' : 'border-border hover:border-violet-300')}>
@@ -167,7 +185,7 @@ function Editor({ start }: { start: TermsDesign }) {
           <input type="checkbox" className="size-5 accent-violet-600" checked={doc.sign} onChange={(e) => change({ sign: e.target.checked })} />
           Client signs on their phone
         </label>
-      </AiStep>
+      </Step>
     </>
   )
 

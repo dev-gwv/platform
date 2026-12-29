@@ -36,6 +36,10 @@ export const termsDesignDoc = z.object({
   /** What the client sees first; they can switch. */
   lang: termsLang.default('en'),
   heading: both(120).default({ en: '', hi: '' }),
+  /** The opening paragraph; {{client_name}}, {{studio_name}}, {{event}} and {{total}} fill in by themselves. */
+  intro: both(1500).default({ en: '', hi: '' }),
+  /** Where the payment plan is read: inside the payment term, or (documents made before this) above the terms. */
+  plan_at: z.enum(['top', 'clause']).default('top'),
   event: line(160),
   total: z.number().min(0).max(1_000_000_000).nullable().default(null),
   plan: z.array(termsPlanRow).max(12).default([]),

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { TermsPlanRow, TermsSend } from '@ipc/contracts'
 import { LOOKS, lookFor, onWhite, readable, strongest } from './looks'
-import { missingIn, planLines, planProblem, sendWords, termsNumber } from './plan'
-import { READY_PLANS, STARTERS, clausesFromText, planKey, planRows, starterDoc } from './ready'
+import { BUILT_IN_TEMPLATES } from '@/features/terms/templates'
+import { fillWords, missingIn, planLines, planProblem, sendWords, termsNumber } from './plan'
+import { READY_PLANS, STARTERS, WEDDING, clausesFromText, docFromText, planKey, planRows, starterDoc } from './ready'
 import { groupSends, inFilter, sendState } from './sent'
 
 const STUDIO = { name: 'Asha', logo: null, phone: '', email: '', address: '', website: '', gstin: '' }
@@ -19,6 +20,31 @@ describe('ready terms', () => {
   })
   it('knows a ready plan again after it is used', () => {
     for (const p of READY_PLANS) expect(planKey(planRows(p))).toBe(p.key)
+  })
+})
+
+describe("the owner's own wedding terms", () => {
+  const text = BUILT_IN_TEMPLATES.find((t) => t.key === 'mulberry')!.body
+  const base = starterDoc(STARTERS[0]!, STUDIO, '')
+  const made = docFromText(text, base)
+  it('are word for word and in order', () => {
+    expect(WEDDING.map((x) => [x.title.en, x.body.en])).toEqual(made.clauses.map((x) => [x.title.en, x.body.en]))
+    expect(WEDDING).toHaveLength(13)
+  })
+  it('have the same payments, read inside the payment term', () => {
+    expect(made.plan.map((r) => [r.value, r.label.en])).toEqual(base.plan.map((r) => [r.value, r.label.en]))
+    expect(made.clauses[2]!.id).toBe('payment')
+    expect(base.plan_at).toBe('clause')
+  })
+  it('open with the studio, the client, the event and the amount', () => {
+    const d = { ...made, event: 'Wedding', total: 210000 }
+    expect(fillWords(d.intro.en, d, 'en', 'Priya')).toBe('These terms are between Asha and Priya for Wedding. The total agreed amount is ₹2,10,000.')
+    expect(fillWords(base.intro.en, d, 'en', 'Priya')).toBe(fillWords(d.intro.en, d, 'en', 'Priya'))
+    expect(fillWords(base.intro.hi, base, 'hi')).not.toContain('{{')
+  })
+  it('a saved payment term that does not make 100% stays as written', () => {
+    const d = docFromText('Hello.\n1. Payment\n40% now.\n40% later.', base)
+    expect([d.plan, d.clauses[0]!.body.en]).toEqual([[], '40% now.\n40% later.'])
   })
 })
 

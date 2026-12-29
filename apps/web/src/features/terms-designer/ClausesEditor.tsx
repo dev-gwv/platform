@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowDown, ArrowUp, Languages, Loader2, PencilLine, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, FileText, Languages, Loader2, PencilLine, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
 import type { TermsClause, TermsDesignDoc, TermsLang } from '@ipc/contracts'
 import { aiChip } from '@/features/ai/parts'
@@ -8,8 +8,7 @@ import { Input, Textarea } from '@/shared/ui/input'
 import { cn } from '@/shared/ui/cn'
 import { translateTerms } from './api'
 import { say } from './plan'
-import { clausesToAdd, newId } from './ready'
-import { clauseIcon } from './TermsSheet'
+import { INTRO, WEDDING, clausesToAdd, newId } from './ready'
 
 /** Each term with its picture and a tick; the pencil opens its words in both languages. */
 export function ClausesEditor({ doc, lang, update }: { doc: TermsDesignDoc; lang: TermsLang; update: (fn: (d: TermsDesignDoc) => TermsDesignDoc) => void }) {
@@ -26,15 +25,35 @@ export function ClausesEditor({ doc, lang, update }: { doc: TermsDesignDoc; lang
   const full = doc.clauses.length >= 40
   return (
     <div className="flex flex-col gap-3">
+      {doc.plan_at === 'top' && (
+        <Button
+          variant="outline"
+          className="self-start border-amber-500 bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+          onClick={() => {
+            const before = doc
+            update((d) => ({ ...d, plan_at: 'clause', intro: { ...INTRO }, clauses: WEDDING.map((x) => structuredClone(x)) }))
+            toast('Full Mulberry terms are in', { action: { label: 'Undo', onClick: () => update((d) => ({ ...d, plan_at: before.plan_at, intro: before.intro, clauses: before.clauses })) } })
+          }}
+        >
+          <FileText /> Use the full Mulberry terms
+        </Button>
+      )}
       <ul className="flex flex-col gap-2">
+        <li className={cn('rounded-lg border bg-background', open === 'intro' ? 'border-violet-500' : 'border-border')}>
+          <div className="flex items-center gap-2.5 p-2">
+            <span className="min-w-0 flex-1 truncate pl-1 text-sm font-medium">Opening paragraph</span>
+            <Button size="sm" variant="outline" aria-expanded={open === 'intro'} aria-label="Edit the opening paragraph" onClick={() => setOpen(open === 'intro' ? null : 'intro')}><PencilLine /> {open === 'intro' ? 'Done' : 'Edit'}</Button>
+          </div>
+          {open === 'intro' && <ClauseForm max={1500} x={{ id: 'intro', on: true, title: { en: '', hi: '' }, body: doc.intro }} onChange={(fn) => update((d) => ({ ...d, intro: fn({ id: 'intro', on: true, title: { en: '', hi: '' }, body: d.intro }).body }))} />}
+        </li>
         {doc.clauses.map((x, i) => {
-          const Icon = clauseIcon(x.id)
+          const no = doc.clauses.slice(0, i + 1).filter((c) => c.on).length
           const name = say(x.title, lang) || 'New term'
           return (
             <li key={x.id} className={cn('rounded-lg border bg-background', open === x.id ? 'border-violet-500' : 'border-border')}>
-              <div className="flex items-center gap-2.5 p-2.5">
+              <div className="flex items-center gap-2.5 p-2">
                 <input type="checkbox" className="size-5 shrink-0 accent-violet-600" checked={x.on} aria-label={`Show ${name}`} onChange={() => list((all) => all.map((c) => (c.id === x.id ? { ...c, on: !c.on } : c)))} />
-                <Icon className={cn('size-5 shrink-0', x.on ? 'text-violet-600' : 'text-muted-foreground')} aria-hidden />
+                <span className="w-5 shrink-0 text-right text-sm font-semibold tabular-nums text-violet-700 dark:text-violet-300">{x.on ? no : ''}</span>
                 <span className={cn('min-w-0 flex-1 truncate text-sm font-medium', !x.on && 'text-muted-foreground line-through')}>{name}</span>
                 <Button size="sm" variant="outline" aria-expanded={open === x.id} aria-label={`Edit ${name}`} onClick={() => setOpen(open === x.id ? null : x.id)}>
                   <PencilLine /> {open === x.id ? 'Done' : 'Edit'}
@@ -89,12 +108,15 @@ function ClauseForm({
   onUp,
   onDown,
   onRemove,
+  max = 3000,
 }: {
   x: TermsClause
   onChange: (fn: (c: TermsClause) => TermsClause) => void
   onUp?: (() => void) | undefined
   onDown?: (() => void) | undefined
-  onRemove: () => void
+  /** Left out for the opening paragraph: it has no heading, place or bin. */
+  onRemove?: (() => void) | undefined
+  max?: number
 }) {
   // The language typed in last: the other one no longer says the same thing.
   const [typed, setTyped] = useState<TermsLang | null>(null)
@@ -112,7 +134,7 @@ function ClauseForm({
       onChange((c) => ({
         ...c,
         title: { ...c.title, [to]: title ? out[0]!.slice(0, 120) : c.title[to] },
-        body: { ...c.body, [to]: body ? out[out.length - 1]! : c.body[to] },
+        body: { ...c.body, [to]: body ? out[out.length - 1]!.slice(0, max) : c.body[to] },
       }))
       setTyped(null)
     } catch (e) {
@@ -136,7 +158,7 @@ function ClauseForm({
                 {busy === l ? <Loader2 className="animate-spin" /> : <Languages />} Write it in {NAMES[other]}
               </Button>
             </div>
-            <Input
+            {onRemove && <Input
               lang={l}
               aria-label={`Heading in ${NAMES[l]}`}
               placeholder={l === 'en' ? 'Heading' : 'शीर्षक'}
@@ -147,13 +169,13 @@ function ClauseForm({
                 setTyped(l)
                 onChange((c) => ({ ...c, title: { ...c.title, [l]: v } }))
               }}
-            />
+            />}
             <Textarea
               lang={l}
               rows={3}
               aria-label={`Words in ${NAMES[l]}`}
               placeholder={l === 'en' ? 'What you want to say' : 'आप क्या कहना चाहते हैं'}
-              maxLength={3000}
+              maxLength={max}
               value={x.body[l]}
               onChange={(e) => {
                 const v = e.target.value
@@ -164,12 +186,12 @@ function ClauseForm({
           </div>
         )
       })}
-      <div className="flex items-center gap-2">
+      {onRemove && <div className="flex items-center gap-2">
         <Button size="sm" variant="outline" shape="square" aria-label="Move up" title="Move up" disabled={!onUp} onClick={onUp}><ArrowUp /></Button>
         <Button size="sm" variant="outline" shape="square" aria-label="Move down" title="Move down" disabled={!onDown} onClick={onDown}><ArrowDown /></Button>
         <span className="flex-1" />
         <Button size="sm" variant="outline" className="hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive" onClick={onRemove}><Trash2 /> Remove</Button>
-      </div>
+      </div>}
     </div>
   )
 }
