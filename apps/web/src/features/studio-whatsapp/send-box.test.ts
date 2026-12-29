@@ -21,7 +21,7 @@ describe('the WhatsApp button: the send box, or the plain link', () => {
   })
 
   it('opens the box for someone who may send to that kind of record', () => {
-    sendBox.setDirect(true, { lead: true, invoice: false, project: false })
+    sendBox.setDirect(true, { lead: true, invoice: false, project: false, terms: false })
     const e = click()
     fromOwnNumber(lead)(e)
     expect(e.preventDefault).toHaveBeenCalledOnce()
@@ -30,7 +30,7 @@ describe('the WhatsApp button: the send box, or the plain link', () => {
 
   it('stays the plain link for someone the server would refuse', () => {
     // A photographer on a connected studio: the server refuses a project's client (routes-send.ts, mayMessage).
-    sendBox.setDirect(true, { lead: false, invoice: false, project: false })
+    sendBox.setDirect(true, { lead: false, invoice: false, project: false, terms: false })
     const e = click()
     fromOwnNumber({ kind: 'project', id: 'p1', name: 'Sharma', phone: '9876543210' })(e)
     expect(e.preventDefault).not.toHaveBeenCalled()

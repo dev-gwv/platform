@@ -8,7 +8,7 @@ import { waLink } from '@ipc/domain'
  * WhatsappSendHost says which of the two it is.
  */
 export interface WhatsappTarget {
-  kind: 'lead' | 'invoice' | 'project'
+  kind: 'lead' | 'invoice' | 'project' | 'terms'
   id: string
   name: string | null
   phone: string | null
@@ -26,14 +26,14 @@ export interface WhatsappTarget {
 type Kind = WhatsappTarget['kind']
 let direct = false
 // Who is signed in may send to which: the server refuses the rest, so they keep the plain wa.me link.
-let may: Record<Kind, boolean> = { lead: false, invoice: false, project: false }
+let may: Record<Kind, boolean> = { lead: false, invoice: false, project: false, terms: false }
 let current: WhatsappTarget | null = null
 const listeners = new Set<() => void>()
 
 export const sendBox = {
   /** Does this studio send from its own number with plain words, and may this person, to this kind of record? */
   direct: (kind?: Kind) => direct && (!kind || may[kind]),
-  setDirect: (on: boolean, who: Record<Kind, boolean> = { lead: true, invoice: true, project: true }) => {
+  setDirect: (on: boolean, who: Record<Kind, boolean> = { lead: true, invoice: true, project: true, terms: true }) => {
     direct = on
     may = who
   },

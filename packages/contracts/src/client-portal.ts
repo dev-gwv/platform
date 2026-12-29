@@ -183,6 +183,8 @@ export const publicClientPortal = z.object({
       sent_at: isoDateTime,
       agreed_at: isoDateTime.nullable(),
       agreed_by: z.string().nullable(),
+      /** Made in the Terms Designer (0354): opens at /t/<this>, where it is also signed. */
+      design_token: z.string().nullable().default(null),
     }),
   ),
 })

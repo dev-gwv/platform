@@ -144,6 +144,20 @@ export const KB: readonly KbArticle[] = [
     ],
   },
 
+  {
+    key: 'terms-designer',
+    title: 'Terms Designer: terms clients sign',
+    area: 'Start',
+    menu: 'AI',
+    to: '/ai/terms',
+    keywords: ['terms and conditions', 'contract', 'agreement', 'sign', 'signature', 'payment terms', 'payment plan', 'hindi terms', 'advance', 'terms designer'],
+    body: [
+      '**AI → Terms Designer** makes your terms and payment plan in **English and हिन्दी**, with your logo. Pick a ready one under **Start new**, or one of your saved terms, then change anything: it saves by itself.',
+      'Press **Send**. Pick the project or type the client\'s name, then **WhatsApp**, **Email**, **Copy link**, or **Sign here now** on your own phone. Each client gets a copy of their own, kept exactly as it was sent.',
+      'The client signs with a finger. You get a bell, and **Sent** shows who opened it and who signed. The ⋯ beside a name adds another person to sign, sends a new version or stops the link. An unsigned link works for 14 days; **Send again** opens it for 14 more.',
+    ],
+  },
+
   // ── Leads ───────────────────────────────────────────────────
   {
     key: 'leads-what',

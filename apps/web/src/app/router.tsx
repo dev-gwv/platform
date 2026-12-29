@@ -54,6 +54,9 @@ const GalleryAppPage = lazyRouteComponent(() => import('@/routes/gallery-app'), 
 const AiPage = lazyRouteComponent(() => import('@/routes/ai'), 'AiPage')
 const AiDesignerPage = lazyRouteComponent(() => import('@/routes/ai-designer'), 'AiDesignerPage')
 const AiDesignerEditPage = lazyRouteComponent(() => import('@/routes/ai-designer-edit'), 'AiDesignerEditPage')
+const AiTermsPage = lazyRouteComponent(() => import('@/routes/ai-terms'), 'AiTermsPage')
+const AiTermsEditPage = lazyRouteComponent(() => import('@/routes/ai-terms-edit'), 'AiTermsEditPage')
+const TermsDesignPublicPage = lazyRouteComponent(() => import('@/routes/terms-design-public'), 'TermsDesignPublicPage')
 const AiSequencesPage = lazyRouteComponent(() => import('@/routes/ai-sequences'), 'AiSequencesPage')
 const AiBrainPage = lazyRouteComponent(() => import('@/routes/ai-brain'), 'AiBrainPage')
 const AiSettingsPage = lazyRouteComponent(() => import('@/routes/settings/ai'), 'AiSettingsPage')
@@ -266,6 +269,8 @@ const routeTree = rootRoute.addChildren([
   // The client portal: one private link per project (0184).
   publicRoute('/p/$token', ClientPortalPage),
   publicRoute('/d/$token', DesignPublicPage),
+  // A client's copy of terms from the Terms Designer (0354).
+  publicRoute('/t/$token', TermsDesignPublicPage),
   publicRoute('/p/$token/invoice/$invoiceId', ClientPortalInvoicePage),
   publicRoute('/p/$token/terms/$docId', ClientPortalTermsPage),
   // The details form a client fills (0244).
@@ -342,6 +347,8 @@ const routeTree = rootRoute.addChildren([
   route('/ai/success', SuccessAdminPage),
   route('/ai/brain', AiBrainPage),
   route('/ai/designer/$id', AiDesignerEditPage),
+  route('/ai/terms', AiTermsPage),
+  route('/ai/terms/$id', AiTermsEditPage),
   route('/project-documents', ProjectDocumentsPage),
   route('/team/work-preview', TeamWorkPreviewPage),
   route('/team/performance', TeamPerformancePage),

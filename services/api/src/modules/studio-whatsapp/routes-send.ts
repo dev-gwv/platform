@@ -15,7 +15,7 @@ import { studioWork } from '../../lib/scope'
 import { CUT_OFF_NOTE } from '../../lib/sender-stop'
 import { MANAGERS } from './shared'
 
-type Kind = 'lead' | 'invoice' | 'project' | 'test'
+type Kind = 'lead' | 'invoice' | 'project' | 'terms' | 'test'
 
 /**
  * Who may write to a person from the studio's own number.
@@ -40,6 +40,9 @@ export function mayMessage(c: Pick<Context<AppEnv>, 'get'>, kind: Kind): boolean
       return auth.isOwner || auth.access.hasAction('billing', 'view')
     case 'project':
       return studioWork(c as Context<AppEnv>)
+    case 'terms':
+      // Terms made in the Terms Designer (0354): whoever may send them.
+      return studioWork(c as Context<AppEnv>) && auth.access.hasAction('projects', 'edit')
     case 'test':
       return MANAGERS.has(auth.role)
   }
@@ -71,7 +74,7 @@ export const whatsappSendRoutes = new Hono<AppEnv>()
       withUser(c.env, auth.userId, async (sql) => {
         const [can] = await sql<{ ok: boolean }[]>`select crm_whatsapp_connected(get_current_company_id()) as ok`
         if (!can?.ok) return 'off' as const
-        if (kind === 'test') return { phone: null }
+        if (kind === 'test' || kind === 'terms') return { phone: null }
         const rows =
           kind === 'lead'
             ? await sql<{ phone: string | null; norm: string | null }[]>`select phone, phone_norm as norm from crm_leads where id = ${id}`
@@ -88,6 +91,16 @@ export const whatsappSendRoutes = new Hono<AppEnv>()
       }),
     )
     if (!seen) fail(400, 'We could not read who this is for.')
+    // What went to a client is the server's own table (0354), so it is read by the caller's studio.
+    const terms =
+      kind === 'terms' && typeof seen === 'object'
+        ? await attempt(c, 'whatsapp.send_terms', async () =>
+            (await withService(c.env, (sql) => sql<{ phone: string | null }[]>`
+              select client_phone as phone from terms_design_sends
+               where id = ${id} and company_id = ${auth.companyId} and stopped_at is null`))[0] ?? ('missing' as const))
+        : undefined
+    if (terms === null) fail(400, 'We could not read who this is for.')
+    if (terms === 'missing') fail(404, 'We could not find who this is for.')
     if (seen === 'off') fail(409, 'Your WhatsApp number is not connected. Use Open WhatsApp instead.')
     if (seen === 'missing') fail(404, 'We could not find who this is for.')
 
@@ -104,7 +117,7 @@ export const whatsappSendRoutes = new Hono<AppEnv>()
     if (!number.open) fail(409, 'WhatsApp only lets your number write first within 24 hours of their last message. Use Open WhatsApp instead.')
     // As typed first ("098765 43210" is a number to wa.me too), then as the lead is matched by.
     const norm = 'norm' in seen ? seen.norm : null
-    const to = kind === 'test' ? number.n.phone_number_id : (waNumber(seen.phone) ?? (norm ? waNumber(`+${norm}`) : null))
+    const to = kind === 'test' ? number.n.phone_number_id : (waNumber(terms ? terms.phone : seen.phone) ?? (norm ? waNumber(`+${norm}`) : null))
     if (!to) fail(422, 'There is no mobile number to send this to.')
 
     // A follow-up from Send now is taken off the list ('sending') before it

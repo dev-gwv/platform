@@ -28,6 +28,7 @@ const ALLOWED = new Set([
   'features/payroll/PayslipPaper.tsx',
   'features/projects/QuotationDocument.tsx',
   'features/terms/TermsComposer.tsx',
+  'features/terms-designer/TermsSheet.tsx',
   'features/crm/QuoteViewer.tsx',
   'features/crm/QuotePaper.tsx',
   'routes/projects/$id.quotation.tsx',

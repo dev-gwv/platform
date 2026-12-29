@@ -17,14 +17,15 @@ export function WhatsappSendHost() {
   const s = useWhatsapp(settled).data
   const c = s?.connection
   const on = !!s?.entitled && c?.provider === 'wasender' && c.status === 'connected'
-  // The same three rules as the server's (routes-send.ts, mayMessage).
+  // The same four rules as the server's (routes-send.ts, mayMessage).
   const access = useAccess()
   const lead = access.hasAction('crm', 'edit')
   const invoice = access.hasAction('billing', 'view')
   const project = seesStudioWork(access)
+  const terms = project && access.hasAction('projects', 'edit')
   useEffect(() => {
-    sendBox.setDirect(on, { lead, invoice, project })
-  }, [on, lead, invoice, project])
+    sendBox.setDirect(on, { lead, invoice, project, terms })
+  }, [on, lead, invoice, project, terms])
   const target = useSyncExternalStore(sendBox.subscribe, sendBox.get, sendBox.get)
   if (!target) return null
   return (

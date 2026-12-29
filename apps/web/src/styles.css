@@ -264,8 +264,59 @@
   content: attr(data-placeholder);
   opacity: 0.4;
 }
-.designer-print {
+.designer-print,
+.terms-print {
   display: none;
+}
+/* The Terms Designer's PDF (0354): only the sheet, on A4, in its colours, a
+   clause never cut across two pages. */
+@media print {
+  html:has(.terms-print),
+  body:has(> .terms-print) {
+    background: #fff !important;
+  }
+  body:has(> .terms-print) > :not(.terms-print) {
+    display: none !important;
+  }
+  body:has(> .terms-print) .terms-print {
+    display: block !important;
+    page: terms;
+  }
+  .terms-print .terms-sheet {
+    border-radius: 0;
+    background: #fff !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .terms-print .terms-keep {
+    break-inside: avoid;
+  }
+  @page terms {
+    size: A4;
+    margin: 12mm;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .terms-pop .terms-seal {
+    animation: terms-stamp 0.55s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+  }
+  .terms-float-a {
+    animation: terms-float 6s ease-in-out infinite;
+  }
+  .terms-float-b {
+    animation: terms-float 6s ease-in-out -3s infinite;
+  }
+}
+@keyframes terms-stamp {
+  from {
+    opacity: 0;
+    scale: 2.4;
+  }
+}
+@keyframes terms-float {
+  50% {
+    translate: 0 -10px;
+  }
 }
 /* The designer's text bar sits where toasts drop in (top centre), and its
    foot bar holds the zoom: while the full-screen editor is open, toasts (a

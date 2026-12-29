@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { ArrowRight, Brain, Clapperboard, FileImage, Gift, Instagram, ListChecks, MessageSquareText, Sparkles, Trophy, type LucideIcon } from 'lucide-react'
+import { ArrowRight, Brain, Clapperboard, FileImage, FileSignature, Gift, Instagram, ListChecks, MessageSquareText, Sparkles, Trophy, type LucideIcon } from 'lucide-react'
 import type { ModuleKey } from '@ipc/permissions'
 import { useAccess } from '@/shared/auth/useAccess'
 import { AuthedPage } from '@/shared/layout/AuthedPage'
@@ -18,7 +18,7 @@ interface Tool {
   title: string
   line: string
   icon: LucideIcon
-  to: '/ai/brain' | '/ai/designer' | '/ai/sequences' | '/ai/captions' | '/ai/ad-scripts' | '/ai/referrals' | '/ai/success' | '/leads'
+  to: '/ai/brain' | '/ai/designer' | '/ai/terms' | '/ai/sequences' | '/ai/captions' | '/ai/ad-scripts' | '/ai/referrals' | '/ai/success' | '/leads'
   /** Where it is used, when the tool lives on another page. */
   how?: string
   /** The icon tile's colours. */
@@ -48,6 +48,14 @@ const TOOLS: Tool[] = [
     icon: FileImage,
     to: '/ai/designer',
     tint: 'from-violet-600 to-indigo-600',
+  },
+  {
+    title: 'Terms Designer',
+    line: 'Your terms and payment plan with your logo, in English and हिन्दी. Send on WhatsApp or email; the client signs on their phone.',
+    icon: FileSignature,
+    to: '/ai/terms',
+    tint: 'from-amber-500 to-orange-600',
+    fresh: 'termsDesigner',
   },
   {
     title: 'Ad scripts',

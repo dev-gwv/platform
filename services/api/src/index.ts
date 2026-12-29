@@ -39,6 +39,7 @@ import { cronRouter } from './modules/cron/router'
 import { notificationsRouter } from './modules/notifications/router'
 import { publicPlansRouter, subscriptionRouter } from './modules/subscription/router'
 import { termsRouter, publicTermsRouter } from './modules/terms/router'
+import { termsDesignsRouter, publicTermsDesignsRouter } from './modules/terms-designs/router'
 import { publicQuotesRouter } from './modules/crm/quotes'
 import { teamTermsRouter, publicTeamTermsRouter } from './modules/team-terms/router'
 import { publicJoinRoutes } from './modules/team/routes-join'
@@ -347,8 +348,10 @@ app.route('/cron', cronRouter)
 app.route('/notifications', notificationsRouter)
 app.route('/subscription', subscriptionRouter)
 app.route('/terms', termsRouter)
+app.route('/terms-designs', termsDesignsRouter)
 app.route('/team-terms', teamTermsRouter)
 app.route('/public', publicTermsRouter)
+app.route('/public', publicTermsDesignsRouter)
 app.route('/documents', documentsRouter)
 app.route('/files', filesRouter)
 app.route('/enquiries', enquiriesRouter)
