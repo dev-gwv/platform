@@ -235,16 +235,16 @@ app.use('/assistant/feedback', rateLimit({ windowMs: 60_000, limit: 30 }))
 // designed quotation shows dozens of them, so files get a roomier bucket.
 const publicLimiter = rateLimit({ windowMs: 60_000, limit: 30 })
 const publicFileLimiter = rateLimit({ windowMs: 60_000, limit: 600 })
-// A signed-in student of the Success Tracker (0344): a whole class opens the
-// app in the minute a live ends, and phones on one mobile carrier often share
-// an address, so 30 a minute per address shut real students out. Their token
-// is 256 random bits, checked on every call; the routes that take no token
-// (sign-in, the certificate check) keep their own tighter limits.
-const studentLimiter = rateLimit({ windowMs: 60_000, limit: 600 })
+// The Success Tracker's students (0344; owner, 29 Dec: hundreds sign in live
+// with the coach, "do not put any ban"): a whole class opens the app in the
+// same minute, and phones on one mobile carrier often share an address. So
+// signing in, joining and everything a signed-in student opens has a ceiling
+// only a flood reaches. The certificate check keeps the public one.
+const studentLimiter = rateLimit({ windowMs: 60_000, limit: 6000 })
+const STUDENT_DOORS = /^\/public\/success\/(sign-in|sign-out|join\/[^/]+)$/
 app.use('/public/*', async (c, next) => {
-  if (c.req.method === 'GET' && (c.req.path.startsWith('/public/files/') || c.req.path.startsWith('/public/success/files/'))) {
-    return publicFileLimiter(c, next)
-  }
+  if (STUDENT_DOORS.test(c.req.path)) return studentLimiter(c, next)
+  if (c.req.method === 'GET' && c.req.path.startsWith('/public/files/')) return publicFileLimiter(c, next)
   if (c.req.path.startsWith('/public/success/') && (c.req.header('Authorization') ?? '').startsWith('Bearer ')) return studentLimiter(c, next)
   return publicLimiter(c, next)
 })
@@ -266,24 +266,24 @@ const formSendLimiter = rateLimit({
   message: 'Too many enquiries from this device. Please try again later.',
 })
 // A student's sign-in to the Success Tracker (0324) is by phone number alone,
-// so it has its own ceiling per address on top of the public one; the
-// per-number limit and the cap on unknown numbers are in its router.
+// so it has its own ceiling per address; the per-number one and the caps on
+// unknown numbers and joins are in its router (SIGN_IN_CAPS).
 app.use(
   '/public/success/sign-in',
-  // 40, not 20 (0344): a join by link is two calls, and phones on one carrier often share an address.
-  rateLimit({ windowMs: 15 * 60_000, limit: 40, scope: 'ip', message: 'Too many tries. Please wait a few minutes and try again.' }),
+  // Joining is two calls, and hundreds join in the same minutes.
+  rateLimit({ windowMs: 15 * 60_000, limit: 10_000, scope: 'ip', message: 'Too many tries. Please wait a few minutes and try again.' }),
 )
 // A student's assignment send (0326) stores photos and starts an AI check.
 app.use(
   '/public/success/assignments/:id/submit',
   // Per address, so a whole class on one carrier fits; each student has their own limit in the route (0344).
-  rateLimit({ windowMs: 10 * 60_000, limit: 40, scope: 'ip', message: 'That is a lot of sends. Please wait a few minutes.' }),
+  rateLimit({ windowMs: 10 * 60_000, limit: 3000, scope: 'ip', message: 'That is a lot of sends. Please wait a few minutes.' }),
 )
 // The whole-program leaderboard loads every batch of it, and a Zoom sync spends
 // the platform's Zoom quota (audit, 22 Dec): each gets its own, lower ceiling.
 // Only the whole-program board (?scope=all) is the heavy one; a batch's own board is one batch, like Home,
 // and a class on one mobile carrier opens it from one address (0344).
-const allTimeBoardLimit = rateLimit({ windowMs: 60_000, limit: 10, scope: 'ip' })
+const allTimeBoardLimit = rateLimit({ windowMs: 60_000, limit: 300, scope: 'ip' })
 app.use('/public/success/leaders', async (c, next) => (c.req.query('scope') === 'all' ? allTimeBoardLimit(c, next) : next()))
 app.use('/success/missions/:id/zoom-sync', rateLimit({ windowMs: 60_000, limit: 6 }))
 app.use('/public/forms/:key', async (c, next) => (c.req.method === 'POST' ? formSendLimiter(c, next) : next()))

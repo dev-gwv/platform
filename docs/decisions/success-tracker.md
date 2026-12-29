@@ -46,10 +46,8 @@ its title to the index in CLAUDE.md.
   admin can edit the name, mark paid or remove them. Several open running batches → the "Which batch?" picker
   first (program · batch). No open batch → "We could not find this number. Open the join link your coach sent
   you." **Switch it off** and the old rule is back: only numbers on the student list, as paid or seen by Zoom
-  at a mission. A removed (archived) student cannot sign in, nor join that batch again. The limits that stay:
-  per address 40 tries in 15 minutes (20 until 0344: a join by link is two calls), 8 unknown numbers an hour
-  (at eight, a number already counted still goes on to send its name, so people at the name step on one Wi-Fi
-  do not shut each other out) and **10 new joins an hour**; per number 10 tries an hour; the reply to an
+  at a mission. A removed (archived) student cannot sign in, nor join that batch again. **Nobody in a live
+  class is ever turned away** (see "Hundreds at once" at the end); the reply to an
   unknown number names nobody; the session is a random token kept on the phone, the server keeps only its
   sha-256 (`st_sessions`, 180 days, Sign out ends it at once); a student sees only their own details --
   everyone else is a first name, a last initial and numbers, never a phone or an email; their own number shows
@@ -67,8 +65,7 @@ its title to the index in CLAUDE.md.
   batch (a remembered code that has since died counts as no code). The plain
   `/success` address keeps taking new numbers only for the batches that were running before 0344
   (`st_batches.bare_join`) -- every new batch is joined by its link, and another studio's batch is never
-  offered to a stranger there. With a good link the name step is not counted as an unknown number and an
-  address may make 60 new joins an hour (a class on one Wi-Fi). A graduate signs in to a **finished** batch
+  offered to a stranger there. A graduate signs in to a **finished** batch
   too, to fetch the certificate. The switch reads **New students can join by themselves**.
 - **A Draft batch closes the app for its students (22 Dec, 0344).** Only a Running or Finished batch lets
   a student in: moved back to Draft (or archived), phones already signed in are turned away too, until it
@@ -527,3 +524,18 @@ inside", and "these are in the photography industry. They want more visual thing
 - **Watch how**: Home has four short videos made from the real app on a phone's screen, an Indian voice in English
   or हिन्दी (`student/videos.ts`, `tools/tutorials/t-st-*.mjs`). Each tab of the admin's tracker has **Watch how** with
   its own (`success-*`). A change to a screen one of them films means recording it again, both languages.
+
+## Hundreds at once (29 Dec)
+
+Owner: "hundreds of people would be able to log in ... they'll be doing it live with me. Make sure you open all the
+systems there. Do not put any ban."
+
+- **No limit a live class can reach.** Phones on one mobile carrier share an address, so every per-address limit on
+  a student's way (sign-in, join, Home, the board, photos, sending work) is in the thousands and only stops a script
+  flooding the server: `SIGN_IN_CAPS` (`routes-student.ts`) and `studentLimiter` (`index.ts`). Never lower them to
+  "tidy up". What is per student stays: 60 sign-ins an hour for one number, 8 sends a day of one mission.
+- **A crowd is one read, not hundreds.** Students asking in the same moment share one read of the batch and one
+  scoring (`together.ts`, `by-student.ts`, `scoreBatch`). It is never a cache: whoever asks gets a read that began
+  after they asked. `loadBatch` freezes what it returns, so no request can change it for another.
+- Measured with 500 new students from one address in 20 seconds, each signing in, joining, opening Home and the board
+  and sending two photos: nobody refused, every step under 0.15 s. Before, sends took up to 22 s and 1.5 GB of memory.

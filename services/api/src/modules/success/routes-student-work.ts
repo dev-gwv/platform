@@ -7,12 +7,11 @@ import { uuidParam } from '../../lib/params'
 import { withService } from '../../lib/db'
 import { attempt } from '../../lib/attempt'
 import { serve } from '../files/router'
-import { loadBatch } from './shared'
 import { dueOf, isOpen } from './work'
 import { AI_CAP_WORDS, COACH_WILL_CHECK, aiConfigured, probeLinks, releaseAiCheck, runAiCheck, takeAiCheck } from './ai-check'
 import { afterChange } from './certificates'
 import { DayCounts, indiaDayOf, indiaMidnight } from './limits'
-import { studentMember } from './student-session'
+import { studentBatch, studentMember } from './student-session'
 
 /**
  * A student sends an assignment (0326), under /public/success with their own
@@ -99,24 +98,18 @@ export const studentWorkRoutes = new Hono<AppEnv>()
     if (links.length > 3) fail(422, 'Send three links at most.')
 
     const now = Date.now()
-    const ctx = await attempt(c, 'success.submit_load', () =>
-      withService(c.env, async (sql) => {
-        const [row] = await sql<{ batch_id: string; company_id: string }[]>`
-          select m.batch_id, m.company_id from st_members m join st_assignments a on a.batch_id = m.batch_id
-           where m.id = ${memberId} and a.id = ${id}`
-        if (!row) return null
-        const d = await loadBatch(sql, row.batch_id)
-        if (!d) return null
-        // Sends of this studio the AI has already answered today: the floor of its day's count.
-        const [checked] = await sql<{ n: number }[]>`
-          select count(*)::int as n from st_submissions
-           where company_id = ${row.company_id} and ai_checked_at >= ${indiaMidnight()}::timestamptz`
-        return { d, company: row.company_id, batch: row.batch_id, checkedToday: checked?.n ?? 0 }
-      }),
-    )
+    const d = await studentBatch(c, memberId)
     // Another batch's assignment is the same answer as none at all.
-    if (!ctx) fail(404, 'We could not find that mission.')
-    const a = ctx.d.assignments.find((x) => x.id === id)!
+    const a = d.assignments.find((x) => x.id === id)
+    if (!a) fail(404, 'We could not find that mission.')
+    // Sends of this studio the AI has already answered today: the floor of its day's count.
+    const checked = await attempt(c, 'success.submit_load', () =>
+      withService(c.env, (sql) => sql<{ n: number }[]>`
+        select count(*)::int as n from st_submissions
+         where company_id = ${d.batch.company_id} and ai_checked_at >= ${indiaMidnight()}::timestamptz`),
+    )
+    if (!checked) fail(503, 'We could not load your batch just now. Try again in a moment.')
+    const ctx = { d, company: d.batch.company_id, batch: d.batch.id, checkedToday: checked[0]?.n ?? 0 }
     const me = ctx.d.members.find((m) => m.id === memberId)
     if (!me) fail(404, 'We could not find that mission.')
     const prev = ctx.d.submissions.find((s) => s.assignment_id === id && s.member_id === memberId)

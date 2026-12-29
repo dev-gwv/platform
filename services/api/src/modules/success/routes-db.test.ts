@@ -139,7 +139,7 @@ vi.mock('../../middleware/auth', () => ({
 const { requireAuth } = await import('../../middleware/auth')
 const { assignmentsRoutes } = await import('./routes-assignments')
 const { certificatesRoutes } = await import('./routes-certificates')
-const { studentRouter, resetSignInLimits } = await import('./routes-student')
+const { studentRouter, resetSignInLimits, SIGN_IN_CAPS } = await import('./routes-student')
 const { sendCounts } = await import('./routes-student-work')
 const { aiCheckDeps, aiCounts, rerunStaleChecks, COACH_WILL_CHECK } = await import('./ai-check')
 const { afterChange, sweepGraduations } = await import('./certificates')
@@ -317,6 +317,8 @@ beforeAll(async () => {
 
 beforeEach(() => {
   resetSignInLimits()
+  // Small caps, to see that each holds; the real ones are far above any class.
+  Object.assign(SIGN_IN_CAPS, { perNumber: 10, unknown: 8, joins: 10, joinsByLink: 60 })
   sendCounts.clear()
   aiCounts.clear()
   box.relinked = []

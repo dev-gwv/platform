@@ -9,7 +9,8 @@ import { withService } from '../../lib/db'
 import { attempt } from '../../lib/attempt'
 import { describeError, log } from '../../lib/log'
 import { newRawToken, sha256Hex } from '../../lib/auth-token'
-import { loadBatch, studentStateOf } from './shared'
+import { loadBatch, studentStateOf, type BatchData } from './shared'
+import { Together } from './together'
 import { leaderInputs, leadersOf, type LeaderInput } from './leaders'
 import { relinkUnmatched } from './attendance'
 import { afterChange, tidyName } from './certificates'
@@ -24,14 +25,15 @@ export { studentMember } from './student-session'
  * with only their registered mobile number -- the owner's choice, with these
  * limits (docs/decisions/success-tracker.md):
  *
- *   * per address: 40 sign-ins in 15 minutes (index.ts), and 8 numbers that
- *     no batch knows in an hour (here), so nobody can walk the number space;
- *   * per number: 10 sign-ins an hour, whatever the address;
+ *   * per address: nothing a live class can reach (owner, 29 Dec: "hundreds of
+ *     people ... Do not put any ban"). Hundreds sign in at the same minute,
+ *     many behind one mobile carrier's address, so the numbers in
+ *     `SIGN_IN_CAPS` only stop a script that floods the server;
+ *   * per number: 60 sign-ins an hour, whatever the address;
  *   * open sign-in (0327, on by default per batch): a number no batch knows
- *     joins an open batch with a name; per address 10 new joins an hour;
+ *     joins an open batch with a name;
  *   * a join link (0344, `/success?j=<code>`) always means its batch. With a
- *     good code the name step is not counted as an unknown number, and an
- *     address may make 60 new joins an hour (a class on one Wi-Fi);
+ *     good code the name step is not counted as an unknown number;
  *   * a student a list brought in without a name is asked for it on the way
  *     in. Their number is a known one: the name step is no unknown number,
  *     and sending the name takes none of the address's joins;
@@ -41,13 +43,18 @@ export { studentMember } from './student-session'
  *     a last initial and numbers -- never a phone or an email.
  */
 
+/** The program's other batches, for the all-time board: a class opening it together is one read. */
+const otherBatches = new Together<BatchData[]>()
+
 const HOUR = 60 * 60_000
 /** Test seam: a fresh store per test. */
 export const signInLimits = { perNumber: new HitStore(5000) }
-const NUMBER_LIMIT = 10
-const MISS_LIMIT = 8
-export const JOIN_LIMIT = 10
-export const JOIN_LIMIT_BY_LINK = 60
+/**
+ * What one address (and one number) may do in an hour. Far above any class:
+ * the owner's rule is that nobody in a live class is ever turned away. An
+ * object, so a test can make them small and see that each still holds.
+ */
+export const SIGN_IN_CAPS = { perNumber: 60, unknown: 5000, joins: 5000, joinsByLink: 5000 }
 
 /**
  * Numbers no batch knows that an address has typed in the last hour, each
@@ -199,22 +206,21 @@ export const studentRouter = new Hono<AppEnv>()
     const ip = addressKey(resolveClientIp(c.req.raw.headers, c.env.CLIENT_IP_HEADER))
     // At the limit an address may type no new number. One already counted is let on: it learns nothing by
     // asking again, and it has to get past here to send its name -- the join is what takes it off the list.
-    // Without this, eight people at the name step on one Wi-Fi shut each other out for the hour.
-    if (recentMisses(ip, now) >= MISS_LIMIT && !isRecentMiss(ip, now, digits)) fail(429, TOO_MANY)
+    if (recentMisses(ip, now) >= SIGN_IN_CAPS.unknown && !isRecentMiss(ip, now, digits)) fail(429, TOO_MANY)
     const typed = parsed.data.name?.trim() ? parsed.data.name : null
     const name = typed === null ? null : joinName(typed)
     if (typed !== null && !name) fail(422, NAME_WORDS)
     const join = joinCode(parsed.data.join)
-    if (!signInLimits.perNumber.hit(`n|${digits}`, now, HOUR, NUMBER_LIMIT).allowed) fail(429, TOO_MANY)
+    if (!signInLimits.perNumber.hit(`n|${digits}`, now, HOUR, SIGN_IN_CAPS.perNumber).allowed) fail(429, TOO_MANY)
 
     // A name means a new student may be made: one of the address's joins for this hour is set aside
     // before anyone is. At the plain address that is known here and now; with a link's code, once
-    // the database has said whether the code is a batch's (60 an hour then, 10 otherwise).
+    // the database has said whether the code is a batch's.
     // `full`: the address has no join left, so this call may make nobody.
     let reserved = false
     let full = false
     if (name && !join) {
-      reserved = reserveJoin(ip, now, JOIN_LIMIT)
+      reserved = reserveJoin(ip, now, SIGN_IN_CAPS.joins)
       full = !reserved
     }
     const token = newRawToken()
@@ -226,7 +232,7 @@ export const studentRouter = new Hono<AppEnv>()
         withService(c.env, async (sql) => {
           if (name && join) {
             const byLink = !!(await sql<{ r: unknown }[]>`select st_join_info(${join}) as r`)[0]?.r
-            reserved = reserveJoin(ip, now, byLink ? JOIN_LIMIT_BY_LINK : JOIN_LIMIT)
+            reserved = reserveJoin(ip, now, byLink ? SIGN_IN_CAPS.joinsByLink : SIGN_IN_CAPS.joins)
             full = !reserved
           }
           const ask = async (as: string | null) =>
@@ -316,18 +322,18 @@ export const studentRouter = new Hono<AppEnv>()
       // Every batch of the same program this studio has run, the student's
       // own included; one person across batches is one row (by number).
       const others = await attempt(c, 'success.leaders_all', () =>
-        withService(c.env, async (sql) => {
+        otherBatches.run(data.batch.id, () => withService(c.env, async (sql) => {
           const ids = await sql<{ id: string }[]>`
             select id from st_batches
              where program_id = ${data.batch.program_id} and id <> ${data.batch.id} and status in ('active', 'finished')
              order by starts_on desc nulls last limit 20`
-          const all = []
+          const all: BatchData[] = []
           for (const b of ids) {
             const d = await loadBatch(sql, b.id)
             if (d) all.push(d)
           }
           return all
-        }),
+        })),
       )
       const me = data.members.find((m) => m.id === memberId)?.phone_norm ?? null
       for (const d of others ?? []) {

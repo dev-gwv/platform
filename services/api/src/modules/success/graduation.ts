@@ -10,6 +10,7 @@ import {
 } from '@ipc/domain'
 import type { StCertificateBrief, StGraduationStage, StMember, StOverview, StStudentGraduation } from '@ipc/contracts'
 import type { BatchData, CertificateRow, MemberRow, MissionRow, Scored } from './shared'
+import { joinedOn, sendsBy } from './by-student'
 import { dueOf, isOpen, type AssignmentRow } from './work'
 
 /**
@@ -35,7 +36,7 @@ export function orderedAssignments(d: BatchData): AssignmentRow[] {
 
 /** Where each assignment stands for one student. */
 export function workStates(d: BatchData, memberId: string): { id: string; state: WorkState }[] {
-  const mine = new Map(d.submissions.filter((x) => x.member_id === memberId).map((x) => [x.assignment_id, x.status]))
+  const mine = new Map(sendsBy(d, memberId).map((x) => [x.assignment_id, x.status]))
   return orderedAssignments(d).map((a) => ({ id: a.id, state: workStateOf(mine.get(a.id)) }))
 }
 
@@ -124,8 +125,8 @@ export const isCounting = (d: Pick<BatchData, 'batch' | 'missions'>, g: Pick<Gra
  * but the wait is the coach's.
  */
 export function overdueCount(d: BatchData, memberId: string, now: number): number {
-  const mine = new Map(d.submissions.filter((x) => x.member_id === memberId).map((x) => [x.assignment_id, x.status]))
-  const joinedAt = d.members.find((m) => m.id === memberId)?.created_at ?? null
+  const mine = new Map(sendsBy(d, memberId).map((x) => [x.assignment_id, x.status]))
+  const joinedAt = joinedOn(d, memberId)
   return d.assignments.filter((a) => {
     const state = workStateOf(mine.get(a.id))
     const theirs = state === 'none' || state === 'redo'
@@ -190,7 +191,7 @@ export function studentBlocked(g: Graduation, hasCertificate: boolean, toSend: n
 export function studentGraduation(d: BatchData, s: Scored, now: number): StStudentGraduation {
   const g = s.graduation
   const byId = new Map(d.assignments.map((a) => [a.id, a]))
-  const mine = new Map(d.submissions.filter((x) => x.member_id === s.member.id).map((x) => [x.assignment_id, x.status]))
+  const mine = new Map(sendsBy(d, s.member.id).map((x) => [x.assignment_id, x.status]))
   // Only what the student can act on: not sent, or asked to send again. A send
   // that waits for a check (when the rule asks for a pass) is not theirs to do.
   const missing = g.missing

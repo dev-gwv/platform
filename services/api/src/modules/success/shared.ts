@@ -1,4 +1,5 @@
 import type { TransactionSql } from 'postgres'
+import { joinedOn, sendsBy } from './by-student'
 import {
   LIVE_GRACE_MIN,
   qualityOf,
@@ -201,7 +202,9 @@ export async function loadBatch(sql: TransactionSql, batchId: string, opts: { re
   const certificates = await sql<CertificateRow[]>`
     select id, member_id, number, code, name, program_name, batch_name, issued_at, issued_by, name_fixes, name_before, revoked_at
       from st_certificates where batch_id = ${batchId}`
-  return {
+  // Nothing may write to what was read: students who ask together share it, and lookups made from it are kept (by-student.ts).
+  for (const rows of [missions, members, attendance, work.assignments, work.submissions, certificates]) Object.freeze(rows)
+  return Object.freeze({
     batch,
     settings: successSettings(batch.settings),
     missions,
@@ -209,7 +212,7 @@ export async function loadBatch(sql: TransactionSql, batchId: string, opts: { re
     attendance,
     ...work,
     certificates,
-  }
+  })
 }
 
 /** The batch's certificate design: what is stored, mended, with every missing part at its default. */
@@ -299,9 +302,9 @@ const missionInputs = (d: BatchData, now: number): MissionInput[] => {
  */
 export function workInputs(d: BatchData, memberId: string): WorkInput[] {
   const mine = new Map(
-    d.submissions.filter((x) => x.member_id === memberId).map((x) => [x.assignment_id, x]),
+    sendsBy(d, memberId).map((x) => [x.assignment_id, x]),
   )
-  const joinedAt = d.members.find((m) => m.id === memberId)?.created_at ?? null
+  const joinedAt = joinedOn(d, memberId)
   return d.assignments.map((a) => {
     const sub = mine.get(a.id)
     return {
@@ -328,8 +331,24 @@ export interface Scored {
   counting: boolean
 }
 
-/** Every student's progress and rank in a batch. Removed students (loaded only on request) are left out. */
+/** Scores of a batch as it was read, kept for the moment they were worked out in. */
+const scoresKept = new WeakMap<BatchData, { at: number; scored: Scored[] }>()
+const SAME_MOMENT_MS = 1000
+
+/**
+ * Every student's progress and rank in a batch. Removed students (loaded only
+ * on request) are left out. A class that shares one read of the batch shares
+ * its scores too, for a second: hundreds opening Home together is one sum.
+ */
 export function scoreBatch(d: BatchData, now: number): Scored[] {
+  const had = scoresKept.get(d)
+  if (had && Math.abs(now - had.at) < SAME_MOMENT_MS) return [...had.scored]
+  const scored = scoreAll(d, now)
+  if (Object.isFrozen(d)) scoresKept.set(d, { at: now, scored })
+  return [...scored]
+}
+
+function scoreAll(d: BatchData, now: number): Scored[] {
   const missions = missionInputs(d, now)
   const byMember = new Map<string, AttendanceDbRow[]>()
   for (const a of d.attendance)
