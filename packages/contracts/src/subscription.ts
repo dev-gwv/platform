@@ -199,8 +199,7 @@ export type DiamondLookup = z.infer<typeof diamondLookup>
 
 export const diamondSheetRequest = z.object({ url: z.string().trim().max(500).nullable() })
 
-/** `via: 'razorpay'`: the buyer asked for Razorpay where the order would be paid another way. */
-export const createOrderRequest = z.object({ plan_id: uuid, via: z.enum(['razorpay']).optional() })
+export const createOrderRequest = z.object({ plan_id: uuid })
 export type CreateOrderRequest = z.infer<typeof createOrderRequest>
 
 /**
@@ -215,11 +214,6 @@ export const createOrderResponse = z.object({
   currency: z.string().default('INR'),
   razorpay_order_id: z.string().nullable().default(null),
   key_id: z.string().nullable().default(null),
-  /** 0350: a Diamond plan is paid by Razorpay or on the platform's own UPI QR, turn by turn. */
-  method: z.enum(['razorpay', 'upi_qr']).default('razorpay'),
-  /** For `upi_qr`: who to pay. The QR is drawn with `amount` filled in. */
-  upi_id: z.string().nullable().default(null),
-  upi_name: z.string().nullable().default(null),
 })
 export type CreateOrderResponse = z.infer<typeof createOrderResponse>
 

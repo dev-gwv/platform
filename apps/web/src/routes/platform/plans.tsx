@@ -8,7 +8,6 @@ import { Switch } from '@/shared/ui/switch'
 import { usePlatformPlanCounts, usePlatformPlans, useSetPlanOnSale } from '@/features/platform/api'
 import { byAudience, limitWords, planLabel, priceWords } from '@/features/platform/plan-rows'
 import { PayOnlineCard } from '@/features/platform/PayOnlineCard'
-import { PlanUpiCard } from '@/features/platform/PlanUpiCard'
 
 export function PlatformPlansPage() {
   return (
@@ -63,7 +62,6 @@ function Plans() {
       </p>
       <div className="mb-4">
         <PayOnlineCard />
-        <PlanUpiCard />
       </div>
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <Card>

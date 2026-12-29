@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { activateRequest, activateResponse, createOrderResponse, type CreateOrderResponse, type Plan } from '@ipc/contracts'
+import { activateRequest, activateResponse, createOrderResponse, type Plan } from '@ipc/contracts'
 import { callApi } from '@/shared/api/client'
 import { useAuth } from '@/shared/auth/AuthProvider'
 import { openCheckout } from './razorpay-checkout'
@@ -17,19 +17,13 @@ export function usePayForPlan() {
   const qc = useQueryClient()
   const { session, refresh } = useAuth()
   const [busyPlan, setBusyPlan] = useState<string | null>(null)
-  // 0350: the order is paid on the platform's UPI QR; UpiPayDialog takes it from here.
-  const [qr, setQr] = useState<{ plan: Plan; order: CreateOrderResponse } | null>(null)
   const studio = session?.studios.find((s) => s.company_id === session.company_id)?.company_name ?? 'Studio AutoPilot'
 
-  async function pay(plan: Plan, via?: 'razorpay') {
+  async function pay(plan: Plan) {
     if (busyPlan) return
     setBusyPlan(plan.id)
     try {
-      const order = await callApi('/subscription/order', { method: 'POST', body: via ? { plan_id: plan.id, via } : { plan_id: plan.id }, responseSchema: createOrderResponse })
-      if (order.method === 'upi_qr' && order.upi_id) {
-        setQr({ plan, order })
-        return
-      }
+      const order = await callApi('/subscription/order', { method: 'POST', body: { plan_id: plan.id }, responseSchema: createOrderResponse })
       if (!order.razorpay_order_id || !order.key_id) {
         toast.error('Paying here is not ready yet. Talk to us on WhatsApp and we will set your plan up.')
         return
@@ -66,11 +60,5 @@ export function usePayForPlan() {
     }
   }
 
-  /** From the QR dialog: the same plan through Razorpay instead. */
-  const payByRazorpay = (plan: Plan) => {
-    setQr(null)
-    void pay(plan, 'razorpay')
-  }
-
-  return { pay, busyPlan, qr, closeQr: () => setQr(null), payByRazorpay }
+  return { pay, busyPlan }
 }

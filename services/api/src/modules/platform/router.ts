@@ -13,7 +13,6 @@ import { platformMessagingRouter } from './messaging'
 import { platformEmailRouter } from './email'
 import { platformOffersRouter } from './offers'
 import { platformLoginsRouter } from './logins'
-import { platformUpiRouter } from './upi'
 import { fetchOrderPayments, payOnline } from '../../lib/razorpay'
 import { razorpayConfigured } from '../../lib/env'
 import { publishedCsvUrl, sheetRef, syncDiamondSheet } from '../../lib/diamond-sheet'
@@ -679,7 +678,6 @@ export const platformRouter = new Hono<AppEnv>()
   .route('/email', platformEmailRouter)
   .route('/', platformOffersRouter)
   .route('/', platformLoginsRouter)
-  .route('/', platformUpiRouter)
 
 /** Platform → Diamond's sheet card: the link, the last copy, and who verified by number. */
 async function sheetStatus(c: Context<AppEnv>) {

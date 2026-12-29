@@ -19,7 +19,6 @@ import { isDevLike, razorpayConfigured } from '../../lib/env'
 import { createRazorpayOrder, fetchOrderPayments, paymentState, verifyRazorpaySignature } from '../../lib/razorpay'
 import { pushCover } from '../../lib/gallery-cover'
 import { subscriptionOfferRouter } from './offer'
-import { orderToRazorpay, subscriptionUpiRouter, upiOrderAnswer } from './upi'
 
 /** One plans row as the contract reads it; numerics arrive as strings from the driver. */
 function planRow(r: Record<string, unknown>) {
@@ -75,7 +74,6 @@ export const publicPlansRouter = new Hono<AppEnv>().get('/plans', async (c) => {
 export const subscriptionRouter = new Hono<AppEnv>()
   .use('*', requireAuth)
   .route('/offer', subscriptionOfferRouter)
-  .route('/', subscriptionUpiRouter)
 
   .get('/plans', async (c) => {
     const rows = await attempt(c, 'subscription.plans', () =>
@@ -259,7 +257,7 @@ export const subscriptionRouter = new Hono<AppEnv>()
 
     const row = await attempt(c, 'subscription.order', () =>
       withUser(c.env, c.get('auth').userId, async (sql) => {
-        const rows = await sql<{ order_id: string; amount: number; method: 'razorpay' | 'upi_qr' }[]>`
+        const rows = await sql<{ order_id: string; amount: number }[]>`
           select * from create_payment_order(p_plan_id => ${planId})`
         return rows[0] ?? null
       }),
@@ -267,12 +265,6 @@ export const subscriptionRouter = new Hono<AppEnv>()
       { onCode: (code, err) => (code === '22023' ? fail(422, (err as { message?: string }).message ?? 'That plan is not available yet.') : undefined) },
     )
     if (!row) fail(400, 'We could not start checkout.')
-
-    if (row.method === 'upi_qr') {
-      if (parsed.data.via !== 'razorpay') return upiOrderAnswer(c, row, planId)
-      // The buyer chose Razorpay instead: the same order, paid there.
-      if (!(await orderToRazorpay(c, row.order_id))) fail(400, 'We could not start checkout.')
-    }
 
     let razorpayOrderId: string | null = null
     if (razorpayConfigured(c.env)) {
