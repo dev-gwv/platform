@@ -1,0 +1,3 @@
+-- 0354: the Terms Designer (owner, 29 Dec: "a separate module, a separate tool
+-- ... where they can just put their logo ... English and Hindi ... send directly
+-- to WhatsApp ... or on email").
