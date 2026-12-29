@@ -6,11 +6,10 @@ import type { TermsDesign, TermsDesignDoc } from '@ipc/contracts'
 import { useCompanyProfile } from '@/features/settings/api'
 import { useCreateTerms, useDeleteTerms, useTermsDesigns } from '@/features/terms-designer/api'
 import { loadTermsFonts, lookFor } from '@/features/terms-designer/looks'
-import { STARTERS, clausesFromText, starterDoc } from '@/features/terms-designer/ready'
+import { STARTERS, docFromText, starterDoc } from '@/features/terms-designer/ready'
 import { SentList } from '@/features/terms-designer/SentList'
 import { MiniSheet, Seal } from '@/features/terms-designer/TermsSheet'
 import { useTermsTemplates } from '@/features/terms/api'
-import { fillPlaceholders } from '@/features/terms/templates'
 import { useUrlParam } from '@/shared/hooks/use-url-param'
 import { AuthedPage } from '@/shared/layout/AuthedPage'
 import { Button } from '@/shared/ui/button'
@@ -36,7 +35,7 @@ function TermsHome() {
   }, [])
   return (
     <>
-      <Hero />
+      {q.data?.length ? <h1 className="mb-4 text-2xl font-bold">Terms Designer</h1> : <Hero />}
       <div className="mb-4 inline-flex rounded-lg border border-border bg-muted/50 p-1" role="tablist">
         {([['', 'Your terms'], ['sent', 'Sent']] as const).map(([k, label]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={cn('rounded-md px-4 py-1.5 text-sm font-medium', tab === k ? 'bg-card shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
@@ -122,8 +121,7 @@ function StartNew() {
       },
     )
   const fromSaved = (t: { name: string; body: string }) => {
-    const words = fillPlaceholders(t.body, { client_name: 'the client', project_name: 'the event', studio_name: studio.name || 'the studio', total: 'the total above', event_date: 'the agreed dates', advance: 'the first payment', balance: 'the balance' })
-    start(t.name.slice(0, 160), { ...starterDoc(STARTERS[0]!, studio, payTo, note), clauses: clausesFromText(words) })
+    start(t.name.slice(0, 160), docFromText(t.body, starterDoc(STARTERS[0]!, studio, payTo, note)))
   }
   return (
     <section>

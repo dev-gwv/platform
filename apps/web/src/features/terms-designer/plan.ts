@@ -29,6 +29,30 @@ export function planLines(rows: readonly TermsPlanRow[], total: number | null): 
   return lines
 }
 
+/** What a blank is called until the studio or the send fills it. */
+const BLANKS = {
+  en: { studio: 'the studio', client: 'the client', event: 'the event', dates: 'the agreed dates', total: 'as per the quotation', advance: 'the first payment', balance: 'the balance' },
+  hi: { studio: 'स्टूडियो', client: 'क्लाइंट', event: 'इवेंट', dates: 'तय तारीख़ें', total: 'कोटेशन के अनुसार', advance: 'पहला पेमेंट', balance: 'बाकी राशि' },
+} as const
+
+/** The words with this client's name, event and money in place of the {{blanks}}. */
+export function fillWords(text: string, doc: TermsDesignDoc, lang: TermsLang, client?: string): string {
+  if (!text.includes('{{')) return text
+  const b = BLANKS[lang]
+  const first = planLines(doc.plan, doc.total)[0]?.amount ?? null
+  const values: Record<string, string> = {
+    studio_name: doc.studio.name || b.studio,
+    client_name: client?.trim() || b.client,
+    event: doc.event || b.event,
+    project_name: doc.event || b.event,
+    event_date: b.dates,
+    total: doc.total ? inr(doc.total) : b.total,
+    advance: first !== null ? inr(first) : b.advance,
+    balance: first !== null && doc.total ? inr(doc.total - first) : b.balance,
+  }
+  return text.replace(/\s*\(\{\{\s*event_date\s*\}\}\)/g, '').replace(/\{\{\s*(\w+)\s*\}\}/g, (all, k: string) => values[k] ?? all)
+}
+
 const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`
 
 /** What is wrong with a plan, in words; null when it adds up. */
@@ -47,7 +71,7 @@ export function missingIn(doc: TermsDesignDoc, lang: TermsLang): number {
   const other = lang === 'en' ? 'hi' : 'en'
   const gap = (t: { en: string; hi: string }) => !t[lang].trim() && !!t[other].trim()
   return (
-    doc.plan.filter((r) => gap(r.label) || gap(r.when)).length + doc.clauses.filter((x) => x.on && (gap(x.title) || gap(x.body))).length + (gap(doc.heading) ? 1 : 0)
+    doc.plan.filter((r) => gap(r.label) || gap(r.when)).length + doc.clauses.filter((x) => x.on && (gap(x.title) || gap(x.body))).length + (gap(doc.heading) ? 1 : 0) + (gap(doc.intro) ? 1 : 0)
   )
 }
 

@@ -1,12 +1,11 @@
 import type { TermsClause, TermsDesignDoc, TermsPlanRow } from '@ipc/contracts'
 
 /**
- * The ready words of the Terms Designer (0354), in English and हिन्दी: the
- * owner's own wedding terms (features/terms/templates.ts, "Mulberry
- * Weddings"), without the payment figures -- those come only from the plan,
- * so the words and the plan can never disagree.
- *
- * A clause's id is also its picture (icons.tsx), so keep the ids.
+ * The ready words of the Terms Designer (0354), in English and हिन्दी. The
+ * wedding terms are the owner's own, word for word and in their order
+ * (features/terms/templates.ts, "Mulberry Weddings"): never shorten or reword
+ * them; ready.test in terms-designer.test.ts compares the two. The shares of
+ * the payment schedule come from the plan, drawn inside the payment term.
  */
 type Both = { en: string; hi: string }
 const c = (id: string, en: [string, string], hi: [string, string]): TermsClause => ({
@@ -17,18 +16,22 @@ const c = (id: string, en: [string, string], hi: [string, string]): TermsClause 
 })
 
 const CLAUSES = {
+  photos: c('photos', ['Delivery of photographs', 'Raw photographs will be shared within 7–10 days after settlement of outstanding dues. A selection of best-edited photos may be shared within 5–7 days after the final function.'], ['फ़ोटो की डिलीवरी', 'बकाया राशि चुकाने के बाद 7–10 दिनों के अंदर रॉ फ़ोटो दिए जाएँगे। आख़िरी फ़ंक्शन के बाद 5–7 दिनों के अंदर चुनिंदा एडिट किए हुए फ़ोटो दिए जा सकते हैं।']),
+  album: c('album', ['Album delivery', 'If an album is included in the quotation, the custom album will be delivered within 15 days of design approval and payment completion.'], ['एल्बम की डिलीवरी', 'अगर कोटेशन में एल्बम शामिल है, तो डिज़ाइन मंज़ूर होने और पेमेंट पूरा होने के 15 दिनों के अंदर कस्टम एल्बम दिया जाएगा।']),
+  payment: c('payment', ['Payment schedule', 'Payments may be accepted via bank transfer or cash.'], ['पेमेंट शेड्यूल', 'पेमेंट बैंक ट्रांसफ़र या नकद से किया जा सकता है।']),
+  selection: c('selection', ['Album photo selection', 'The client should select preferred photos for the album within one month of receiving the event photos. A delay in selection may delay album delivery.'], ['एल्बम के लिए फ़ोटो चुनना', 'इवेंट के फ़ोटो मिलने के एक महीने के अंदर क्लाइंट एल्बम के लिए अपनी पसंद के फ़ोटो चुन लें। चुनने में देरी होने पर एल्बम की डिलीवरी में भी देरी हो सकती है।']),
+  film: c('film', ['Wedding film delivery', 'The first wedding film will be delivered within 35 days after soundtrack approval. The editing timeline starts from the date of song approval.'], ['वेडिंग फ़िल्म की डिलीवरी', 'गाने मंज़ूर होने के 35 दिनों के अंदर पहली वेडिंग फ़िल्म दी जाएगी। एडिटिंग का समय गाने मंज़ूर होने की तारीख़ से शुरू होता है।']),
+  social: c('social', ['Rights and social media', 'The studio reserves the right to use selected event photos and films for its portfolio and social media unless agreed otherwise in writing.'], ['अधिकार और सोशल मीडिया', 'जब तक लिखित में कुछ और तय न हो, स्टूडियो को इवेंट के चुनिंदा फ़ोटो और फ़िल्में अपने पोर्टफ़ोलियो और सोशल मीडिया पर इस्तेमाल करने का अधिकार है।']),
+  sharing: c('sharing', ['Photo sharing', 'Edited photos may be shared via an online gallery, Google Drive, or another suitable delivery method.'], ['फ़ोटो शेयर करना', 'एडिट किए हुए फ़ोटो ऑनलाइन गैलरी, Google Drive या किसी और सही तरीके से शेयर किए जा सकते हैं।']),
+  backup: c('backup', ['Data backup', 'After final delivery, the responsibility of backing up photos and videos rests with the client. The studio is not responsible for lost data after delivery.'], ['डेटा बैकअप', 'फ़ाइनल डिलीवरी के बाद फ़ोटो और वीडियो का बैकअप रखने की ज़िम्मेदारी क्लाइंट की है। डिलीवरी के बाद डेटा खोने पर स्टूडियो ज़िम्मेदार नहीं होगा।']),
+  cancel: c('cancel', ['Cancellation', 'In case of cancellation due to unforeseen reasons, the advance payment is non-refundable and the quotation may not be revised.'], ['कैंसिलेशन', 'किसी अनदेखे कारण से कैंसिल होने पर एडवांस पेमेंट वापस नहीं होगा और कोटेशन में बदलाव नहीं किया जा सकेगा।']),
+  portrait: c('portrait', ['Portfolio shoot time', 'A minimum of 40–45 minutes should be allocated for the bride and groom portfolio shoot.'], ['पोर्टफ़ोलियो शूट का समय', 'दूल्हा-दुल्हन के पोर्टफ़ोलियो शूट के लिए कम से कम 40–45 मिनट का समय रखें।']),
+  vidaai: c('vidaai', ['After the vidaai', 'The team will leave after the vidaai unless post-vidaai home entry coverage is discussed and agreed in advance.'], ['विदाई के बाद', 'विदाई के बाद टीम चली जाएगी, जब तक गृह प्रवेश की कवरेज पहले से बात करके तय न हो।']),
+  hours: c('hours', ['Small function shoot duration', 'For smaller functions like haldi, mehendi and engagement, the shoot duration is generally 5–6 hours unless agreed otherwise.'], ['छोटे फ़ंक्शन में शूट का समय', 'हल्दी, मेहंदी और सगाई जैसे छोटे फ़ंक्शन में शूट आम तौर पर 5–6 घंटे का होता है, जब तक कुछ और तय न हो।']),
+  agree: c('agree', ['Acknowledgement', 'By accepting these terms, the client confirms that they have read, understood, and agreed to the terms and conditions.'], ['स्वीकृति', 'इन शर्तों को स्वीकार करके क्लाइंट पुष्टि करते हैं कि उन्होंने नियम और शर्तें पढ़ ली हैं, समझ ली हैं और उनसे सहमत हैं।']),
   booking: c('booking', ['Booking', 'Your date is confirmed only after the first payment is received.'], ['बुकिंग', 'पहला पेमेंट मिलने के बाद ही आपकी तारीख़ पक्की मानी जाएगी।']),
-  payment: c('payment', ['Payments', 'Please pay as per the payment plan above, by bank transfer, UPI or cash. Work moves ahead once each payment is received.'], ['पेमेंट', 'कृपया ऊपर दिए गए पेमेंट प्लान के अनुसार बैंक ट्रांसफ़र, UPI या नकद से पेमेंट करें। हर पेमेंट मिलने के बाद ही आगे का काम शुरू होगा।']),
-  photos: c('photos', ['Photos', 'Raw photos are shared within 7–10 days after all dues are cleared. A selection of the best edited photos may be shared within 5–7 days after the last function.'], ['फ़ोटो', 'सभी बकाया पेमेंट पूरे होने के बाद 7–10 दिनों में रॉ फ़ोटो दिए जाएँगे। आख़िरी फ़ंक्शन के 5–7 दिनों के अंदर चुनिंदा एडिट किए हुए फ़ोटो दिए जा सकते हैं।']),
-  film: c('film', ['Wedding film', 'The first wedding film is delivered within 35 days after you approve the songs. Editing time starts from the day the songs are approved.'], ['वेडिंग फ़िल्म', 'गाने फ़ाइनल होने के 35 दिनों के अंदर पहली वेडिंग फ़िल्म दी जाएगी। एडिटिंग का समय गाने फ़ाइनल होने के दिन से शुरू होता है।']),
-  album: c('album', ['Album', 'If an album is included, please choose your photos within one month of receiving them. The album is delivered within 15 days after the design is approved and the payment is complete. A delay in choosing photos may delay the album.'], ['एल्बम', 'अगर एल्बम पैकेज में शामिल है, तो फ़ोटो मिलने के एक महीने के अंदर अपनी पसंद के फ़ोटो चुन लें। डिज़ाइन फ़ाइनल होने और पेमेंट पूरा होने के 15 दिनों में एल्बम दिया जाएगा। फ़ोटो चुनने में देरी होने पर एल्बम में भी देरी हो सकती है।']),
-  portrait: c('portrait', ['Couple portraits', 'Please keep at least 40–45 minutes for the bride and groom portrait shoot.'], ['कपल पोर्ट्रेट', 'दूल्हा-दुल्हन के पोर्ट्रेट शूट के लिए कम से कम 40–45 मिनट का समय ज़रूर रखें।']),
-  hours: c('hours', ['Hours of work', 'Smaller functions like haldi, mehendi and engagement are covered for 5–6 hours. The team leaves after the vidaai unless coverage after it is agreed in advance. Extra hours are charged separately.'], ['काम के घंटे', 'हल्दी, मेहंदी और सगाई जैसे छोटे फ़ंक्शन 5–6 घंटे कवर किए जाते हैं। विदाई के बाद टीम चली जाएगी, जब तक उसके बाद की कवरेज पहले से तय न हो। अतिरिक्त घंटों का चार्ज अलग होगा।']),
   travel: c('travel', ['Travel and stay', 'Travel, food and stay for the team outside the city are paid by the client unless they are part of the package.'], ['यात्रा और ठहरना', 'शहर के बाहर टीम की यात्रा, खाने और ठहरने का खर्च क्लाइंट देंगे, जब तक यह पैकेज में शामिल न हो।']),
-  cancel: c('cancel', ['Cancellation', 'If the booking is cancelled for any reason, the first payment is not refundable.'], ['कैंसिलेशन', 'किसी भी कारण से बुकिंग कैंसिल होने पर पहला पेमेंट वापस नहीं किया जाएगा।']),
   dates: c('dates', ['Date change', 'If your date changes, we will do our best to move to the new date, subject to our team being free.'], ['तारीख़ में बदलाव', 'अगर आपकी तारीख़ बदलती है, तो टीम के ख़ाली होने पर हम नई तारीख़ पर काम करने की पूरी कोशिश करेंगे।']),
-  social: c('social', ['Portfolio and social media', 'We may use selected photos and films in our portfolio and on social media. If you do not want this, please tell us in writing.'], ['पोर्टफ़ोलियो और सोशल मीडिया', 'हम चुनिंदा फ़ोटो और फ़िल्में अपने पोर्टफ़ोलियो और सोशल मीडिया पर इस्तेमाल कर सकते हैं। अगर आप यह नहीं चाहते, तो कृपया हमें लिखकर बताएँ।']),
-  backup: c('backup', ['Your backup', 'After final delivery, please keep your own copy of all photos and videos. The studio is not responsible for data lost after delivery.'], ['आपका बैकअप', 'फ़ाइनल डिलीवरी के बाद सभी फ़ोटो और वीडियो की अपनी कॉपी ज़रूर रखें। डिलीवरी के बाद डेटा खोने पर स्टूडियो ज़िम्मेदार नहीं होगा।']),
   weather: c('weather', ['Weather', 'If the shoot cannot happen because of the weather, we will fix a new date at no extra cost.'], ['मौसम', 'अगर मौसम की वजह से शूट नहीं हो पाता, तो हम बिना अतिरिक्त चार्ज के नई तारीख़ तय करेंगे।']),
   location: c('location', ['Location and permits', 'Entry fees and permits for the location are paid by the client unless they are part of the package.'], ['लोकेशन और परमिशन', 'लोकेशन की एंट्री फ़ीस और परमिशन का खर्च क्लाइंट देंगे, जब तक यह पैकेज में शामिल न हो।']),
   shootfiles: c('photos', ['Delivery', 'Edited photos are delivered within 21 days and the film, if any, within 30 days of the shoot.'], ['डिलीवरी', 'शूट के 21 दिनों के अंदर एडिट किए हुए फ़ोटो और 30 दिनों के अंदर फ़िल्म (अगर शामिल है) दी जाएगी।']),
@@ -37,6 +40,7 @@ const CLAUSES = {
 } satisfies Record<string, TermsClause>
 
 type PlanParts = ReadonlyArray<{ label: Both; percent: number; when: Both }>
+const NONE: Both = { en: '', hi: '' }
 const SIGNING: Both = { en: 'At booking', hi: 'बुकिंग के समय' }
 export interface ReadyPlan {
   key: string
@@ -49,10 +53,10 @@ export const READY_PLANS: readonly ReadyPlan[] = [
     key: '30-30-30-10',
     name: '30 · 30 · 30 · 10',
     parts: [
-      { label: { en: 'Booking amount', hi: 'बुकिंग राशि' }, percent: 30, when: SIGNING },
-      { label: { en: 'First function', hi: 'पहला फ़ंक्शन' }, percent: 30, when: { en: 'On the first day of shooting', hi: 'शूट के पहले दिन' } },
-      { label: { en: 'Last function', hi: 'आख़िरी फ़ंक्शन' }, percent: 30, when: { en: 'On the last day of shooting', hi: 'शूट के आख़िरी दिन' } },
-      { label: { en: 'Delivery', hi: 'डिलीवरी' }, percent: 10, when: { en: 'Before the data is handed over', hi: 'डेटा देने से पहले' } },
+      { label: { en: 'Retainer fee is required to secure the dates', hi: 'तारीख़ें पक्की करने के लिए रिटेनर फ़ीस' }, percent: 30, when: NONE },
+      { label: { en: 'Payable on the day of the first event', hi: 'पहले इवेंट के दिन देय' }, percent: 30, when: NONE },
+      { label: { en: 'Payable on the final day of shooting', hi: 'शूटिंग के आख़िरी दिन देय' }, percent: 30, when: NONE },
+      { label: { en: 'Remaining, payable at the time of data delivery', hi: 'बाकी राशि, डेटा डिलीवरी के समय देय' }, percent: 10, when: NONE },
     ],
   },
   {
@@ -99,10 +103,16 @@ export interface Starter {
   clauses: readonly TermsClause[]
 }
 const C = CLAUSES
+/** The opening paragraph, as on the owner's own terms. */
+export const INTRO: Both = {
+  en: 'These terms are between {{studio_name}} and {{client_name}} for {{event}}. The total agreed amount is {{total}}.',
+  hi: 'ये शर्तें {{studio_name}} और {{client_name}} के बीच {{event}} के लिए हैं। कुल तय राशि {{total}} है।',
+}
+export const WEDDING: readonly TermsClause[] = [C.photos, C.album, C.payment, C.selection, C.film, C.social, C.sharing, C.backup, C.cancel, C.portrait, C.vidaai, C.hours, C.agree]
 export const STARTERS: readonly Starter[] = [
-  { key: 'wedding', name: 'Wedding', title: 'Wedding terms', plan: '30-30-30-10', look: 'maroon', clauses: [C.booking, C.payment, C.photos, C.film, C.album, C.portrait, C.hours, C.travel, C.cancel, C.dates, C.social, C.backup] },
-  { key: 'prewedding', name: 'Pre-wedding or one shoot', title: 'Pre-wedding terms', plan: '50-50', look: 'blush', clauses: [C.booking, C.payment, C.location, C.weather, C.shootfiles, C.cancel, C.dates, C.social, C.backup] },
-  { key: 'event', name: 'Business or event', title: 'Event terms', plan: '100', look: 'navy', clauses: [C.booking, C.payment, C.scope, C.eventfiles, C.travel, C.cancel, C.dates, C.backup] },
+  { key: 'wedding', name: 'Mulberry Weddings', title: 'Wedding terms', plan: '30-30-30-10', look: 'maroon', clauses: WEDDING },
+  { key: 'prewedding', name: 'Pre-wedding or one shoot', title: 'Pre-wedding terms', plan: '50-50', look: 'blush', clauses: [C.booking, C.payment, C.location, C.weather, C.shootfiles, C.cancel, C.dates, C.social, C.backup, C.agree] },
+  { key: 'event', name: 'Business or event', title: 'Event terms', plan: '100', look: 'navy', clauses: [C.booking, C.payment, C.scope, C.eventfiles, C.travel, C.cancel, C.dates, C.backup, C.agree] },
 ]
 
 /** Every ready clause a document does not have yet, for "+ Add". */
@@ -120,6 +130,8 @@ export function starterDoc(s: Starter, studio: TermsDesignDoc['studio'], payTo: 
     colour: null,
     lang: 'en',
     heading: { en: 'Terms & Conditions', hi: 'नियम और शर्तें' },
+    intro: { ...INTRO },
+    plan_at: 'clause',
     event: '',
     total: null,
     plan: planRows(READY_PLANS.find((p) => p.key === s.plan)!),
@@ -160,4 +172,33 @@ export function clausesFromText(text: string): TermsClause[] {
   const first = kept.slice(0, 40)
   if (kept.length > 40) first[39] = { title: first[39]!.title, body: kept.slice(39).flatMap((x, i) => (i && x.title ? [x.title, ...x.body] : x.body)) }
   return first.map((x) => ({ id: newId(), on: true, title: { en: x.title.slice(0, 120), hi: '' }, body: { en: x.body.join('\n').slice(0, 3000), hi: '' } }))
+}
+
+/**
+ * A studio's saved terms as a document: the words before the first heading are
+ * the opening paragraph, and "30% is payable on ..." lines of its payment term
+ * become the plan, in its own words. When those lines do not make 100% they
+ * stay as written and no plan is drawn, so the paper never says two things.
+ */
+export function docFromText(text: string, base: TermsDesignDoc): TermsDesignDoc {
+  const all = clausesFromText(text)
+  const intro = all.length > 1 && !all[0]!.title.en ? all.shift()!.body.en.slice(0, 1500) : ''
+  const at = all.findIndex((x) => /payment/i.test(x.title.en))
+  const pay = all[at]
+  if (!pay) return { ...base, intro: { en: intro, hi: '' }, clauses: all }
+  const rows: TermsPlanRow[] = []
+  const rest: string[] = []
+  for (const line of pay.body.en.split('\n')) {
+    const m = /^(remaining\s+)?(\d{1,3})\s*%\s+(.+)$/i.exec(line.trim())
+    if (!m) {
+      rest.push(line)
+      continue
+    }
+    const words = m[3]!.replace(/\s*\(\{\{\s*(advance|balance)\s*\}\}\)/g, '').replace(/^is\s+/i, '').replace(/\.$/, '')
+    const label = m[1] ? `Remaining, ${words}` : words.charAt(0).toUpperCase() + words.slice(1)
+    rows.push({ id: newId(), label: { en: label.slice(0, 80), hi: '' }, mode: 'percent', value: Number(m[2]), when: { en: label.slice(80, 200), hi: '' } })
+  }
+  const whole = rows.length <= 12 && rows.reduce((n, r) => n + r.value, 0) === 100
+  all[at] = { ...pay, id: 'payment', body: whole ? { en: rest.join('\n').trim(), hi: '' } : pay.body }
+  return { ...base, intro: { en: intro, hi: '' }, clauses: all, plan: whole ? rows : /%/.test(pay.body.en) ? [] : base.plan }
 }
