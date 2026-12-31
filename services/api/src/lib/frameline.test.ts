@@ -147,7 +147,8 @@ describe('Google Drive, which lives in Frameline', () => {
   it('carries the studio’s Drive state, and nothing from a Frameline too old to say', () => {
     expect(
       driveOut({ available: true, importAvailable: true, connected: true, needsReconnect: false, email: 'a@gmail.com', defaultForNewEvents: true, settingsPath: '/settings/drive' }),
-    ).toEqual({ available: true, import_available: true, connected: true, needs_reconnect: false, email: 'a@gmail.com', default_for_new: true })
+    ).toEqual({ available: true, import_available: true, connected: true, needs_reconnect: false, email: 'a@gmail.com', default_for_new: true, only: false })
+    expect(driveOut({ available: true, importAvailable: true, connected: false, needsReconnect: false, email: null, defaultForNewEvents: false, settingsPath: '/settings/drive', only: true })?.only).toBe(true)
     expect(driveOut(undefined)).toBeNull()
   })
 })

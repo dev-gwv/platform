@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { z, platformPlanQuote, platformGalleryPhotosResult, loginStudio,makeOffersResult, platformOffer, studioActivity, type MakeOffersRequest, legacyImportResult, paymentCreditResult, paymentRecovery, platformPlanList, flowStopList, platformPlanCounts, legacyStudioList, platformStudioList, platformUsage, type LegacyStudioInput, type PlatformPlanAction, type PlatformCreateStudioRequest } from '@ipc/contracts'
+import { z, platformFramelinePlan, type FramelinePlanId, platformPlanQuote, platformGalleryPhotosResult, loginStudio,makeOffersResult, platformOffer, studioActivity, type MakeOffersRequest, legacyImportResult, paymentCreditResult, paymentRecovery, platformPlanList, flowStopList, platformPlanCounts, legacyStudioList, platformStudioList, platformUsage, type LegacyStudioInput, type PlatformPlanAction, type PlatformCreateStudioRequest } from '@ipc/contracts'
 import { toast } from 'sonner'
 import { callApi, SLOW_TIMEOUT_MS } from '@/shared/api/client'
 import { useAuth } from '@/shared/auth/AuthProvider'
@@ -272,6 +272,29 @@ export function usePlanQuote(studioId: string, planKey: string) {
     queryFn: () => callApi(`/platform/studios/${studioId}/plan-quote?plan=${encodeURIComponent(planKey)}`, { responseSchema: platformPlanQuote }),
     enabled: !!planKey,
     staleTime: 0,
+  })
+}
+
+/** The studio's own Frameline plan (storage there), as Frameline says now. */
+export function useFramelinePlan(studioId: string) {
+  return useQuery({
+    queryKey: ['platform', 'frameline-plan', studioId],
+    queryFn: () => callApi(`/platform/studios/${studioId}/frameline-plan`, { responseSchema: platformFramelinePlan }),
+    staleTime: 0,
+  })
+}
+
+/** Gives a studio a Frameline plan for a year after it paid on WhatsApp, or takes it back (null). */
+export function useSetFramelinePlan() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ studioId, plan }: { studioId: string; plan: FramelinePlanId | null }) =>
+      callApi(`/platform/studios/${studioId}/frameline-plan`, { method: 'POST', body: { plan }, responseSchema: platformFramelinePlan }),
+    onSuccess: (r) => {
+      toast.success(r.plan ? 'Frameline plan given. They can store full-size photos and take guest uploads now.' : 'Taken back. Full-size photos go to their Google Drive again.')
+      void qc.invalidateQueries({ queryKey: ['platform', 'frameline-plan'] })
+    },
+    onError: (e) => toast.error(e instanceof Error ? e.message : 'Could not change the Frameline plan.'),
   })
 }
 

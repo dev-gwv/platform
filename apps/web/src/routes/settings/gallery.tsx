@@ -78,7 +78,9 @@ function OwnerView() {
   }
 
   // Frameline sends no trial flag, only the plan and the day it runs till.
-  const plan = a.linked ? framelinePlanLine(a.plan, a.valid_till) : null
+  // Without a Frameline plan of its own its galleries come with our plan: no Frameline plan, trial or photo count to show.
+  const driveOnly = !!a.drive?.only
+  const plan = a.linked && !driveOnly ? framelinePlanLine(a.plan, a.valid_till) : null
   const openingHome = open.isPending && open.variables !== 'drive'
   const openButton = (
     <Button onClick={() => open.mutate('home')} disabled={openingHome} className={plan?.ended ? 'ipc-nudge' : undefined}>
@@ -109,12 +111,12 @@ function OwnerView() {
               </p>
               {plan?.ended && <p className="text-sm font-medium text-warning">{plan.text}</p>}
               <p className="text-sm text-muted-foreground">
-                {a.photos_used !== null && a.photos_limit !== null && (
+                {!driveOnly && a.photos_used !== null && a.photos_limit !== null && (
                   <>
                     {a.photos_used.toLocaleString('en-IN')} of {a.photos_limit.toLocaleString('en-IN')} photos used ·{' '}
                   </>
                 )}
-                {a.wallet_rupees !== null && <>Wallet {inr(a.wallet_rupees)} · </>}
+                {!driveOnly && a.wallet_rupees !== null && <>Wallet {inr(a.wallet_rupees)} · </>}
                 <Link to="/galleries" className="font-medium text-primary hover:underline">
                   {a.galleries} {a.galleries === 1 ? 'gallery' : 'galleries'}
                 </Link>
@@ -122,7 +124,9 @@ function OwnerView() {
             </>
           )}
           <div>{openButton}</div>
-          <p className="text-xs text-muted-foreground">The gallery's plan, wallet and renewals are paid in Frameline.</p>
+          <p className="text-xs text-muted-foreground">
+            {driveOnly ? 'Want Frameline to store full-size photos, or guests to add theirs? Ask us on WhatsApp for a Frameline plan.' : "The gallery's plan, wallet and renewals are paid in Frameline."}
+          </p>
         </CardContent>
       </Card>
       {a.linked && a.drive?.available && (
@@ -147,7 +151,7 @@ export function DriveCard({ drive, onOpen, opening }: { drive: GalleryDrive; onO
         {drive.connected ? (
           <p className="text-sm">
             Connected as <b>{drive.email}</b> ·{' '}
-            {drive.default_for_new ? 'new galleries keep full-size photos in Drive' : 'full-size photos stay in Frameline unless a gallery says otherwise'}
+            {drive.only ? 'full-size photos stay in your Drive' : drive.default_for_new ? 'new galleries keep full-size photos in Drive' : 'full-size photos stay in Frameline unless a gallery says otherwise'}
           </p>
         ) : drive.needs_reconnect ? (
           <p className="text-sm text-warning">Google no longer lets Frameline into {drive.email ?? 'your Drive'}. Connect it again so imports and Drive photos work.</p>

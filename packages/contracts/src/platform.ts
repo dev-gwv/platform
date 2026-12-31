@@ -309,6 +309,21 @@ export const platformGalleryPhotosResult = z.object({
   photos: z.number().int().nullable(),
 })
 
+/**
+ * A studio's own Frameline plan (owner, 31 Dec): storage for full-size photos and guest uploads there, sold by the team
+ * on WhatsApp apart from our plans. Null takes it back: Google Drive only again.
+ */
+export const framelinePlanId = z.enum(['starter', 'studio', 'pro', 'agency'])
+export type FramelinePlanId = z.infer<typeof framelinePlanId>
+export const platformFramelinePlanRequest = z.object({ plan: framelinePlanId.nullable() })
+export const platformFramelinePlan = z.object({
+  /** The owner has opened a gallery once, so there is a Frameline studio to give a plan to. */
+  linked: z.boolean(),
+  plan: z.string().nullable(),
+  until: z.string().nullable(),
+})
+export type PlatformFramelinePlan = z.infer<typeof platformFramelinePlan>
+
 /** Orders Razorpay took money for that never gave the studio its plan (0226). */
 export const paymentRecovery = z.object({
   stuck: z.array(

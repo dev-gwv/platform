@@ -105,6 +105,7 @@ export function DriveImportButton({
           projectId={projectId}
           projectName={projectName}
           picked={picked}
+          driveOnly={drive.only}
           onAdd={(folder) => void choose(folder)}
           onClose={() => setPicked(null)}
         />
@@ -120,6 +121,7 @@ function ReviewDialog({
   projectId,
   projectName,
   picked,
+  driveOnly,
   onAdd,
   onClose,
 }: {
@@ -129,6 +131,8 @@ function ReviewDialog({
   projectId: string
   projectName: string
   picked: DriveExpand
+  /** Full-size photos stay in the studio's Drive: there is no quality to choose. */
+  driveOnly: boolean
   onAdd: (folder?: { id: string; name: string }) => void
   onClose: () => void
 }) {
@@ -204,18 +208,22 @@ function ReviewDialog({
         )}
         {out && <p className="text-xs text-muted-foreground">Left out: {out}.</p>}
         <div className="flex flex-col gap-1.5">
-          <Segmented<Quality>
-            label="Quality"
-            value={quality}
-            onChange={setQuality}
-            options={[
-              { value: 'web', label: 'Standard' },
-              { value: 'original', label: 'Original files' },
-            ]}
-            className="self-start"
-          />
+          {!driveOnly && (
+            <Segmented<Quality>
+              label="Quality"
+              value={quality}
+              onChange={setQuality}
+              options={[
+                { value: 'web', label: 'Standard' },
+                { value: 'original', label: 'Original files' },
+              ]}
+              className="self-start"
+            />
+          )}
           <p className="text-xs text-muted-foreground">
-            {quality === 'web' ? 'Sharp on any screen. Counts as 1 photo each in your gallery plan.' : 'Full quality to download. Counts as 2 photos each.'} Photos
+            {driveOnly
+              ? 'Full-size photos stay in your Google Drive, so don’t delete them there. Guests see a sharp copy.'
+              : quality === 'web' ? 'Sharp on any screen. Counts as 1 photo each in your gallery plan.' : 'Full quality to download. Counts as 2 photos each.'} Photos
             already in the gallery are skipped.
           </p>
         </div>

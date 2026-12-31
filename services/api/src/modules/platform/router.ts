@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono'
-import { platformDiamondClaim, platformDiamondDecision, diamondClaimStatus, platformStudioList, platformUsage, platformPlanAction, platformCreateStudioRequest, platformUsageQuery, legacyImportRequest, legacyStudioList, featureRequest, featureRequestStatus, updateFeatureRequest, platformPlanList, flowStopList, platformPlanCounts, platformPlanOnSaleRequest, platformAssignPlanRequest, platformPlanQuote, platformGalleryPhotosRequest, platformGalleryPhotosResult, paymentRecovery, paymentCreditResult, diamondSheetStatus, diamondSheetRequest, diamondMiss, diamondLookup, payOnlineStatus, z } from '@ipc/contracts'
+import { platformDiamondClaim, platformDiamondDecision, diamondClaimStatus, platformStudioList, platformUsage, platformPlanAction, platformCreateStudioRequest, platformUsageQuery, legacyImportRequest, legacyStudioList, featureRequest, featureRequestStatus, updateFeatureRequest, platformPlanList, flowStopList, platformPlanCounts, platformPlanOnSaleRequest, platformAssignPlanRequest, platformPlanQuote, platformGalleryPhotosRequest, platformGalleryPhotosResult, platformFramelinePlanRequest, platformFramelinePlan, paymentRecovery, paymentCreditResult, diamondSheetStatus, diamondSheetRequest, diamondMiss, diamondLookup, payOnlineStatus, z } from '@ipc/contracts'
 import { serve } from '../files/router'
 import type { AppEnv, Env } from '../../context'
 import { requireAuth } from '../../middleware/auth'
@@ -17,6 +17,8 @@ import { fetchOrderPayments, payOnline } from '../../lib/razorpay'
 import { razorpayConfigured } from '../../lib/env'
 import { publishedCsvUrl, sheetRef, syncDiamondSheet } from '../../lib/diamond-sheet'
 import { pushCover } from '../../lib/gallery-cover'
+import { FRAMELINE_SAYS, framelineConnected, readFramelineStudio, setFramelinePlan } from '../../lib/frameline'
+import { systemPerson } from '../../lib/gallery-sync'
 
 /**
  * The vendor's cross-tenant console. Gated twice: requirePlatformAdmin() here,
@@ -489,6 +491,28 @@ export const platformRouter = new Hono<AppEnv>()
     await audit(c, { action: 'platform.gallery_photos', entityType: 'company', entityId: id, after: { added: parsed.data.photos, extra: extra.extra } })
     void pushCover(c.env, id)
     return c.json(platformGalleryPhotosResult.parse({ extra: extra.extra, plan: extra.cover?.plan ?? null, photos: extra.cover?.photos ?? null }))
+  })
+
+  // A Frameline plan of the studio's own (owner, 31 Dec): storage and guest uploads there, sold on WhatsApp.
+  .get('/studios/:id/frameline-plan', async (c) => {
+    const id = uuidParam(c)
+    if (!(await studioShown(c.env, c.get('auth').userId, id))) fail(404, 'That studio was not found.')
+    if (!framelineConnected(c.env)) fail(503, FRAMELINE_SAYS.not_connected)
+    const r = await readFramelineStudio(c.env, systemPerson(id, ''))
+    if (!r.ok) return fail(503, FRAMELINE_SAYS.no_answer)
+    return c.json(platformFramelinePlan.parse({ linked: r.data.linked, plan: r.data.ownPlan?.plan ?? null, until: r.data.ownPlan?.until ?? null }))
+  })
+
+  .post('/studios/:id/frameline-plan', async (c) => {
+    const parsed = platformFramelinePlanRequest.safeParse(await c.req.json().catch(() => ({})))
+    if (!parsed.success) fail(422, 'Pick a plan.')
+    const id = uuidParam(c)
+    if (!(await studioShown(c.env, c.get('auth').userId, id))) fail(404, 'That studio was not found.')
+    if (!framelineConnected(c.env)) fail(503, FRAMELINE_SAYS.not_connected)
+    const r = await setFramelinePlan(c.env, systemPerson(id, ''), parsed.data.plan)
+    if (!r.ok) return fail(r.kind === 'owner_first' ? 409 : 503, r.kind === 'owner_first' ? 'The studio’s owner needs to open a gallery once first.' : FRAMELINE_SAYS.no_answer)
+    await audit(c, { action: 'platform.frameline_plan', entityType: 'company', entityId: id, after: { plan: parsed.data.plan, until: r.data.ownPlan?.until ?? null } })
+    return c.json(platformFramelinePlan.parse({ linked: true, plan: r.data.ownPlan?.plan ?? null, until: r.data.ownPlan?.until ?? null }))
   })
 
   /** Razorpay took the money, the studio did not get its plan. */

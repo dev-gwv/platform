@@ -194,7 +194,8 @@ export const projectGalleryRoutes = new Hono<AppEnv>()
       } else {
         trouble = framelineTrouble(r.kind)
       }
-      if (row && studio.ok && studio.data.linked) planEnded = planEndedOn(studio.data.validTill)
+      // A studio with no Frameline plan of its own has none to end: its galleries come with our plan.
+      if (row && studio.ok && studio.data.linked && !studio.data.drive?.only) planEnded = planEndedOn(studio.data.validTill)
     }
     return c.json(
       projectGallery.parse({

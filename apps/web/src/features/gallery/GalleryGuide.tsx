@@ -48,7 +48,7 @@ export function GalleryGuide() {
             <GoogleDriveIcon className="mt-0.5 size-3.5 shrink-0" />
             <span>
               <b className="text-foreground">Google Drive</b> is connected once by the studio owner, in Settings → Gallery. Frameline sees only the files you pick.
-              Standard photos count 1 each, Original files 2. Import from Google Drive comes with Pro and Studio Max.
+              Your full-size photos stay in your Drive; guests see a sharp copy. Import from Google Drive comes with Pro and Studio Max.
             </span>
           </p>
         </div>

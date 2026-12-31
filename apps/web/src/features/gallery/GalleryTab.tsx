@@ -29,8 +29,8 @@ import { GalleryGuide } from './GalleryGuide'
  * PIN on, and presses Open gallery to upload -- signed in as themselves.
  * Google Drive is connected in Frameline: Import from Google Drive opens
  * Google's picker right here and Frameline copies the photos in (DriveImport),
- * and Create gallery can keep the full-size photos in the studio's Drive once
- * it is connected (Settings → Gallery).
+ * and the full-size photos stay in the studio's Drive (owner, 31 Dec: `drive.only`);
+ * only a studio with its own Frameline plan chooses, on Create gallery.
  */
 export function GalleryTab({ projectId, projectName }: { projectId: string; projectName: string }) {
   const q = useProjectGallery(projectId)
@@ -85,7 +85,7 @@ export function GalleryTab({ projectId, projectName }: { projectId: string; proj
           <p className="text-sm text-muted-foreground">
             One link for {projectName}: guests open it, type the PIN, and see and download the photos.
           </p>
-          {drive?.connected && (
+          {drive?.connected && !drive.only && (
             <Switch
               label="Keep full-size photos in Google Drive"
               description={keepInDrive ? `In ${drive.email ?? 'your'} Drive. Guests view a smaller copy.` : 'Off: Frameline keeps them.'}
@@ -96,7 +96,7 @@ export function GalleryTab({ projectId, projectName }: { projectId: string; proj
           )}
           <Button
             className="ipc-nudge"
-            onClick={() => create.mutate(drive?.connected ? { inDrive: keepInDrive } : {})}
+            onClick={() => create.mutate(drive?.connected && !drive.only ? { inDrive: keepInDrive } : {})}
             disabled={create.isPending}
           >
             <Images /> {create.isPending ? 'Making the gallery…' : 'Create gallery'}

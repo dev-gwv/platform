@@ -680,7 +680,7 @@ function baseMock(path: string, method: string, body?: unknown): unknown {
       trouble: null,
       plan_ended_on: null,
       client: { name: 'Priya Sharma', phone: '9845055012' },
-      drive: { available: true, import_available: true, connected: true, needs_reconnect: false, email: 'studio@gmail.com', default_for_new: false },
+      drive: { available: true, import_available: true, connected: true, needs_reconnect: false, email: 'studio@gmail.com', default_for_new: false, only: true },
     }
   // Import from Google Drive on the Gallery tab: no Google here, so a sample pick.
   if (method === 'GET' && /^\/projects\/[^/]+\/gallery\/drive\/picker$/.test(path))
@@ -1674,6 +1674,7 @@ function baseMock(path: string, method: string, body?: unknown): unknown {
     }
   if (method === 'POST' && path.includes('/terms/') && path.endsWith('/ack')) return { ok: true }
   if (method === 'GET' && path === '/platform/studios') return platformStudiosFx
+  if (/^\/platform\/studios\/[^/]+\/frameline-plan$/.test(path)) return { linked: true, plan: null, until: null }
   // 0268: activity beside each studio, the offers list, and making one.
   if (method === 'GET' && path === '/platform/activity')
     return platformStudiosFx.map((st, i) => ({

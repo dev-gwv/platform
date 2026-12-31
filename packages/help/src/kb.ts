@@ -649,10 +649,10 @@ export const KB: readonly KbArticle[] = [
     body: [
       'First the studio\'s owner connects Google Drive once, from the **Google Drive** card on **Photo sharing** (also on **Settings → Messages & lists → Messaging → Gallery**, or **Connect Google Drive** on a project\'s Gallery tab). The gallery app only sees the files you pick.',
       'Then open the project\'s **Post-Production → Gallery** and press **Import from Google Drive**. In Google\'s window open the folder, click one photo, press **End** until you reach the last one, then **Ctrl+A** and **Select** (Google selects only the 50 at a time it has loaded).',
-      'Check what will come in: each folder becomes an album (type a new name in its box), and RAW camera files, videos and files over 200 MB are left out. Pick **Standard** or **Original files** (full quality, counts double), then press **Import**. Photos already in the gallery are skipped.',
+      'Check what will come in: each folder becomes an album (type a new name in its box), and RAW camera files, videos and files over 200 MB are left out. Then press **Import**. Photos already in the gallery are skipped.',
       'The import runs by itself: a line on the Gallery tab shows how many are in, with **Stop**, and you can leave the page. Picked a whole folder? Press **Open** with its name and select its photos there. **Add more photos** brings in another folder.',
       'Import from Google Drive comes with **Pro** and **Studio Max** (Diamond too) and the free trial, not Starter; on Starter the button shows a lock and **Upgrade**. Galleries, the link, PIN and QR work on every plan.',
-      'To keep the full-size photos in your own Drive, turn on **Keep full-size photos in Google Drive** before **Create gallery**.',
+      'Full-size photos stay in your own Google Drive, so do not delete them there: guests see a sharp copy. Want Frameline to store them, or guests to add photos? Ask us on WhatsApp for a Frameline plan.',
     ],
   },
   {
@@ -662,9 +662,9 @@ export const KB: readonly KbArticle[] = [
     menu: 'A project → Post-Production → Gallery → Open gallery',
     keywords: ['frameline', 'gallery app', 'watermark', 'album', 'couple pin', 'full access', 'expiry', 'renew', 'download', 'visits', 'guests', 'wallet'],
     body: [
-      'The photo gallery is Frameline, an add-on with its own plan and wallet. **Open gallery** signs you into it at that project; there you upload photos, make and order albums, add your watermark, set the couple\'s PIN that shows every photo, and renew how long the gallery stays open.',
+      'The photo gallery is Frameline, an add-on. **Open gallery** signs you into it at that project; there you upload photos, make and order albums, add your watermark, set the couple\'s PIN that shows every photo, and renew how long the gallery stays open.',
       'Guests open the link, type the PIN, add their name and number, and view and download the photos. The Gallery tab shows the photos, visits and guests signed up.',
-      '**Photo sharing** in the menu lists every project\'s gallery with its link and PIN. **Settings → Messages & lists → Messaging → Gallery** (owner) shows the Frameline plan and wallet, the Google Drive connection, and **Open Frameline**.',
+      '**Photo sharing** in the menu lists every project\'s gallery with its link and PIN. **Settings → Messages & lists → Messaging → Gallery** (owner) shows the Google Drive connection, your Frameline plan if you bought one, and **Open Frameline**.',
     ],
   },
 

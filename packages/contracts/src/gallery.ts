@@ -26,6 +26,11 @@ export const galleryDrive = z.object({
   email: z.string().nullable(),
   /** New galleries keep their full-size photos in Drive. */
   default_for_new: z.boolean(),
+  /**
+   * Full-size photos always stay in the studio's own Drive (owner, 31 Dec): our plans cover Drive galleries, not
+   * Frameline's storage, which needs a Frameline plan. False with one, and from a Frameline that does not say.
+   */
+  only: z.boolean().default(false),
 })
 export type GalleryDrive = z.infer<typeof galleryDrive>
 

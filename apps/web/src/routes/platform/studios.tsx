@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { ArrowDown, ArrowUp, Building2, CalendarClock, CalendarPlus, Copy, Download, Eye, Gem, Gift, History, Images, RefreshCw, Search, ShieldOff, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Building2, CalendarClock, CalendarPlus, Copy, Download, Eye, Gem, Gift, HardDrive, History, Images, RefreshCw, Search, ShieldOff, X } from 'lucide-react'
 import { toast } from 'sonner'
-import type { PlatformPlanQuote, PlatformStudio, StudioActivity } from '@ipc/contracts'
+import type { FramelinePlanId, PlatformPlanQuote, PlatformStudio, StudioActivity } from '@ipc/contracts'
 import { PlatformPage } from '@/shared/layout/PlatformPage'
 import { PageHeader } from '@/shared/layout/page-header'
 import { StatusBadge } from '@/shared/ui/status-badge'
@@ -18,7 +18,7 @@ import { humanize } from '@/shared/ui/format'
 import { todayInIndia } from '@/shared/ui/days-left'
 import { StudioFeatures } from '@/features/platform/StudioFeatures'
 import { planLabel } from '@/features/platform/plan-rows'
-import { useStudioActivity, usePlatformStudios, usePlatformPlanAction, usePlatformPlans, useAssignPlan, usePlanQuote, useAddGalleryPhotos, useLegacyStudios, useSetAccessUntil } from '@/features/platform/api'
+import { useStudioActivity, usePlatformStudios, usePlatformPlanAction, usePlatformPlans, useAssignPlan, usePlanQuote, useAddGalleryPhotos, useFramelinePlan, useSetFramelinePlan, useLegacyStudios, useSetAccessUntil } from '@/features/platform/api'
 import { inviteMessage } from '@/features/platform/legacy'
 import { CreateStudioDialog, GiveAccessDialog, ImportOldAppButton } from '@/features/platform/access-dialogs'
 import { STATUS_LABEL, accessMessage, endsOf, extendFrom, toRows, type AccessRow, type AccessStatus } from '@/features/platform/access-rows'
@@ -93,6 +93,7 @@ type Dialogs =
   | { kind: 'plan'; studio: PlatformStudio }
   | { kind: 'custom'; studio: PlatformStudio }
   | { kind: 'photos'; studio: PlatformStudio }
+  | { kind: 'frameline'; studio: PlatformStudio }
   | null
 
 function SortHead({ k, sort, dir, onSort, children, className }: { k: SortKey; sort: SortKey; dir: 'asc' | 'desc'; onSort: (k: SortKey) => void; children: React.ReactNode; className?: string }) {
@@ -253,6 +254,7 @@ function StudioList() {
       { label: 'Extend 180 days', icon: <CalendarPlus />, onSelect: () => extend(180), disabled: setUntil.isPending },
       { label: 'Custom expiry…', icon: <CalendarClock />, onSelect: () => setDialog({ kind: 'custom', studio: s }) },
       { label: 'Add gallery photos…', icon: <Images />, onSelect: () => setDialog({ kind: 'photos', studio: s }), divider: true },
+      { label: 'Frameline plan…', icon: <HardDrive />, onSelect: () => setDialog({ kind: 'frameline', studio: s }) },
       ...(r.status === 'expired'
         ? []
         : [{ label: 'Revoke access', icon: <ShieldOff />, onSelect: () => void revoke(s), danger: true, divider: true, disabled: planAction.isPending }]),
@@ -477,6 +479,13 @@ function StudioList() {
           </DialogContent>
         </Dialog>
       )}
+      {dialog?.kind === 'frameline' && (
+        <Dialog open onOpenChange={(o) => { if (!o) setDialog(null) }}>
+          <DialogContent title={`Frameline plan for ${dialog.studio.name}`} description="Bought separately on WhatsApp. Frameline then stores their full-size photos and lets guests add photos, for a year from today.">
+            <FramelinePlanForm studio={dialog.studio} onDone={() => setDialog(null)} />
+          </DialogContent>
+        </Dialog>
+      )}
       {offering && <OfferDialog ids={[...picked]} onClose={() => setOffering(false)} onDone={() => setPicked(new Set())} />}
     </>
   )
@@ -593,6 +602,55 @@ function GalleryPhotosForm({ studio, onDone }: { studio: PlatformStudio; onDone:
         </Button>
         <Button disabled={add.isPending} onClick={() => add.mutate({ studioId: studio.id, photos: n }, { onSuccess: onDone })}>
           Add {n.toLocaleString('en-IN')} photos
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+const FRAMELINE_PLANS: { id: FramelinePlanId; name: string; photos: string }[] = [
+  { id: 'starter', name: 'Starter', photos: '50,000 photos' },
+  { id: 'studio', name: 'Studio', photos: '1,00,000 photos' },
+  { id: 'pro', name: 'Pro', photos: '2,50,000 photos' },
+  { id: 'agency', name: 'Agency', photos: '5,00,000 photos' },
+]
+
+/** The studio's own Frameline plan (owner, 31 Dec): without one its full-size photos stay in its Google Drive. */
+function FramelinePlanForm({ studio, onDone }: { studio: PlatformStudio; onDone: () => void }) {
+  const now = useFramelinePlan(studio.id)
+  const set = useSetFramelinePlan()
+  const [plan, setPlan] = useState<FramelinePlanId>('starter')
+  if (now.isPending) return <p className="text-sm text-muted-foreground">Checking Frameline…</p>
+  if (now.isError) return <p className="text-sm text-warning">{now.error.message}</p>
+  if (!now.data.linked) return <p className="text-sm">Not set up in Frameline yet. The studio’s owner needs to open a gallery once first.</p>
+  const has = FRAMELINE_PLANS.find((p) => p.id === now.data.plan)
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <p className="text-sm">
+        Now: <b>{has && now.data.until ? `${has.name}, until ${day(now.data.until)}` : 'none. Full-size photos stay in their Google Drive'}</b>
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {FRAMELINE_PLANS.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            onClick={() => setPlan(p.id)}
+            aria-pressed={plan === p.id}
+            className={cn('rounded-lg border-2 px-3 py-1.5 text-left text-sm font-medium', plan === p.id ? 'border-success bg-success/10' : 'border-border hover:border-primary/50')}
+          >
+            {p.name}
+            <span className="block text-xs font-normal text-muted-foreground">{p.photos}</span>
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap justify-end gap-2">
+        {has && (
+          <Button variant="outline" disabled={set.isPending} onClick={() => set.mutate({ studioId: studio.id, plan: null }, { onSuccess: onDone })}>
+            Take back
+          </Button>
+        )}
+        <Button disabled={set.isPending} onClick={() => set.mutate({ studioId: studio.id, plan }, { onSuccess: onDone })}>
+          Give {FRAMELINE_PLANS.find((p) => p.id === plan)?.name} for a year
         </Button>
       </div>
     </div>

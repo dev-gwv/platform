@@ -135,6 +135,8 @@ export interface FramelineDrive {
   defaultForNewEvents: boolean
   /** Frameline's Google Drive settings page (a sign-in `to`). */
   settingsPath: string
+  /** Full-size photos always stay in the studio's Drive (no Frameline plan of its own); missing from an older Frameline. */
+  only?: boolean
 }
 
 /** Frameline's Drive answer as the contracts carry it; null from a Frameline that does not say. */
@@ -147,6 +149,7 @@ export function driveOut(d: FramelineDrive | undefined | null) {
     needs_reconnect: d.needsReconnect,
     email: d.email,
     default_for_new: d.defaultForNewEvents,
+    only: d.only ?? false,
   }
 }
 
@@ -165,6 +168,8 @@ export interface FramelineStudio {
   drive?: FramelineDrive
   /** What our plan covers there, and how much is used (Frameline 17 Nov); missing from an older Frameline. */
   cover?: { plan: string; until: string; photos: number; used: number; active: boolean } | null
+  /** The Frameline plan the team gave it, apart from our cover; missing from an older Frameline. */
+  ownPlan?: { plan: string; until: string } | null
 }
 
 /**
@@ -290,6 +295,11 @@ export function readFramelineStudio(env: Env, p: FramelinePerson, fetchImpl?: Fe
 /** The studio's plan changed: the token carries the new cover, and Frameline saves it (lib/gallery-cover.ts). */
 export function tellFramelineCover(env: Env, p: FramelinePerson, fetchImpl?: FetchLike): Promise<FramelineResult<{ linked: boolean }>> {
   return call(env, p, 'POST', '/cover', undefined, fetchImpl)
+}
+
+/** The team sold the studio a Frameline plan (a year), or takes it back with null (Studio Access Manager). */
+export function setFramelinePlan(env: Env, p: FramelinePerson, plan: string | null, fetchImpl?: FetchLike): Promise<FramelineResult<{ ownPlan: { plan: string; until: string } | null }>> {
+  return call(env, p, 'POST', '/plan', { plan }, fetchImpl)
 }
 
 /** Google Drive import on our Gallery tab (Frameline's /drive and /events/:p/drive-imports doors). */
