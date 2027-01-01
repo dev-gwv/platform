@@ -95,7 +95,7 @@ function PhotoSharingApp() {
           <CardContent className="flex flex-col items-start gap-3 p-6">
             <p className="text-base font-semibold">Make your first gallery</p>
             <p className="max-w-lg text-sm text-muted-foreground">
-              Pick a project, upload the photos or bring them from Google Drive, then send guests the link and PIN on WhatsApp.
+              Pick a project, bring the photos in from Google Drive, then send guests the link and PIN on WhatsApp.
             </p>
             <Button onClick={() => setCreating(true)} className="ipc-nudge">
               <Plus /> Create a gallery

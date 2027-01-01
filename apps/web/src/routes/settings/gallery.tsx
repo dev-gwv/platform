@@ -11,6 +11,7 @@ import { SkeletonCards } from '@/shared/ui/skeleton'
 import { ErrorState } from '@/shared/ui/states'
 import { SupportButtons } from '@/features/help/HelpPanel'
 import { BookCallButton } from '@/features/help/BookCall'
+import { useGalleryAsk } from '@/features/gallery/ask'
 import { useFramelineAccount, useOpenFramelineHome } from '@/features/gallery/api'
 import { framelinePlanLine } from '@/features/gallery/gallery-text'
 import { useINR } from '@/shared/money/MoneyMask'
@@ -60,6 +61,7 @@ function OwnerView() {
   const q = useFramelineAccount()
   const open = useOpenFramelineHome()
   const inr = useINR()
+  const ask = useGalleryAsk()
   if (q.isPending) return <SkeletonCards count={1} />
   if (q.isError) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />
   const a = q.data
@@ -125,7 +127,16 @@ function OwnerView() {
           )}
           <div>{openButton}</div>
           <p className="text-xs text-muted-foreground">
-            {driveOnly ? 'Want Frameline to store full-size photos, or guests to add theirs? Ask us on WhatsApp for a Frameline plan.' : "The gallery's plan, wallet and renewals are paid in Frameline."}
+            {driveOnly ? (
+              <>
+                Photos come from Google Drive. Uploading from a computer, storage and guest uploads need a Frameline plan.{' '}
+                <button type="button" className="font-medium text-primary hover:underline" onClick={() => void ask.storage()}>
+                  How to get it
+                </button>
+              </>
+            ) : (
+              "The gallery's plan, wallet and renewals are paid in Frameline."
+            )}
           </p>
         </CardContent>
       </Card>

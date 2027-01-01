@@ -16,8 +16,7 @@ import {
 import { ApiError, callApi } from '@/shared/api/client'
 import { mergePicked } from './drive-import'
 import { useMarkPhotoSharingUsed } from '@/shared/ui/new-badge'
-import { useTalkToUs } from '@/features/billing/talk-to-us'
-import { inStoreApp } from '@/shared/platform/store-app'
+import { useGalleryAsk } from './ask'
 
 /** A project's gallery in Frameline, the gallery add-on (0261). */
 const key = (projectId: string) => ['projects', projectId, 'gallery'] as const
@@ -51,7 +50,7 @@ export function useCreateGallery(projectId: string) {
       void qc.invalidateQueries({ queryKey: ['galleries'], exact: true })
       void qc.invalidateQueries({ queryKey: ['galleries-exists'] })
       used()
-      toast.success('Gallery ready. Open it to upload the photos.')
+      toast.success('Gallery ready. Now add the photos.')
     },
     onError: (e: Error) => toast.error(e.message),
   })
@@ -155,7 +154,7 @@ export function useDriveImports(projectId: string, enabled: boolean) {
 
 export function useStartDriveImport(projectId: string) {
   const qc = useQueryClient()
-  const talk = useTalkToUs()
+  const ask = useGalleryAsk()
   return useMutation({
     mutationFn: (body: DriveImportRequest) =>
       callApi(`/projects/${projectId}/gallery/drive/imports`, { method: 'POST', body, responseSchema: driveImport, timeoutMs: 40_000 }),
@@ -167,15 +166,7 @@ export function useStartDriveImport(projectId: string) {
     // Any other 402 (no Drive import on Starter) is said once, with Upgrade, by main.tsx, which leaves this one to us.
     onError: (e: Error) => {
       if (e instanceof ApiError && e.status === 402 && isCoverFull(e.message)) {
-        // Inside the store app nothing is sold: the message alone.
-        if (inStoreApp()) {
-          toast.error(e.message, { duration: 12_000 })
-          return
-        }
-        toast.error(e.message, {
-          action: { label: 'WhatsApp us', onClick: () => talk.say('Hi, please add more Google Drive gallery photos to my Studio AutoPilot plan.') },
-          duration: 12_000,
-        })
+        void ask.full(e.message)
         return
       }
       if (!(e instanceof ApiError && e.status === 402)) toast.error(e.message)

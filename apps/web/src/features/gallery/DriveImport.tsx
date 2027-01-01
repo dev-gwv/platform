@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from '@tanstack/react-router'
 import { Folder, ImageIcon, Lock, Square } from 'lucide-react'
 import { toast } from 'sonner'
 import type { DriveExpand, ProjectGallery } from '@ipc/contracts'
@@ -8,15 +7,16 @@ import { useAuth } from '@/shared/auth/AuthProvider'
 import { MOCK_ENABLED } from '@/shared/dev/mock-flag'
 import { Button } from '@/shared/ui/button'
 import { Dialog, DialogContent, DialogFooter } from '@/shared/ui/dialog'
+import { useConfirm } from '@/shared/ui/confirm'
 import { Input } from '@/shared/ui/input'
 import { NewBadge } from '@/shared/ui/new-badge'
 import { Segmented } from '@/shared/ui/segmented'
 import { cn } from '@/shared/ui/cn'
+import { useGalleryAsk } from './ask'
 import { expandDrive, readDrivePicker, useDriveImports, useOpenFramelineHome, useStartDriveImport, useStopDriveImport } from './api'
 import { albumGroups, finishedLine, importLine, importRequest, importShare, leftOut, LOOSE, MAX_PHOTOS, mergePicked, photosLabel } from './drive-import'
 import { pickFromDrive } from './drive-picker'
 import { GoogleDriveIcon } from './GoogleDriveIcon'
-import { upgradeWord } from '@/shared/platform/store-app'
 
 type Quality = 'web' | 'original'
 
@@ -46,7 +46,8 @@ export function DriveImportButton({
   /** The studio's plan has it (Pro and above). */
   allowed: boolean
 }) {
-  const navigate = useNavigate()
+  const ask = useGalleryAsk()
+  const confirm = useConfirm()
   const { session } = useAuth()
   const owner = !!session?.is_owner
   const connect = useOpenFramelineHome()
@@ -77,21 +78,31 @@ export function DriveImportButton({
     }
   }
 
-  const press = () => {
+  const press = async () => {
     if (!allowed) {
-      return void toast.error('Import from Google Drive comes with Pro and Studio Max.', {
-        action: { label: upgradeWord(), onClick: () => void navigate({ to: '/settings/subscription' }) },
-        duration: 10_000,
-      })
+      return void ask.starter()
     }
     if (ready) return void choose()
-    if (!owner) return void toast.info('Ask the studio owner to connect Google Drive, in Settings → Gallery.')
+    if (!owner) {
+      return void confirm({
+        title: 'Google Drive isn’t connected',
+        description: 'The studio owner connects it once, in Settings → Gallery. After that anyone who runs projects can import.',
+        confirmLabel: 'OK',
+        cancelLabel: 'Close',
+      })
+    }
+    const yes = await confirm({
+      title: drive.needs_reconnect ? 'Connect Google Drive again' : 'Connect Google Drive first',
+      description: 'Frameline opens in a new tab, signed in as you: press Connect there and choose your Google account. It sees only the photos you pick. Then come back here and press Import from Google Drive.',
+      confirmLabel: 'Open Frameline',
+    })
+    if (!yes) return
     connect.mutate('drive', { onSuccess: () => toast.info('Connect Google Drive in the tab that opened, then come back and press Import from Google Drive.') })
   }
 
   return (
     <>
-      <Button variant="outline" onClick={press} disabled={busy || connect.isPending}>
+      <Button variant="outline" onClick={() => void press()} disabled={busy || connect.isPending}>
         <GoogleDriveIcon />
         {busy ? 'Opening Google Drive…' : !allowed || ready || !owner ? 'Import from Google Drive' : drive.needs_reconnect ? 'Reconnect Google Drive' : 'Connect Google Drive'}
         {!allowed && (
@@ -140,6 +151,7 @@ function ReviewDialog({
   onClose: () => void
 }) {
   const start = useStartDriveImport(projectId)
+  const confirm = useConfirm()
   const [names, setNames] = useState<Record<string, string>>({})
   const [quality, setQuality] = useState<Quality>('web')
   const groups = useMemo(() => albumGroups(picked.items, names), [picked, names])
@@ -154,8 +166,17 @@ function ReviewDialog({
       },
     })
 
+  /** Closing loses what was picked: asked first. */
+  const close = async () => {
+    if (count > 0 && !start.isPending) {
+      const yes = await confirm({ title: 'Close without importing?', description: `You picked ${photosLabel(count)} that haven’t been imported yet.`, confirmLabel: 'Close', cancelLabel: 'Keep them', destructive: true })
+      if (!yes) return
+    }
+    onClose()
+  }
+
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
+    <Dialog open={open} onOpenChange={(v) => !v && void close()}>
       <DialogContent className="sm:max-w-lg" title="Import from Google Drive" description={`Into ${projectName}’s gallery. Each folder becomes an album.`}>
         {groups.length === 0 ? (
           !picked.closed_folders.length && (
@@ -252,6 +273,11 @@ export function DriveImportProgress({ projectId, enabled }: { projectId: string;
   const qc = useQueryClient()
   const q = useDriveImports(projectId, enabled)
   const stop = useStopDriveImport(projectId)
+  const confirm = useConfirm()
+  const askStop = async (i: (typeof items)[number]) => {
+    const yes = await confirm({ title: 'Stop this import?', description: `${importLine(i)}. Photos already in stay in the gallery; the rest won’t come in, but you can import them again later.`, confirmLabel: 'Stop import', cancelLabel: 'Keep going', destructive: true })
+    if (yes) stop.mutate(i.id)
+  }
   const items = useMemo(() => q.data?.items ?? [], [q.data])
   const running = items.filter((i) => i.status === 'running')
   // Ids seen running on this page, so a finish is told once, and never for an import that ended before.
@@ -283,7 +309,7 @@ export function DriveImportProgress({ projectId, enabled }: { projectId: string;
               </span>
               <span className="text-muted-foreground tabular-nums">· {importLine(i)}</span>
             </span>
-            <Button variant="outline" size="sm" onClick={() => stop.mutate(i.id)} disabled={stop.isPending && stop.variables === i.id}>
+            <Button variant="outline" size="sm" onClick={() => void askStop(i)} disabled={stop.isPending && stop.variables === i.id}>
               <Square /> Stop
             </Button>
           </div>

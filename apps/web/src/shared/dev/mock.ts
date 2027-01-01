@@ -667,7 +667,7 @@ function baseMock(path: string, method: string, body?: unknown): unknown {
       }))
   // The second sample project has no gallery yet, so Create gallery shows.
   if (method === 'GET' && path === `/projects/${PROJ.p2}/gallery`)
-    return { connected: true, gallery: null, live: null, trouble: null, plan_ended_on: null, client: { name: 'Anil Mehta', phone: '09812345678' }, drive: { available: true, import_available: true, connected: true, needs_reconnect: false, email: 'studio@gmail.com', default_for_new: false, only: false } }
+    return { connected: true, gallery: null, live: null, trouble: null, plan_ended_on: null, client: { name: 'Anil Mehta', phone: '09812345678' }, drive: { available: true, import_available: true, connected: true, needs_reconnect: false, email: 'studio@gmail.com', default_for_new: false, only: true } }
   // The project's Frameline gallery (0261): made, with photos up.
   if (method === 'GET' && /^\/projects\/[^/]+\/gallery$/.test(path))
     return {

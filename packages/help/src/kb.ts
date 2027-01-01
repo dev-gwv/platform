@@ -621,7 +621,7 @@ export const KB: readonly KbArticle[] = [
     body: [
       '**Photo sharing** is a line of its own in the left menu (the next line after Post-Production, not inside it). It opens every gallery the studio has, with the galleries, photos and visits at the top.',
       'Press **Create a gallery**, pick the wedding (the project), and it makes one gallery for it with a link and a PIN for guests. **How it works** beside it shows the steps.',
-      'Each gallery has a card: the client, photos, visits, PIN and when it closes, with **Open gallery** (to upload photos), **WhatsApp** (sends the link and PIN), a copy-link-and-PIN button and a QR to download and print.',
+      'Each gallery has a card: the client, photos, visits, PIN and when it closes, with **Open gallery** (albums, settings, photos), **WhatsApp** (sends the link and PIN), a copy-link-and-PIN button and a QR to download and print.',
       'Below the cards is **Google Drive**: the owner connects it here, then photos come straight from Drive on a project\'s Gallery tab (Pro and above). The **Studio app** tab opens the gallery app inside Studio AutoPilot; **Open the studio app** sets up the gallery account the first time.',
       'The same gallery is also on each project\'s **Post-Production → Gallery** tab, and the Post-Production page has a teal **Photo gallery** button that opens here.',
     ],
@@ -634,7 +634,7 @@ export const KB: readonly KbArticle[] = [
     keywords: ['gallery', 'frameline', 'kamero', 'selfie', 'face', 'guests', 'share photos', 'event photos', 'album', 'pin', 'qr', 'upload photos'],
     body: [
       'From **Photo sharing**, press **Create a gallery** and pick the project; or open the project, then **Post-Production → Gallery**, and press **Create gallery**. It makes one gallery for the project, with a link and a PIN for the guests. **See all galleries** goes back to Photo sharing.',
-      'Press **Open gallery** to upload the photos. It opens the gallery app already signed in as you, at this project.',
+      'Press **Import from Google Drive** to bring the photos in (Pro and Studio Max). Uploading from a computer comes with a separate Frameline plan: ask us on WhatsApp. **Open gallery** opens the gallery app already signed in as you, at this project.',
       'Once the photos are up, hand the link and PIN on with **Send on WhatsApp**, or **Download QR** to print. Guests open the link, type the PIN, add their name and number, and can see and download the photos.',
       'The gallery also shows on the client\'s own page, under their progress, once it has photos and until it closes. The first gallery is made by the studio\'s owner; after that anyone who runs projects can. The gallery is an add-on with its own plan, renewed in the gallery app. A gallery deleted there can be made again with **Create gallery**.',
       'Press **How it works** beside the gallery\'s buttons for the steps. Finding your own photos with a selfie is not switched on yet.',
@@ -652,7 +652,7 @@ export const KB: readonly KbArticle[] = [
       'Check what will come in: each folder becomes an album (type a new name in its box), and RAW camera files, videos and files over 200 MB are left out. Then press **Import**. Photos already in the gallery are skipped.',
       'The import runs by itself: a line on the Gallery tab shows how many are in, with **Stop**, and you can leave the page. Picked a whole folder? Press **Open** with its name and select its photos there. **Add more photos** brings in another folder.',
       'Import from Google Drive comes with **Pro** and **Studio Max** (Diamond too) and the free trial, not Starter; on Starter the button shows a lock and **Upgrade**. Galleries, the link, PIN and QR work on every plan.',
-      'Full-size photos stay in your own Google Drive, so do not delete them there: guests see a sharp copy. Want Frameline to store them, or guests to add photos? Ask us on WhatsApp for a Frameline plan.',
+      'Full-size photos stay in your Google Drive, so do not delete them there. Uploading from a computer, storage and guest uploads need a separate Frameline plan: ask us on WhatsApp.',
     ],
   },
   {
@@ -662,7 +662,7 @@ export const KB: readonly KbArticle[] = [
     menu: 'A project → Post-Production → Gallery → Open gallery',
     keywords: ['frameline', 'gallery app', 'watermark', 'album', 'couple pin', 'full access', 'expiry', 'renew', 'download', 'visits', 'guests', 'wallet'],
     body: [
-      'The photo gallery is Frameline, an add-on. **Open gallery** signs you into it at that project; there you upload photos (a storage gallery; a Drive gallery takes them from Google Drive only), make and order albums, add your watermark, set the couple\'s PIN that shows every photo, and renew how long the gallery stays open.',
+      'The photo gallery is Frameline, an add-on. **Open gallery** signs you into it at that project; there you import photos from Google Drive (uploading from a computer needs a separate Frameline plan), make and order albums, add your watermark, set the couple\'s PIN that shows every photo, and renew how long the gallery stays open.',
       'Guests open the link, type the PIN, add their name and number, and view and download the photos. The Gallery tab shows the photos, visits and guests signed up.',
       '**Photo sharing** in the menu lists every project\'s gallery with its link and PIN. **Settings → Messages & lists → Messaging → Gallery** (owner) shows the Google Drive connection, your Frameline plan if you bought one, and **Open Frameline**.',
     ],
