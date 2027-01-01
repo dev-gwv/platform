@@ -134,6 +134,9 @@ describe('Google Drive, which lives in Frameline', () => {
     }
     await createFramelineGallery(env, owner, { ...p, originalsIn: 'drive' }, capture)
     await createFramelineGallery(env, owner, p, capture)
+    await createFramelineGallery(env, owner, { ...p, photosFrom: 'computer' }, capture)
+    expect(bodies[2]).toMatchObject({ photosFrom: 'computer' })
+    expect(bodies[1]).not.toHaveProperty('photosFrom')
     expect(bodies[0]).toMatchObject({ originalsIn: 'drive' })
     // Unset: Frameline follows the studio's own Drive default.
     expect(bodies[1]).not.toHaveProperty('originalsIn')

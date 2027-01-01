@@ -11,6 +11,7 @@ import {
   projectGallery,
   type DriveExpand,
   type DriveImportRequest,
+  type PhotosFrom,
 } from '@ipc/contracts'
 import { ApiError, callApi } from '@/shared/api/client'
 import { mergePicked } from './drive-import'
@@ -30,15 +31,15 @@ export function useProjectGallery(projectId: string) {
   })
 }
 
-/** `inDrive`: keep the gallery's full-size photos in the studio's Google Drive (offered once Drive is connected). */
+/** `from`: the kind of gallery, from Google Drive only or uploaded only (asked once Drive is connected). */
 export function useCreateGallery(projectId: string) {
   const qc = useQueryClient()
   const used = useMarkPhotoSharingUsed()
   return useMutation({
-    mutationFn: (opts: { inDrive?: boolean } = {}) =>
+    mutationFn: (opts: { from?: PhotosFrom } = {}) =>
       callApi(`/projects/${projectId}/gallery`, {
         method: 'POST',
-        body: opts.inDrive === undefined ? {} : { originals_in: opts.inDrive ? 'drive' : 'frameline' },
+        body: opts.from ? { photos_from: opts.from } : {},
         responseSchema: projectGallery,
       }),
     onSuccess: (g) => {

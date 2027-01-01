@@ -151,12 +151,12 @@ export function DriveCard({ drive, onOpen, opening }: { drive: GalleryDrive; onO
         {drive.connected ? (
           <p className="text-sm">
             Connected as <b>{drive.email}</b> ·{' '}
-            {drive.only ? 'full-size photos stay in your Drive' : drive.default_for_new ? 'new galleries keep full-size photos in Drive' : 'full-size photos stay in Frameline unless a gallery says otherwise'}
+            {drive.only ? 'full-size photos stay in your Drive' : 'Drive galleries keep full-size photos there'}
           </p>
         ) : drive.needs_reconnect ? (
           <p className="text-sm text-warning">Google no longer lets Frameline into {drive.email ?? 'your Drive'}. Connect it again so imports and Drive photos work.</p>
         ) : (
-          <p className="text-sm text-muted-foreground">Import shoots from your Drive on each project’s Gallery tab, and keep full-size photos there. Frameline sees only the files you pick.</p>
+          <p className="text-sm text-muted-foreground">Import shoots from your Drive on each project’s Gallery tab, and the full-size photos stay there. Frameline sees only the files you pick.</p>
         )}
         <div>
           <Button onClick={onOpen} disabled={opening} variant={drive.connected ? 'outline' : 'default'} className={drive.needs_reconnect ? 'ipc-nudge' : undefined}>

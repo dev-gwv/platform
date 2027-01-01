@@ -5,7 +5,6 @@ import { Copy, Download, ExternalLink, Images, KeyRound, Link2, MessageCircle } 
 import { toast } from 'sonner'
 import { Button } from '@/shared/ui/button'
 import { Card, CardContent } from '@/shared/ui/card'
-import { Switch } from '@/shared/ui/switch'
 import { SkeletonList } from '@/shared/ui/skeleton'
 import { ErrorState } from '@/shared/ui/states'
 import { cn } from '@/shared/ui/cn'
@@ -15,12 +14,17 @@ import { SupportButtons } from '@/features/help/HelpPanel'
 import { daysUntil } from '@/shared/ui/days-left'
 import { useMarkPhotoSharingUsed } from '@/shared/ui/new-badge'
 import { ApiError } from '@/shared/api/client'
-import type { ProjectGallery } from '@ipc/contracts'
+import type { PhotosFrom, ProjectGallery } from '@ipc/contracts'
 import { useCreateGallery, useOpenGallery, useProjectGallery } from './api'
 import { clientWhatsapp, galleryDate, galleryFigures } from './gallery-text'
 import { GoogleDriveIcon } from './GoogleDriveIcon'
 import { DriveImportButton, DriveImportProgress } from './DriveImport'
 import { GalleryGuide } from './GalleryGuide'
+
+const KINDS: { value: PhotosFrom; title: string; text: string }[] = [
+  { value: 'drive', title: 'Drive gallery', text: 'Import from Google Drive. Full-size photos stay in your Drive.' },
+  { value: 'computer', title: 'Storage gallery', text: 'Upload from a computer. Frameline keeps the full-size photos.' },
+]
 
 /**
  * The project's photo gallery, in Frameline (0261). Frameline is its own app
@@ -29,15 +33,16 @@ import { GalleryGuide } from './GalleryGuide'
  * PIN on, and presses Open gallery to upload -- signed in as themselves.
  * Google Drive is connected in Frameline: Import from Google Drive opens
  * Google's picker right here and Frameline copies the photos in (DriveImport),
- * and the full-size photos stay in the studio's Drive (owner, 31 Dec: `drive.only`);
- * only a studio with its own Frameline plan chooses, on Create gallery.
+ * and the full-size photos stay in the studio's Drive (owner, 31 Dec: `drive.only`).
+ * Drive galleries and storage galleries never mix (owner, 1 Jan 2027): a studio
+ * that may store in Frameline picks the kind on Create gallery.
  */
 export function GalleryTab({ projectId, projectName }: { projectId: string; projectName: string }) {
   const q = useProjectGallery(projectId)
   const create = useCreateGallery(projectId)
   const open = useOpenGallery(projectId)
-  // Create gallery's Drive switch: the studio's own default until it is flipped here.
-  const [inDrive, setInDrive] = useState<boolean | null>(null)
+  // The kind of gallery: from Google Drive (what this add-on is for) until the other is picked.
+  const [picked, setPicked] = useState<PhotosFrom | null>(null)
 
   if (q.isPending) return <SkeletonList rows={2} className="mt-4" />
   if (q.isError) {
@@ -67,7 +72,8 @@ export function GalleryTab({ projectId, projectName }: { projectId: string; proj
   if (!gallery) {
     // 502: Frameline refused us in a way only we can fix (the add-on is not linked properly).
     const mislinked = create.error instanceof ApiError && create.error.status === 502
-    const keepInDrive = inDrive ?? drive?.default_for_new ?? false
+    const choosable = !!drive?.connected && !drive.only && driveImport
+    const from: PhotosFrom = picked ?? 'drive'
     return (
       <Card className="mt-4 border-warning/50">
         <CardContent className="flex flex-col items-start gap-3 p-5">
@@ -85,18 +91,26 @@ export function GalleryTab({ projectId, projectName }: { projectId: string; proj
           <p className="text-sm text-muted-foreground">
             One link for {projectName}: guests open it, type the PIN, and see and download the photos.
           </p>
-          {drive?.connected && !drive.only && (
-            <Switch
-              label="Keep full-size photos in Google Drive"
-              description={keepInDrive ? `In ${drive.email ?? 'your'} Drive. Guests view a smaller copy.` : 'Off: Frameline keeps them.'}
-              checked={keepInDrive}
-              onChange={setInDrive}
-              className="w-auto"
-            />
+          {choosable && (
+            <div role="radiogroup" aria-label="Where the photos come from" className="grid w-full gap-2 sm:grid-cols-2">
+              {KINDS.map((k) => (
+                <button
+                  key={k.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={from === k.value}
+                  onClick={() => setPicked(k.value)}
+                  className={cn('rounded-lg border p-3 text-left', from === k.value ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted/50')}
+                >
+                  <b className="block text-sm">{k.title}</b>
+                  <span className="text-xs text-muted-foreground">{k.text}</span>
+                </button>
+              ))}
+            </div>
           )}
           <Button
             className="ipc-nudge"
-            onClick={() => create.mutate(drive?.connected && !drive.only ? { inDrive: keepInDrive } : {})}
+            onClick={() => create.mutate(choosable ? { from } : {})}
             disabled={create.isPending}
           >
             <Images /> {create.isPending ? 'Making the gallery…' : 'Create gallery'}
@@ -158,6 +172,7 @@ function GalleryReady({
   // What Frameline says now, else what it said last time.
   const photos = live?.photo_count ?? gallery.photo_count
   const figures = galleryFigures(gallery)
+  const fromDrive = live?.photos_from === 'drive'
   // Green once there are photos to see; amber while the next thing is uploading them.
   const done = photos > 0
 
@@ -187,7 +202,7 @@ function GalleryReady({
                 {figures && <span className="text-muted-foreground"> · {figures}</span>}
               </span>
             ) : (
-              <span>No photos yet. Open the gallery to upload them.</span>
+              <span>{fromDrive ? 'No photos yet. Import them from Google Drive.' : 'No photos yet. Open the gallery to upload them.'}</span>
             )}
           </p>
           <div className="flex flex-wrap gap-2">
@@ -197,12 +212,17 @@ function GalleryReady({
               </Link>
               <GalleryGuide />
             </span>
-            <DriveImportButton projectId={projectId} projectName={projectName} drive={drive} allowed={driveImport} />
-            <Button onClick={onOpen} disabled={opening} className={done ? undefined : 'ipc-nudge'}>
-              <ExternalLink /> {opening ? 'Opening…' : done ? 'Open gallery' : 'Open gallery to upload'}
+            {live?.photos_from !== 'computer' && <DriveImportButton projectId={projectId} projectName={projectName} drive={drive} allowed={driveImport} light={fromDrive || (!!live && !live.photos_from && live.photo_count === 0)} />}
+            <Button onClick={onOpen} disabled={opening} className={done || fromDrive ? undefined : 'ipc-nudge'}>
+              <ExternalLink /> {opening ? 'Opening…' : done || fromDrive ? 'Open gallery' : 'Open gallery to upload'}
             </Button>
           </div>
           <DriveImportProgress projectId={projectId} enabled={!!drive?.import_available} />
+          {live?.photos_from === 'computer' && (
+            <p className="w-full text-xs text-muted-foreground">
+              Storage gallery: photos are uploaded from a computer.{!done && ' To import from Google Drive instead, change it in the gallery’s Settings while it is empty.'}
+            </p>
+          )}
           {live?.originals_in === 'drive' && (
             <p className={cn('flex w-full items-center gap-1.5 text-xs', drive?.needs_reconnect ? 'text-warning' : 'text-muted-foreground')}>
               <GoogleDriveIcon className="size-3.5" />

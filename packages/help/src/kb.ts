@@ -662,7 +662,7 @@ export const KB: readonly KbArticle[] = [
     menu: 'A project → Post-Production → Gallery → Open gallery',
     keywords: ['frameline', 'gallery app', 'watermark', 'album', 'couple pin', 'full access', 'expiry', 'renew', 'download', 'visits', 'guests', 'wallet'],
     body: [
-      'The photo gallery is Frameline, an add-on. **Open gallery** signs you into it at that project; there you upload photos, make and order albums, add your watermark, set the couple\'s PIN that shows every photo, and renew how long the gallery stays open.',
+      'The photo gallery is Frameline, an add-on. **Open gallery** signs you into it at that project; there you upload photos (a storage gallery; a Drive gallery takes them from Google Drive only), make and order albums, add your watermark, set the couple\'s PIN that shows every photo, and renew how long the gallery stays open.',
       'Guests open the link, type the PIN, add their name and number, and view and download the photos. The Gallery tab shows the photos, visits and guests signed up.',
       '**Photo sharing** in the menu lists every project\'s gallery with its link and PIN. **Settings → Messages & lists → Messaging → Gallery** (owner) shows the Google Drive connection, your Frameline plan if you bought one, and **Open Frameline**.',
     ],

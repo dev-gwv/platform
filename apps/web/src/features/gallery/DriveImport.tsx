@@ -36,10 +36,13 @@ export function DriveImportButton({
   projectName,
   drive,
   allowed,
+  light,
 }: {
   projectId: string
   projectName: string
   drive: ProjectGallery['drive']
+  /** A Drive gallery: the full-size photos stay in Drive, so there is no quality to choose. */
+  light: boolean
   /** The studio's plan has it (Pro and above). */
   allowed: boolean
 }) {
@@ -105,7 +108,7 @@ export function DriveImportButton({
           projectId={projectId}
           projectName={projectName}
           picked={picked}
-          driveOnly={drive.only}
+          driveOnly={drive.only || light}
           onAdd={(folder) => void choose(folder)}
           onClose={() => setPicked(null)}
         />

@@ -667,7 +667,7 @@ function baseMock(path: string, method: string, body?: unknown): unknown {
       }))
   // The second sample project has no gallery yet, so Create gallery shows.
   if (method === 'GET' && path === `/projects/${PROJ.p2}/gallery`)
-    return { connected: true, gallery: null, live: null, trouble: null, plan_ended_on: null, client: { name: 'Anil Mehta', phone: '09812345678' } }
+    return { connected: true, gallery: null, live: null, trouble: null, plan_ended_on: null, client: { name: 'Anil Mehta', phone: '09812345678' }, drive: { available: true, import_available: true, connected: true, needs_reconnect: false, email: 'studio@gmail.com', default_for_new: false, only: false } }
   // The project's Frameline gallery (0261): made, with photos up.
   if (method === 'GET' && /^\/projects\/[^/]+\/gallery$/.test(path))
     return {
@@ -676,7 +676,7 @@ function baseMock(path: string, method: string, body?: unknown): unknown {
         gallery_url: 'https://frameline-gallery.pages.dev/7KQ2M9X', short_id: '7KQ2M9X', pin: '4821', full_access_pin: null,
         photo_count: 248, visits: 412, guests: 37, expires_at: '2027-10-12T00:00:00+05:30', created_at: '2026-10-12T10:00:00+05:30',
       },
-      live: { photo_count: 248, status: 'live' },
+      live: { photo_count: 248, status: 'live', originals_in: 'drive', photos_from: 'drive' },
       trouble: null,
       plan_ended_on: null,
       client: { name: 'Priya Sharma', phone: '9845055012' },

@@ -119,6 +119,8 @@ export interface FramelineGallery {
   guests?: number
   /** Where its full-size photos go: Frameline, or the studio's Google Drive. */
   originalsIn?: 'frameline' | 'drive'
+  /** The kind of gallery: from Google Drive only, or uploaded only; null takes either. Missing from an older Frameline. */
+  photosFrom?: 'drive' | 'computer' | null
   adminPath: string
   /** Frameline's Import from Google Drive window for this gallery (a sign-in `to`). */
   importPath?: string
@@ -252,13 +254,14 @@ async function call<T>(env: Env, p: FramelinePerson, method: 'GET' | 'POST' | 'D
 
 /**
  * Makes the project's gallery, or returns the one already made. `originalsIn`
- * 'drive' keeps its full-size photos in the studio's Google Drive; unset
- * follows the studio's own Drive default in Frameline.
+ * 'drive' keeps its full-size photos in the studio's Google Drive; `photosFrom`
+ * is the kind of gallery and wins over it. Neither: Frameline follows the
+ * studio's own Drive default, else the first photos decide.
  */
 export function createFramelineGallery(
   env: Env,
   p: FramelinePerson,
-  project: { id: string; name: string; date: string; city: string; originalsIn?: 'frameline' | 'drive' | undefined },
+  project: { id: string; name: string; date: string; city: string; originalsIn?: 'frameline' | 'drive' | undefined; photosFrom?: 'drive' | 'computer' | undefined },
   fetchImpl?: FetchLike,
 ): Promise<FramelineResult<FramelineGallery>> {
   return call(
@@ -272,6 +275,7 @@ export function createFramelineGallery(
       date: project.date,
       city: project.city,
       ...(project.originalsIn ? { originalsIn: project.originalsIn } : {}),
+      ...(project.photosFrom ? { photosFrom: project.photosFrom } : {}),
     },
     fetchImpl,
   )

@@ -37,6 +37,10 @@ export type GalleryDrive = z.infer<typeof galleryDrive>
 /** Where a gallery's full-size photos go. */
 export const originalsIn = z.enum(['frameline', 'drive'])
 
+/** The kind of gallery, never mixed (owner, 1 Jan 2027): photos from Google Drive only, or uploaded from a computer only. */
+export const photosFrom = z.enum(['drive', 'computer'])
+export type PhotosFrom = z.infer<typeof photosFrom>
+
 export const projectGallery = z.object({
   /** FRAMELINE_API_URL and FRAMELINE_SECRET are both set on the server. */
   connected: z.boolean(),
@@ -64,6 +68,8 @@ export const projectGallery = z.object({
       status: z.string(),
       /** Where this gallery's full-size photos go; null from a Frameline that does not say. */
       originals_in: originalsIn.nullable().default(null),
+      /** Null: made before the two kinds (takes both), or its first photos decide. */
+      photos_from: photosFrom.nullable().default(null),
     })
     .nullable(),
   /** Google Drive for the studio, as Frameline said just now; null when it could not be asked. */
@@ -86,8 +92,8 @@ export type ProjectGallery = z.infer<typeof projectGallery>
 export const galleryOpenLink = z.object({ url: z.string() })
 export type GalleryOpenLink = z.infer<typeof galleryOpenLink>
 
-/** Create gallery: keep its full-size photos in the studio's Google Drive (only once Drive is connected). */
-export const createGalleryRequest = z.object({ originals_in: originalsIn.optional() })
+/** Create gallery: its kind, asked once Drive is connected. `originals_in` is what an older page still sends. */
+export const createGalleryRequest = z.object({ originals_in: originalsIn.optional(), photos_from: photosFrom.optional() })
 /** Open gallery: at the gallery, or straight at its Import from Google Drive window. */
 export const openGalleryRequest = z.object({ to: z.enum(['gallery', 'import']).default('gallery') })
 /** Open Frameline (owner): its home, or its Google Drive settings to connect or manage Drive. */

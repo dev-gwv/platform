@@ -169,7 +169,7 @@ export const projectGalleryRoutes = new Hono<AppEnv>()
     let planEnded: string | null = null
     let drive = null
     if (connected && !row) {
-      // Before Create gallery: whether to offer "Keep full-size photos in Google Drive".
+      // Before Create gallery: whether to ask which kind of gallery.
       const studio = await readFramelineStudio(c.env, await personOf(c))
       if (studio.ok) drive = driveOut(studio.data.drive)
     }
@@ -180,7 +180,7 @@ export const projectGalleryRoutes = new Hono<AppEnv>()
       const [r, studio] = await Promise.all([readFramelineGallery(c.env, person, projectId), readFramelineStudio(c.env, person)])
       if (studio.ok) drive = driveOut(studio.data.drive)
       if (r.ok) {
-        live = { photo_count: r.data.photoCount, status: r.data.status, originals_in: r.data.originalsIn ?? null }
+        live = { photo_count: r.data.photoCount, status: r.data.status, originals_in: r.data.originalsIn ?? null, photos_from: r.data.photosFrom ?? null }
         // A PIN changed in Frameline shows here (and on the client's page) from this read on.
         await refresh(c, projectId, r.data)
         row = fromFrameline(row, r.data)
@@ -247,6 +247,7 @@ export const projectGalleryRoutes = new Hono<AppEnv>()
       date: `${project.date ?? todayInIndia()}T00:00:00.000Z`,
       city: '',
       originalsIn: asked.data.originals_in,
+      photosFrom: asked.data.photos_from,
     })
     if (!r.ok) {
       const why = createFailure(r.kind)
@@ -274,7 +275,7 @@ export const projectGalleryRoutes = new Hono<AppEnv>()
       projectGallery.parse({
         connected: true,
         gallery: galleryOut(fromFrameline({ created_at: r.data.createdAt }, r.data)),
-        live: { photo_count: r.data.photoCount, status: r.data.status, originals_in: r.data.originalsIn ?? null },
+        live: { photo_count: r.data.photoCount, status: r.data.status, originals_in: r.data.originalsIn ?? null, photos_from: r.data.photosFrom ?? null },
         // So Send to the client works straight away, without a second read.
         client: found.client,
       }),
