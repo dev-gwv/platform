@@ -226,7 +226,7 @@ function Subscription() {
         {payOnline ? (
           <>
             Pay securely by UPI, card or net banking (Razorpay), or{' '}
-            <button type="button" className="text-primary hover:underline" onClick={() => talk.say('I have a question about the plans.')}>
+            <button type="button" className="text-primary hover:underline" onClick={() => talk.say('I have a question about the plans.', 'A question about the plans')}>
               talk to us on WhatsApp
             </button>
             .

@@ -13,8 +13,10 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/shared/ui/card'
 import { StatusBadge } from '@/shared/ui/status-badge'
 import { formatINR } from '@/shared/ui/format'
 import { todayInIndia } from '@/shared/ui/days-left'
-import { useFlowStops, usePlatformUsage } from '@/features/platform/api'
+import { useFlowStops, usePlatformUsage, useWhatsappAsks } from '@/features/platform/api'
 import { finishRate, flowLabel, rankStops, stuckAdvice } from '@/features/platform/stuck'
+import { askedStudios } from '@/features/platform/asks'
+import { waLink } from '@ipc/domain'
 
 function csvEscape(v: unknown): string {
   if (v == null) return ''
@@ -171,6 +173,7 @@ function Usage() {
         {data.inactive_count != null && <span>{data.inactive_count} studios with no heartbeat in this window.</span>}
       </div>
 
+      <WhoAskedOnWhatsapp days={effectiveDays} />
       <WhereTheyStop days={effectiveDays} />
 
       {funnelEntries.length > 0 && (
@@ -298,6 +301,79 @@ function Usage() {
         </Dialog>
       )}
     </>
+  )
+}
+
+const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })
+
+/**
+ * Who to call (owner, 1 Jan 2027): every studio that pressed "WhatsApp us",
+ * here or in Frameline, with what it wanted. Pressing opens WhatsApp; it does
+ * not prove a message was sent.
+ */
+function WhoAskedOnWhatsapp({ days }: { days: string }) {
+  const q = useWhatsappAsks(days)
+  const rows = askedStudios(q.data?.items ?? [])
+  return (
+    <Card className="mt-4">
+      <CardHeader className="flex-row items-center justify-between gap-2">
+        <CardTitle>Who asked on WhatsApp{rows.length > 0 ? ` (${rows.length})` : ''}</CardTitle>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() =>
+            download(
+              'whatsapp-call-list',
+              ['Studio', 'Person', 'Phone', 'Email', 'Wanted', 'Times', 'Last'],
+              rows.map((r) => [r.studio, r.person, r.phone, r.email, r.wants.map((w) => `${w.want} (${w.where})`).join('; '), r.times, when(r.last)]),
+            )
+          }
+        >
+          <Download className="mr-1 size-4" /> Call list
+        </Button>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {q.data && !q.data.frameline_read && (
+          <p className="rounded-lg border border-tone-amber/35 bg-tone-amber-soft px-3 py-2 text-sm">Frameline did not answer, so only presses in Studio AutoPilot are shown.</p>
+        )}
+        {q.isLoading ? (
+          <p className="text-sm text-muted-foreground">Loading…</p>
+        ) : q.isError ? (
+          <p className="text-sm text-muted-foreground">
+            We could not load this list. <button type="button" className="text-primary hover:underline" onClick={() => void q.refetch()}>Try again</button>
+          </p>
+        ) : rows.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nobody in this window. Each time a studio presses WhatsApp us, here or in Frameline, it is listed with what it wanted.</p>
+        ) : (
+          <ul className="flex max-h-[28rem] flex-col divide-y divide-border overflow-auto">
+            {rows.map((r) => {
+              const chat = r.phone ? waLink(r.phone) : null
+              return (
+                <li key={r.key} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 py-2.5 text-sm">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium">{r.studio}</p>
+                    <p className="text-xs text-muted-foreground">{[r.person, r.email].filter(Boolean).join(' · ') || '—'}</p>
+                    <ul className="mt-1">
+                      {r.wants.map((w) => (
+                        <li key={`${w.want}|${w.where}`}>
+                          {w.want}{w.times > 1 ? ` × ${w.times}` : ''} <span className="text-muted-foreground">on {w.where}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div className="text-right">
+                    {r.phone ? <a className="font-medium text-primary hover:underline" href={`tel:${r.phone.replace(/[^\d+]/g, '')}`}>{r.phone}</a> : <span className="text-muted-foreground">No phone number</span>}
+                    {chat && <a className="ml-3 text-primary hover:underline" href={chat} target="_blank" rel="noreferrer">WhatsApp</a>}
+                    <p className="text-xs text-muted-foreground">{when(r.last)}</p>
+                  </div>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+        {rows.length > 0 && <p className="text-xs text-muted-foreground">Pressing the button opens WhatsApp. It does not prove they sent the message. Presses in Studio AutoPilot are kept for 90 days.</p>}
+      </CardContent>
+    </Card>
   )
 }
 

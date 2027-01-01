@@ -4632,6 +4632,17 @@ function extraMock(path: string, q: URLSearchParams, method: string, body?: unkn
       activity_logs: [{ company_id: '000000aa-0000-4000-8000-000000000000', company_name: 'Demo Studio', module: 'projects', route: '/projects', occurred_at: '2026-11-17T09:40:00Z' }],
     }
   }
+  if (method === 'GET' && path === '/platform/usage/whatsapp') {
+    const ask = { studio_key: '000000aa-0000-4000-8000-000000000000', company_id: '000000aa-0000-4000-8000-000000000000', studio: 'Demo Studio', person: 'Asha Mehta', phone: '9000000001', email: 'asha@example.com' }
+    return {
+      frameline_read: true,
+      items: [
+        { ...ask, at: '2027-01-01T09:40:00.000Z', app: 'frameline', page: '/plan', want: 'the Studio plan, paid yearly' },
+        { ...ask, at: '2026-12-31T09:40:00.000Z', app: 'studio_autopilot', page: '/settings/subscription', want: 'Pro plan, yearly' },
+        { at: '2026-12-30T09:40:00.000Z', app: 'frameline', studio_key: 'frameline:st_demo', company_id: null, studio: 'Northlight Studio', person: 'Ravi', phone: null, email: 'ravi@example.com', page: '/events/ev_1', want: 'a Frameline plan with storage' },
+      ],
+    }
+  }
   if (method === 'GET' && path === '/platform/usage/stuck') {
     return [
       { flow: 'team-bulk', opened: 96, done: 71, left: 18, refused: 7, stuck: 9, videos: 22, studios: 90 },

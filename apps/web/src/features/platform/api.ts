@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { z, platformFramelinePlan, type FramelinePlanId, platformPlanQuote, platformGalleryPhotosResult, loginStudio,makeOffersResult, platformOffer, studioActivity, type MakeOffersRequest, legacyImportResult, paymentCreditResult, paymentRecovery, platformPlanList, flowStopList, platformPlanCounts, legacyStudioList, platformStudioList, platformUsage, type LegacyStudioInput, type PlatformPlanAction, type PlatformCreateStudioRequest } from '@ipc/contracts'
+import { z, platformFramelinePlan, type FramelinePlanId, platformPlanQuote, platformGalleryPhotosResult, loginStudio,makeOffersResult, platformOffer, studioActivity, type MakeOffersRequest, legacyImportResult, paymentCreditResult, paymentRecovery, platformPlanList, flowStopList, whatsappAsks, platformPlanCounts, legacyStudioList, platformStudioList, platformUsage, type LegacyStudioInput, type PlatformPlanAction, type PlatformCreateStudioRequest } from '@ipc/contracts'
 import { toast } from 'sonner'
 import { callApi, SLOW_TIMEOUT_MS } from '@/shared/api/client'
 import { useAuth } from '@/shared/auth/AuthProvider'
@@ -116,6 +116,15 @@ export function useFlowStops(days: string) {
   return useQuery({
     queryKey: ['platform', 'usage', 'stuck', days],
     queryFn: () => callApi(`/platform/usage/stuck?days=${encodeURIComponent(days)}`, { responseSchema: flowStopList }),
+    staleTime: 60_000,
+  })
+}
+
+/** Who pressed "WhatsApp us", here and in Frameline: the team's call list. */
+export function useWhatsappAsks(days: string) {
+  return useQuery({
+    queryKey: ['platform', 'usage', 'whatsapp', days],
+    queryFn: () => callApi(`/platform/usage/whatsapp?days=${encodeURIComponent(days)}`, { responseSchema: whatsappAsks }),
     staleTime: 60_000,
   })
 }

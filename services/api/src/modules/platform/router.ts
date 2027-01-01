@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono'
-import { platformDiamondClaim, platformDiamondDecision, diamondClaimStatus, platformStudioList, platformUsage, platformPlanAction, platformCreateStudioRequest, platformUsageQuery, legacyImportRequest, legacyStudioList, featureRequest, featureRequestStatus, updateFeatureRequest, platformPlanList, flowStopList, platformPlanCounts, platformPlanOnSaleRequest, platformAssignPlanRequest, platformPlanQuote, platformGalleryPhotosRequest, platformGalleryPhotosResult, platformFramelinePlanRequest, platformFramelinePlan, paymentRecovery, paymentCreditResult, diamondSheetStatus, diamondSheetRequest, diamondMiss, diamondLookup, payOnlineStatus, z } from '@ipc/contracts'
+import { platformDiamondClaim, platformDiamondDecision, diamondClaimStatus, platformStudioList, platformUsage, platformPlanAction, platformCreateStudioRequest, platformUsageQuery, legacyImportRequest, legacyStudioList, featureRequest, featureRequestStatus, updateFeatureRequest, platformPlanList, flowStopList, whatsappAsks, platformPlanCounts, platformPlanOnSaleRequest, platformAssignPlanRequest, platformPlanQuote, platformGalleryPhotosRequest, platformGalleryPhotosResult, platformFramelinePlanRequest, platformFramelinePlan, paymentRecovery, paymentCreditResult, diamondSheetStatus, diamondSheetRequest, diamondMiss, diamondLookup, payOnlineStatus, z } from '@ipc/contracts'
 import { serve } from '../files/router'
 import type { AppEnv, Env } from '../../context'
 import { requireAuth } from '../../middleware/auth'
@@ -17,8 +17,9 @@ import { fetchOrderPayments, payOnline } from '../../lib/razorpay'
 import { razorpayConfigured } from '../../lib/env'
 import { publishedCsvUrl, sheetRef, syncDiamondSheet } from '../../lib/diamond-sheet'
 import { pushCover } from '../../lib/gallery-cover'
-import { FRAMELINE_SAYS, framelineConnected, readFramelineStudio, setFramelinePlan } from '../../lib/frameline'
+import { FRAMELINE_SAYS, framelineConnected, readFramelineAsks, readFramelineStudio, setFramelinePlan } from '../../lib/frameline'
 import { systemPerson } from '../../lib/gallery-sync'
+import { mergeAsks } from '../../lib/whatsapp-asks'
 
 /**
  * The vendor's cross-tenant console. Gated twice: requirePlatformAdmin() here,
@@ -296,6 +297,44 @@ export const platformRouter = new Hono<AppEnv>()
     )
     if (!rows) fail(400, 'We could not load where people stop.')
     return c.json(flowStopList.parse(rows))
+  })
+
+  /**
+   * Who pressed "WhatsApp us", here and in Frameline, newest first (owner, 1 Jan
+   * 2027): the team's call list. Ours are usage_events with module 'whatsapp'
+   * (route = the page, event_name = what they wanted). Read as service because
+   * a studio's usage rows are its own; requirePlatformAdmin() is the gate.
+   */
+  .get('/usage/whatsapp', async (c) => {
+    const days = Math.min(365, Math.max(1, Number(c.req.query('days') ?? 30) || 30))
+    const theirs = framelineConnected(c.env) ? await readFramelineAsks(c.env, systemPerson('platform', 'Studio AutoPilot'), days) : null
+    const asks = theirs?.ok ? theirs.data.items : []
+    // A company id from Frameline is only trusted as one if it looks like ours.
+    const ids = [...new Set(asks.map((a) => a.companyId).filter((id): id is string => !!id && z.string().uuid().safeParse(id).success))]
+    const read = await attempt(c, 'platform.usage_whatsapp', () =>
+      withService(c.env, async (sql) => {
+        const ours = await sql<{ at: Date; company_id: string; studio: string; person: string | null; phone: string | null; email: string | null; page: string | null; want: string | null }[]>`
+          select e.occurred_at as at, c.id::text as company_id, coalesce(nullif(btrim(c.display_name), ''), c.name) as studio, u.name as person,
+                 coalesce(nullif(btrim(u.phone), ''), nullif(btrim(o.phone), ''), nullif(btrim(c.invoice_phone), '')) as phone,
+                 coalesce(u.email, o.email) as email, e.route as page, e.event_name as want
+            from usage_events e
+            join companies c on c.id = e.company_id and not c.hidden
+            left join users u on u.user_id = e.user_id
+            left join users o on o.user_id = c.owner_user_id
+           where e.module = 'whatsapp' and e.occurred_at > now() - make_interval(days => ${days})
+           order by e.occurred_at desc limit 1000`
+        const known = ids.length
+          ? await sql<{ id: string; hidden: boolean; studio: string; phone: string | null }[]>`
+              select c.id::text as id, c.hidden, coalesce(nullif(btrim(c.display_name), ''), c.name) as studio,
+                     coalesce(nullif(btrim(o.phone), ''), nullif(btrim(c.invoice_phone), '')) as phone
+                from companies c left join users o on o.user_id = c.owner_user_id
+               where c.id = any(${ids}::uuid[])`
+          : []
+        return { ours, known }
+      }),
+    )
+    if (!read) fail(400, 'We could not load who pressed WhatsApp us.')
+    return c.json(whatsappAsks.parse({ items: mergeAsks(read.ours, asks, read.known), frameline_read: theirs?.ok ?? false }))
   })
 
   // Extend / expire / grant-trial on one tenant's plan. Each RPC re-checks the

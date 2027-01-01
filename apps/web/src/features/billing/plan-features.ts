@@ -91,6 +91,13 @@ export function quoteWords(p: Plan, q: PlanQuote | undefined, inr: (n: number) =
   }
 }
 
+/** The same ask in a few words (60 letters kept), for the team's call list. */
+export function planWant(plan: Pick<Plan, 'name' | 'billing_interval'>, kind?: PlanQuote['kind'], diamond?: boolean): string {
+  const how = plan.billing_interval === 'monthly' ? 'monthly' : plan.billing_interval === 'biennial' ? '2 years' : 'yearly'
+  const what = kind === 'upgrade' ? `Upgrade to ${plan.name}` : kind === 'renew' ? `Renew ${plan.name}` : `${plan.name} plan`
+  return `${what}, ${how}${diamond && !/diamond/i.test(plan.name) ? ' (Diamond)' : ''}`
+}
+
 /**
  * Buying a plan is a conversation for now (owner, 10 Oct: "we can arrange a
  * call for the time being"): the plan's button opens WhatsApp to support

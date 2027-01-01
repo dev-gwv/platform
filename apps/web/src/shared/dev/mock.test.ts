@@ -62,6 +62,7 @@ import {
   emailHealth,
   platformUsage,
   flowStopList,
+  whatsappAsks,
   healthBody,
 } from '@ipc/contracts'
 import { NOT_MOCKED } from './mock-flag'
@@ -160,6 +161,7 @@ const table: [string, string, z.ZodTypeAny, unknown?][] = [
   ['GET', '/platform/email', emailHealth],
   ['GET', '/platform/usage?days=30', platformUsage],
   ['GET', '/platform/usage/stuck?days=30', flowStopList],
+  ['GET', '/platform/usage/whatsapp?days=30', whatsappAsks],
 ]
 
 describe('preview mock answers fit their contracts', () => {

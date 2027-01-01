@@ -120,6 +120,27 @@ export const flowStop = z.object({
 export type FlowStop = z.infer<typeof flowStop>
 export const flowStopList = z.array(flowStop)
 
+/**
+ * One press on "WhatsApp us" (or "Talk to us on WhatsApp"), here or in
+ * Frameline, for the team's call list (Platform → Usage). `company_id` is null
+ * for a studio that joined Frameline directly.
+ */
+export const whatsappAsk = z.object({
+  at: z.string(),
+  app: z.enum(['studio_autopilot', 'frameline']),
+  studio_key: z.string(),
+  company_id: z.string().nullable(),
+  studio: z.string(),
+  person: z.string().nullable(),
+  phone: z.string().nullable(),
+  email: z.string().nullable(),
+  page: z.string(),
+  want: z.string(),
+})
+export type WhatsappAsk = z.infer<typeof whatsappAsk>
+/** `frameline_read` false: Frameline did not answer, so its presses are missing. */
+export const whatsappAsks = z.object({ items: z.array(whatsappAsk), frameline_read: z.boolean() })
+
 /** A vendor plan action on one tenant. `months` applies only to `extend`. */
 export const platformPlanAction = z
   .object({

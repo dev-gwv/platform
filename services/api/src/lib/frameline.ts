@@ -306,6 +306,24 @@ export function setFramelinePlan(env: Env, p: FramelinePerson, plan: string | nu
   return call(env, p, 'POST', '/plan', { plan }, fetchImpl)
 }
 
+/** One press on Frameline's "WhatsApp us"; `companyId` null: the studio joined Frameline directly. */
+export interface FramelineAsk {
+  at: string
+  studioId: string
+  companyId: string | null
+  studio: string
+  person: string | null
+  phone: string | null
+  email: string | null
+  page: string
+  want: string
+}
+
+/** Who pressed WhatsApp us in Frameline, every studio: for platform admins only. */
+export function readFramelineAsks(env: Env, p: FramelinePerson, days: number, fetchImpl?: FetchLike): Promise<FramelineResult<{ items: FramelineAsk[] }>> {
+  return call(env, p, 'GET', `/interest?days=${days}`, undefined, fetchImpl)
+}
+
 /** Google Drive import on our Gallery tab (Frameline's /drive and /events/:p/drive-imports doors). */
 export interface FramelineDriveImport {
   id: string

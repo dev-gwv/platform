@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Plan, PlanQuote } from '@ipc/contracts'
-import { COMPARE, INCLUDED, planEnquiryMessage, quoteWords, tierPlans } from './plan-features'
+import { COMPARE, INCLUDED, planEnquiryMessage, planWant, quoteWords, tierPlans } from './plan-features'
 
 const base = { currency: 'INR', duration_days: 365, billing_interval: 'yearly' as const, includes: [] as string[] }
 const starter: Plan = {
@@ -91,6 +91,8 @@ describe('buying a plan is a WhatsApp message', () => {
 
   it('says upgrade or renew when that is what paying would do', () => {
     expect(planEnquiryMessage({ ...who, plan: max, kind: 'upgrade' })).toContain("I'd like to upgrade to the Studio Max plan, paid yearly")
+    expect(planWant(max, 'upgrade')).toBe('Upgrade to Studio Max, yearly')
+    expect(planWant(starter, 'renew', true)).toMatch(/^Renew Starter, .+ \(Diamond\)$/)
     expect(planEnquiryMessage({ ...who, plan: starter, kind: 'renew' })).toContain("I'd like to renew the Starter plan")
   })
 

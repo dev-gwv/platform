@@ -121,3 +121,24 @@ export function trackFlow(flow: string, what: FlowEvent) {
     }
   })()
 }
+
+/**
+ * Someone pressed "WhatsApp us" and what they wanted, for the team's call list
+ * (Platform → Usage). Never in the way: WhatsApp opens whether it saves or not.
+ */
+export function trackWhatsapp(want: string) {
+  const route = window.location.pathname.slice(0, 200)
+  void (async () => {
+    try {
+      const { callApi } = await import('@/shared/api/client')
+      const { z } = await import('@ipc/contracts')
+      await callApi('/activity/track', {
+        method: 'POST',
+        body: { route, module: 'whatsapp', event_name: want.slice(0, 60), session_id: sessionId },
+        responseSchema: z.object({ ok: z.boolean() }),
+      })
+    } catch {
+      /* silent */
+    }
+  })()
+}

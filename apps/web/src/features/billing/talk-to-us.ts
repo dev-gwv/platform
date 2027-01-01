@@ -3,7 +3,8 @@ import { useAuth } from '@/shared/auth/AuthProvider'
 import { formatINR } from '@/shared/ui/format'
 import { useHelp } from '@/features/help/api'
 import { whatsappLink } from '@/features/help/support'
-import { planEnquiryMessage } from './plan-features'
+import { trackWhatsapp } from '@/shared/usage/usageTracker'
+import { planEnquiryMessage, planWant } from './plan-features'
 
 /** Our sales WhatsApp (owner, 14 Oct), used until /platform/help says otherwise. */
 export const SALES_WHATSAPP = '919109192065'
@@ -24,6 +25,7 @@ export function useTalkToUs() {
   return {
     label: 'Talk to us on WhatsApp',
     open(plan: Plan, kind?: PlanQuote['kind'], diamond?: boolean, offer?: { percent: number; lastDay: string }) {
+      trackWhatsapp(planWant(plan, kind, diamond))
       const text = planEnquiryMessage({
         plan,
         kind,
@@ -36,8 +38,9 @@ export function useTalkToUs() {
       })
       window.open(whatsappLink(whatsapp, text), '_blank', 'noopener,noreferrer')
     },
-    /** Anything else bought from the team (more gallery photos): the ask, then who is asking. */
-    say(ask: string) {
+    /** Anything else bought from the team (more gallery photos): the ask, then who is asking. `want` is the ask in a few words, for the team's call list. */
+    say(ask: string, want: string) {
+      trackWhatsapp(want)
       const text = [ask, `Studio: ${studio}`, session?.email ? `Login: ${session.email}` : null, 'Please call me.'].filter(Boolean).join('\n')
       window.open(whatsappLink(whatsapp, text), '_blank', 'noopener,noreferrer')
     },

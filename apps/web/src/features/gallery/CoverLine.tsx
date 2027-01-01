@@ -24,7 +24,7 @@ export function CoverLine({ cover }: { cover: GalleryCover }) {
       </div>
       <p className="text-sm text-muted-foreground">{coverSentence(cover)}</p>
       <div>
-        <Button size="sm" variant="outline" onClick={() => talk.say('Hi, please add more Google Drive gallery photos to my Studio AutoPilot plan.')}>
+        <Button size="sm" variant="outline" onClick={() => talk.say('Hi, please add more Google Drive gallery photos to my Studio AutoPilot plan.', 'More Google Drive gallery photos')}>
           <MessageCircle /> Ask for more photos
         </Button>
       </div>

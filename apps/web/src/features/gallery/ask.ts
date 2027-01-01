@@ -24,7 +24,7 @@ export function useGalleryAsk() {
         'Storage needs a Frameline plan',
         'Your Studio AutoPilot plan includes galleries made from your Google Drive. Uploading from a computer, storing full-size photos in Frameline and guest uploads come with a separate Frameline plan.',
         'WhatsApp us',
-        () => talk.say('Hi, I want a Frameline plan with storage and uploads from a computer.'),
+        () => talk.say('Hi, I want a Frameline plan with storage and uploads from a computer.', 'Frameline plan with storage'),
       ),
     /** Starter: no Drive import. */
     starter: () =>
@@ -33,6 +33,6 @@ export function useGalleryAsk() {
       ),
     /** Frameline's own words when the plan's Drive gallery photos are used up. */
     full: (message: string) =>
-      sell('No room for more photos', message, 'WhatsApp us', () => talk.say('Hi, please add more Google Drive gallery photos to my Studio AutoPilot plan.')),
+      sell('No room for more photos', message, 'WhatsApp us', () => talk.say('Hi, please add more Google Drive gallery photos to my Studio AutoPilot plan.', 'More Google Drive gallery photos')),
   }
 }
